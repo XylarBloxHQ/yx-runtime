@@ -1,3 +1,6 @@
+#[path = "supplies.rs"]
+mod supplies;
+
 use crate::sys;
 
 const RUNS_DOWN: u64 = 1;
@@ -28,6 +31,9 @@ fn battery(state: u64, percent: Option<u64>) -> Option<Battery> {
 }
 
 pub fn batteries() -> Vec<Battery> {
+    if let Some(folder) = supplies::chosen() {
+        return supplies::batteries_in(&folder);
+    }
     let state = sys::number("hw.acpi.battery.state");
     let percent = sys::number("hw.acpi.battery.life");
     let found = state.and_then(|state| battery(state, percent));
@@ -49,6 +55,9 @@ fn judge(batteries: &[Battery], plugged_in: bool) -> Power {
 }
 
 pub fn look() -> Power {
+    if let Some(folder) = supplies::chosen() {
+        return supplies::look(&folder);
+    }
     judge(&batteries(), sys::number("hw.acpi.acline") == Some(1))
 }
 
