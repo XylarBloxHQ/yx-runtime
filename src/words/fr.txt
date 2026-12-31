@@ -83,7 +83,7 @@ Menu de Roblox
 Choisi pour ce PC
 Lecture de ton matériel
 Graphismes {} sur 10
-Graphismes automatiques de Roblox
+Graphismes auto de Roblox
 Graphismes du menu de Roblox
 Mode
 Rendu

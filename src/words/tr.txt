@@ -102,8 +102,8 @@ En çok fps. Uzaktaki şeyler görünmez.
 Bilgisayarın yettiği kadar
 Rakipleri uzaktan görürsün. Biraz fps götürür.
 yx neyle çizsin?
-Otomatik: burada Vulkan
-Otomatik: burada OpenGL
+Otomatik: Vulkan
+Otomatik: OpenGL
 yx ekran kartına ve sürücüsüne bakar, en iyi çalışanı alır. Vulkan açılmazsa OpenGL ile devam eder.
 En hızlısı. Yaklaşık 2015 ve sonrası ekran kartları için, NVIDIA sürücüsü 550 veya Mesa 24.0 ve üstüyle.
 Eski ekran kartları için ve Vulkan ile bir şey yanlış görünürse. Çoğu bilgisayarda daha yavaş.

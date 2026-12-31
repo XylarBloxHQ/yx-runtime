@@ -102,8 +102,8 @@ Fps paling banyak. Yang jauh tidak terlihat.
 Sejauh PC-mu mampu
 Lawan terlihat dari jauh. Mengurangi sedikit fps.
 yx menggambar dengan apa?
-Otomatis: Vulkan di sini
-Otomatis: OpenGL di sini
+Otomatis: Vulkan
+Otomatis: OpenGL
 yx melihat kartu grafis dan driver-mu, lalu memakai yang paling baik. Kalau Vulkan tidak mau mulai, yx lanjut dengan OpenGL.
 Yang tercepat. Untuk kartu grafis sejak sekitar 2015, dengan driver NVIDIA mulai 550 atau Mesa mulai 24.0.
 Untuk kartu grafis lama, dan kalau ada yang tampil salah dengan Vulkan. Lebih lambat di kebanyakan PC.

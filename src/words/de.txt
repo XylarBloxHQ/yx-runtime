@@ -68,12 +68,12 @@ System
 Roblox zeigen
 Roblox neu starten
 Noch einmal
-Installieren und spielen
+Installieren
 Einen Moment
 Roblox ist offen
 Das hat nicht geklappt
 Bereit zum Spielen
-Roblox ist noch nicht da
+Roblox fehlt noch
 Zurück zu {}
 Auto
 Qualität

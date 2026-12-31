@@ -102,8 +102,8 @@ Nhiều fps nhất. Những thứ ở xa không hiện ra.
 Xa hết mức máy chịu được
 Bạn thấy đối thủ từ xa. Tốn một ít fps.
 yx nên vẽ bằng gì?
-Tự động: ở đây là Vulkan
-Tự động: ở đây là OpenGL
+Tự động: Vulkan
+Tự động: OpenGL
 yx xem card đồ họa và driver của bạn rồi chọn cái chạy tốt nhất. Nếu Vulkan không chạy, yx tiếp tục với OpenGL.
 Nhanh nhất. Cho card đồ họa từ khoảng 2015, với driver NVIDIA từ 550 hoặc Mesa từ 24.0.
 Cho card đồ họa cũ, và khi có gì đó hiển thị sai với Vulkan. Chậm hơn trên đa số máy.

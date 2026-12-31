@@ -68,7 +68,7 @@ Systeem
 Roblox tonen
 Roblox herstarten
 Opnieuw proberen
-Installeren en spelen
+Installeer en speel
 Een moment
 Roblox is open
 Dat is niet gelukt
@@ -83,8 +83,8 @@ Menu van Roblox
 Gekozen voor deze pc
 Je hardware bekijken
 Graphics {} van 10
-Automatische graphics van Roblox
-Graphics uit het menu van Roblox
+Automatische Roblox-graphics
+Graphics uit Roblox' menu
 Modus
 Tekent met
 Scherpte

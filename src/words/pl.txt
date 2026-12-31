@@ -179,9 +179,9 @@ Roblox nie zna tej gry.
 Serwery
 Sklep
 W grze: {}
-w grze
-wizyty
-lubi to
+w grze:
+wizyty:
+lubi to:
 Twórca
 od {}
 Maks. liczba graczy: {}  ·  aktualizacja {}
@@ -192,7 +192,7 @@ Opuść
 Dołącz
 Właściciel
 Forum
-członkowie
+członkowie:
 Gry
 Członkowie: {}
 Role
@@ -246,9 +246,9 @@ Usuń znajomego
 Dodaj znajomego
 Nie obserwuj
 Obserwuj
-znajomi
-obserwujący
-obserwowani
+znajomi:
+obserwujący:
+obserwowani:
 Dołącz do gry
 @{}  ·  od {}
 To konto jest zablokowane.
