@@ -14,6 +14,9 @@ use crate::mac::graphics::draw::{Canvas, Path};
 use crate::mac::graphics::pen::{mix, Pen, BACK, DARK, FULL, LINE, SOFT, TEXT};
 use crate::mac::graphics::{Point, Rect};
 
+#[cfg(test)]
+mod pictures;
+
 const WINDOW: usize = 1;
 const WIDTH: f64 = 720.0;
 const HEIGHT: f64 = 580.0;
@@ -390,8 +393,13 @@ impl Window {
             return true;
         };
 
+        self.animate(wide as f64 / scale, high as f64 / scale);
+        self.paint(wide, high, scale);
+        ui::show(WINDOW, &self.pixels, wide, high)
+    }
+
+    fn paint(&mut self, wide: i32, high: i32, scale: f64) {
         let (width, height) = (wide as f64 / scale, high as f64 / scale);
-        self.animate(width, height);
         let layout = self.layout(width, height);
         let columns = (width / STEP).ceil() as usize;
         let rows = (height / STEP).ceil() as usize;
@@ -410,9 +418,7 @@ impl Window {
             self.draw_panel(&Canvas::on_pixels(&mut pixels, wide, high), scale, &layout);
         }
         self.draw_wall(&mut pixels, (wide as usize, high as usize), scale, &layout);
-        let shown = ui::show(WINDOW, &pixels, wide, high);
         self.pixels = pixels;
-        shown
     }
 
     fn draw_wall(&mut self, pixels: &mut [u32], size: (usize, usize), scale: f64, layout: &Layout) {

@@ -116,6 +116,14 @@ install_on_fedora() {
         libXi libXrandr libXcursor libXext
 }
 
+zypper_install() {
+    if someone_can_answer; then
+        as_root zypper install --no-recommends "$@" < /dev/tty
+    else
+        as_root zypper --non-interactive install --no-recommends "$@"
+    fi
+}
+
 install_on_suse() {
     wanted=
     for name in libcurl.so.4 libwayland-client.so.0 libwayland-egl.so.1 libxkbcommon.so.0 \
@@ -127,10 +135,10 @@ install_on_suse() {
     done
     ! card_made_by 0x1002 || wanted="$wanted libvulkan_radeon"
     ! card_made_by 0x8086 || wanted="$wanted libvulkan_intel"
-    ask_or -y zypper install --no-recommends liberation-fonts $wanted || true
+    zypper_install liberation-fonts $wanted || true
     for version in 63 62 61 60 59; do
         if zypper search --provides --match-exact "libavcodec.so.$version()(64bit)" > /dev/null 2>&1; then
-            ask_or -y zypper install --no-recommends "libavcodec.so.$version()(64bit)"
+            zypper_install "libavcodec.so.$version()(64bit)"
             return
         fi
     done
@@ -171,7 +179,7 @@ install_compiler() {
         arch) ask_or --noconfirm pacman -S --needed gcc ;;
         debian) as_root apt-get update && ask_or -y apt-get install --no-install-recommends gcc libc6-dev ;;
         fedora) ask_or -y dnf install gcc ;;
-        suse) ask_or -y zypper install gcc ;;
+        suse) zypper_install gcc ;;
         void) ask_or -y xbps-install -S gcc ;;
         *) return 1 ;;
     esac

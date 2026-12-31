@@ -42,14 +42,17 @@ fi
 docker run -d --name $name -v "$files:/from:ro" -v /tmp/.X11-unix:/tmp/.X11-unix \
     -e DISPLAY=$DISPLAY "$image" sleep 3000 > /dev/null
 inside "$prepare"
-inside "$settings YX_FROM=file:///from sh /from/install.sh"
-
-status=0
-inside '~/.local/bin/yx check all' || status=$?
-case " $accepted " in
-    *" $status "*) ;;
-    *) fail "yx check all ended with $status" ;;
-esac
+for _ in 1 2 3; do
+    inside "$settings YX_FROM=file:///from sh /from/install.sh"
+    status=0
+    inside '~/.local/bin/yx check all' || status=$?
+    case " $accepted " in
+        *" $status "*) break ;;
+    esac
+    echo "yx check all ended with $status, so this is tried again in case a package server was down"
+    status=failed
+done
+[ $status != failed ] || fail "something is still missing"
 
 docker exec -d $name sh -c '~/.local/bin/yx > /tmp/log 2>&1; echo "ended with $?" >> /tmp/log'
 wait_for xdotool search --onlyvisible --class yx || { inside 'cat /tmp/log'; fail "no window"; }

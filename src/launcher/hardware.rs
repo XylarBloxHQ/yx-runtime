@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::mac::metal::{self, Card};
@@ -100,8 +100,15 @@ pub fn print_card() {
     }
 }
 
+fn this_program() -> Option<PathBuf> {
+    let other = std::env::var_os("YX_PROGRAM").filter(|_| cfg!(test));
+    other
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_exe().ok())
+}
+
 fn ask_for_card() -> Option<Card> {
-    let output = Command::new(std::env::current_exe().ok()?)
+    let output = Command::new(this_program()?)
         .arg("card")
         .stdin(Stdio::null())
         .stderr(Stdio::null())

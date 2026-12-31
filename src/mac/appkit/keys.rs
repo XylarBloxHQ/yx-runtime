@@ -164,11 +164,21 @@ impl Default for Keys {
     }
 }
 
+const WITH_LAYOUT_FILES: i32 = 0;
+const WITHOUT_LAYOUT_FILES: i32 = 1;
+
 impl Keys {
     fn prepare(&mut self) {
         unsafe {
             if self.ctx == 0 {
-                self.ctx = xkb!("xkb_context_new", (i32) -> usize, 0);
+                self.ctx = [WITH_LAYOUT_FILES, WITHOUT_LAYOUT_FILES]
+                    .into_iter()
+                    .map(|kind| xkb!("xkb_context_new", (i32) -> usize, kind))
+                    .find(|context| *context != 0)
+                    .unwrap_or(0);
+                if self.ctx == 0 {
+                    return;
+                }
                 let line = ["LC_ALL", "LC_CTYPE", "LANG"]
                     .iter()
                     .find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty()))
@@ -193,6 +203,9 @@ impl Keys {
             return;
         }
         self.prepare();
+        if self.ctx == 0 {
+            return;
+        }
         unsafe {
             let map = if fd < 0 {
                 xkb!(
@@ -227,6 +240,9 @@ impl Keys {
             return;
         }
         self.prepare();
+        if self.ctx == 0 {
+            return;
+        }
         let helper = library("libxkbcommon-x11.so.0");
         let from = |name| symbol(helper, name);
         let mut map = 0;
