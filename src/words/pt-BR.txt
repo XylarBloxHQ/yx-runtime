@@ -258,3 +258,17 @@ Carregando…
 Abrir no navegador
 Recarregar
 Voltar
+O Roblox está usando OpenGL
+O Vulkan, o caminho mais rápido, precisa de um driver de vídeo mais novo: pelo menos NVIDIA 550 ou Mesa 24.0.
+O Vulkan ficou lento nas suas últimas partidas, então o yx testa o OpenGL uma vez e compara.
+Nas suas partidas, o OpenGL foi mais rápido que o Vulkan.
+Mais que isso pode ser demais em jogos pesados.
+Sua tela está ligada na placa-mãe, e não na placa de vídeo. Cada imagem faz um desvio que custa velocidade, então mude o cabo.
+O notebook esquentou tanto nas últimas partidas que ficou lento. Agora o Auto fica na taxa da sua tela: mais frio e mais estável.
+O notebook esquentou tanto nas últimas partidas que ficou lento. Levante um pouco a parte de trás ou use a taxa da sua tela como limite de fps.
+O PC esquentou tanto nas últimas partidas que ficou lento. Limpe os coolers e os filtros.
+Nas suas partidas, quem segura é a placa de vídeo. O Auto escolhe gráficos que cabem nela.
+Poucos efeitos, visão {} de 10
+Agora: gráficos {} de 10, nitidez {} %, para {} fps.
+A placa de vídeo parou
+O driver dela desistiu e a imagem travou. Feche o Roblox e abra de novo.

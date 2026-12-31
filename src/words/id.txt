@@ -258,3 +258,17 @@ Memuat…
 Buka di browser
 Muat ulang
 Kembali
+Roblox memakai OpenGL
+Vulkan, cara yang lebih cepat, butuh driver grafis lebih baru: minimal NVIDIA 550 atau Mesa 24.0.
+Vulkan tetap lambat di game-game terakhirmu, jadi yx mencoba OpenGL sekali lalu membandingkan.
+Di game-mu, OpenGL lebih cepat daripada Vulkan.
+Lebih dari ini bisa terlalu berat di game berat.
+Layarmu tersambung ke motherboard, bukan ke kartu grafis. Setiap gambar jadi memutar dan lebih lambat, jadi pindahkan kabelnya.
+Laptop sangat panas di game terakhirmu sampai melambat. Otomatis kini mengikuti laju layarmu, jadi lebih dingin dan stabil.
+Laptop sangat panas di game terakhirmu sampai melambat. Ganjal sedikit bagian belakangnya, atau samakan fps dengan laju layarmu.
+PC sangat panas di game terakhirmu sampai melambat. Bersihkan kipas dan filternya.
+Di game-mu, yang lambat adalah kartu grafis. Otomatis memilih grafis yang cocok untuknya.
+Sedikit efek, jarak pandang {} dari 10
+Sekarang: grafis {} dari 10, ketajaman {} %, untuk {} fps.
+Kartu grafis berhenti
+Driver-nya menyerah, jadi gambarnya diam. Tutup Roblox lalu buka lagi.

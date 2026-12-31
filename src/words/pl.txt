@@ -258,3 +258,17 @@ Wczytywanie…
 Otwórz w przeglądarce
 Odśwież
 Wróć
+Roblox używa OpenGL
+Vulkan, szybsza droga, wymaga nowszego sterownika grafiki: co najmniej NVIDIA 550 albo Mesa 24.0.
+Vulkan był wolny w twoich ostatnich grach, więc yx raz spróbuje OpenGL i porówna.
+W twoich grach OpenGL był szybszy niż Vulkan.
+Więcej może być za dużo w ciężkich grach.
+Twój ekran jest podłączony do płyty głównej, a nie do karty graficznej. Każdy obraz idzie okrężną drogą i traci czas, więc przełóż kabel.
+W ostatnich grach laptop tak się nagrzał, że zwolnił. Auto trzyma się teraz tempa ekranu: jest chłodniej i równiej.
+W ostatnich grach laptop tak się nagrzał, że zwolnił. Podnieś go trochę z tyłu albo ustaw fps na tempo ekranu.
+W ostatnich grach komputer tak się nagrzał, że zwolnił. Wyczyść wentylatory i filtry.
+W twoich grach hamuje karta graficzna. Auto wybiera grafikę, która do niej pasuje.
+Mało efektów, widok {} z 10
+Teraz: grafika {} z 10, ostrość {} %, dla {} fps.
+Karta graficzna się zatrzymała
+Jej sterownik się poddał i obraz stoi. Zamknij Roblox i uruchom go ponownie.

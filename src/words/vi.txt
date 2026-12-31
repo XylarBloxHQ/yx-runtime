@@ -258,3 +258,17 @@ Cộng đồng
 Mở trong trình duyệt
 Tải lại
 Quay lại
+Roblox đang dùng OpenGL
+Vulkan nhanh hơn, nhưng cần driver đồ họa mới hơn: ít nhất NVIDIA 550 hoặc Mesa 24.0.
+Vulkan vẫn chậm trong các lần chơi gần đây, nên yx thử OpenGL một lần rồi so sánh.
+Khi bạn chơi, OpenGL nhanh hơn Vulkan.
+Cao hơn nữa có thể quá sức ở game nặng.
+Màn hình của bạn cắm vào bo mạch chủ chứ không phải card đồ họa. Mỗi khung hình phải đi vòng nên chậm hơn, hãy đổi chỗ cắm cáp.
+Laptop nóng đến mức chạy chậm lại trong các lần chơi gần đây. Tự động giờ giữ theo tần số màn hình: mát hơn và đều hơn.
+Laptop nóng đến mức chạy chậm lại trong các lần chơi gần đây. Kê phía sau cao lên một chút, hoặc đặt fps bằng tần số màn hình.
+PC nóng đến mức chạy chậm lại trong các lần chơi gần đây. Hãy vệ sinh quạt và tấm lọc.
+Card đồ họa là phần chậm khi bạn chơi. Tự động chọn đồ họa vừa sức nó.
+Ít hiệu ứng, tầm nhìn {} trên 10
+Hiện tại: đồ họa {} trên 10, độ nét {} %, cho {} fps.
+Card đồ họa đã dừng
+Driver của nó đã bỏ cuộc nên hình đứng yên. Hãy đóng Roblox rồi mở lại.

@@ -258,3 +258,17 @@ Cargando…
 Abrir en el navegador
 Recargar
 Volver
+Roblox usa OpenGL
+Vulkan, la vía más rápida, necesita un controlador gráfico más nuevo: al menos NVIDIA 550 o Mesa 24.0.
+Vulkan fue lento en tus últimas partidas, así que yx prueba OpenGL una vez y compara.
+En tus partidas OpenGL fue más rápido que Vulkan.
+Más podría ser demasiado en juegos pesados.
+Tu pantalla está conectada a la placa base y no a la tarjeta gráfica. Cada imagen da un rodeo que quita velocidad, así que cambia el cable.
+El portátil se calentó tanto en tus últimas partidas que bajó el ritmo. Auto se queda ahora en la frecuencia de tu pantalla: más fresco y más estable.
+El portátil se calentó tanto en tus últimas partidas que bajó el ritmo. Levántalo un poco por detrás o pon los fps a la frecuencia de tu pantalla.
+El PC se calentó tanto en tus últimas partidas que bajó el ritmo. Limpia los ventiladores y los filtros.
+En tus partidas frena la tarjeta gráfica. Auto elige gráficos a su medida.
+Pocos efectos, distancia {} de 10
+Ahora: gráficos {} de 10, nitidez {} %, para {} fps.
+La tarjeta gráfica se detuvo
+Su controlador dejó de responder y la imagen se quedó quieta. Cierra Roblox y ábrelo de nuevo.

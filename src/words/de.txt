@@ -258,3 +258,17 @@ Lädt…
 Im Browser öffnen
 Neu laden
 Zurück
+Roblox nutzt OpenGL
+Vulkan, der schnellere Weg, braucht einen neueren Grafiktreiber: mindestens NVIDIA 550 oder Mesa 24.0.
+Vulkan blieb in deinen letzten Spielen langsam, also probiert yx einmal OpenGL und vergleicht.
+In deinen Spielen war OpenGL schneller als Vulkan.
+Mehr könnte in schweren Spielen zu viel sein.
+Dein Bildschirm steckt am Mainboard und nicht an der Grafikkarte. Jedes Bild macht einen Umweg, der Tempo kostet. Steck das Kabel um.
+Der Laptop wurde in deinen letzten Spielen so heiß, dass er langsamer wurde. Auto bleibt jetzt bei der Rate deines Bildschirms, das hält ihn kühler und ruhiger.
+Der Laptop wurde in deinen letzten Spielen so heiß, dass er langsamer wurde. Stell ihn hinten etwas höher oder nimm die Bildrate deines Bildschirms.
+Der PC wurde in deinen letzten Spielen so heiß, dass er langsamer wurde. Reinige Lüfter und Filter.
+In deinen Spielen bremst die Grafikkarte. Auto wählt eine Grafik, die zu ihr passt.
+Wenige Effekte, Sicht {} von 10
+Jetzt: Grafik {} von 10, Schärfe {} %, für {} fps.
+Die Grafikkarte macht nicht weiter
+Ihr Treiber hat aufgegeben, darum steht das Bild still. Bitte schließ Roblox und starte es neu.

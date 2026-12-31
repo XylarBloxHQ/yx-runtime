@@ -258,3 +258,17 @@ Laden…
 Openen in browser
 Vernieuwen
 Terug
+Roblox gebruikt OpenGL
+Vulkan, de snellere manier, heeft een nieuwere videodriver nodig: minstens NVIDIA 550 of Mesa 24.0.
+Vulkan bleef traag in je laatste games, dus probeert yx één keer OpenGL en vergelijkt.
+In je games was OpenGL sneller dan Vulkan.
+Meer kan te veel zijn in zware games.
+Je scherm zit in het moederbord en niet in de videokaart. Elk beeld maakt een omweg die snelheid kost, dus steek de kabel om.
+De laptop werd in je laatste games zo heet dat hij trager werd. Auto blijft nu op het tempo van je scherm: koeler en rustiger.
+De laptop werd in je laatste games zo heet dat hij trager werd. Zet hem achter wat hoger, of zet de fps op het tempo van je scherm.
+De pc werd in je laatste games zo heet dat hij trager werd. Maak de ventilatoren en filters schoon.
+In je games remt de videokaart. Auto kiest graphics die bij haar passen.
+Weinig effecten, zicht {} van 10
+Nu: graphics {} van 10, scherpte {} %, voor {} fps.
+De videokaart is gestopt
+De driver gaf het op, dus het beeld staat stil. Sluit Roblox en start het opnieuw.

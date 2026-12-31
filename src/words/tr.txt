@@ -258,3 +258,17 @@ Yükleniyor…
 Tarayıcıda aç
 Yenile
 Geri
+Roblox OpenGL kullanıyor
+Daha hızlı yol olan Vulkan daha yeni bir ekran kartı sürücüsü ister: en az NVIDIA 550 veya Mesa 24.0.
+Vulkan son oyunlarında yavaş kaldı, bu yüzden yx bir kez OpenGL deneyip karşılaştırıyor.
+Oyunlarında OpenGL, Vulkan'dan hızlıydı.
+Daha fazlası ağır oyunlarda çok gelebilir.
+Ekranın ekran kartına değil, anakarta takılı. Her görüntü hız kaybettiren bir yoldan dolaşıyor, kabloyu değiştir.
+Dizüstü son oyunlarında o kadar ısındı ki yavaşladı. Otomatik artık ekranının hızında kalıyor: daha serin ve daha düzgün.
+Dizüstü son oyunlarında o kadar ısındı ki yavaşladı. Arkasını biraz yükselt ya da fps'i ekranının hızına ayarla.
+Bilgisayar son oyunlarında o kadar ısındı ki yavaşladı. Fanlarını ve filtrelerini temizle.
+Oyunlarında yavaş kalan ekran kartı. Otomatik, ona uygun grafiği seçer.
+Az efekt, görüş {} / 10
+Şimdi: grafik {} / 10, netlik % {}, hedef {} fps.
+Ekran kartı durdu
+Sürücüsü pes etti, görüntü dondu. Lütfen Roblox'u kapatıp yeniden aç.
