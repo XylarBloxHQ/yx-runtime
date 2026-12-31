@@ -1,6 +1,6 @@
 [package]
 name = "yx"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Runs the official Roblox app on Linux: launcher and runtime, written from scratch, no dependencies."
 license = "MIT"
