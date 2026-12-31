@@ -626,12 +626,7 @@ enum Job {
     Cmd(Id),
     Present(Id, f64, f64),
     Wake,
-    Now(
-        Box<Rec>,
-        usize,
-        *mut Track,
-        &'static (Mutex<u64>, Condvar),
-    ),
+    Now(Box<Rec>, usize, *mut Track, &'static (Mutex<u64>, Condvar)),
 }
 
 unsafe impl Send for Job {}

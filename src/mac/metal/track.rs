@@ -148,9 +148,7 @@ impl Use {
         if self.leave != layout && self.leave != GENERAL {
             let track = &*self.track;
             let (image, aspect) = (track.image, track.aspect);
-            sync::layout(
-                commands, image, aspect, self.leave, GENERAL, COPIES, COPIES,
-            );
+            sync::layout(commands, image, aspect, self.leave, GENERAL, COPIES, COPIES);
             self.leave = GENERAL;
         }
     }

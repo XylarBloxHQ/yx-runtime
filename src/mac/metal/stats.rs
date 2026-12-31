@@ -2,6 +2,7 @@ use std::fmt::Write;
 
 use super::sync::{self, Pass};
 use super::*;
+use crate::mac::appkit::screen;
 
 struct Tally {
     process: u32,
@@ -88,6 +89,7 @@ pub fn picture(start: f64, time: f64, waited: bool) {
     }
     let step = time - tally.last;
     tally.last = time;
+    live::add(step, time - start, waited, ASIDE.load(Relaxed));
     if ASIDE.load(Relaxed) {
         tally.aside += step;
         tally.cpu_before.get_or_insert_with(used);
@@ -165,6 +167,12 @@ impl Tally {
             (self.cpu_before.unwrap_or_else(used) - self.cpu) / time,
             pages * crate::sys::page_size() as f64 / 1e6
         );
+        if screen::render_percent() < 100 {
+            eprintln!(
+                "yx: drawn at {} % of the window's size and made larger by yx",
+                screen::render_percent()
+            );
+        }
         self.say_where();
     }
 

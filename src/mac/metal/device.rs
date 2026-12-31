@@ -580,6 +580,7 @@ fn device() -> Id {
         g.has.d24s8 = format::abilities(129) & 0x200 != 0;
         GPU = g;
         g.heaps.empty();
+        live::start();
         OBJECT.store(make("YXMetalDevice", ()), Release);
     });
     object()

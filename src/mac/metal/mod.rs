@@ -14,8 +14,10 @@ mod classic;
 mod device;
 pub mod drivers;
 mod encode;
+mod finish;
 mod format;
 mod layer;
+mod live;
 mod memory;
 mod pace;
 mod pipeline;
@@ -28,6 +30,7 @@ mod track;
 
 pub use device::{card, card_name};
 pub use layer::shown;
+pub use live::toggle as toggle_counter;
 pub use sync::{layout, thread};
 
 pub fn list(v: &mut HashMap<&'static str, usize>) {

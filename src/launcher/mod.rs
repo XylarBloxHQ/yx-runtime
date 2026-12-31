@@ -32,6 +32,8 @@ use renew::News;
 use roblox::Step;
 use settings::Start;
 use system::{check, hardware::print_card};
+#[cfg(target_os = "linux")]
+pub use wall::letter;
 
 type Fallible<T> = Result<T, String>;
 

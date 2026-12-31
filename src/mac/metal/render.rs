@@ -73,6 +73,9 @@ struct Setup {
     samples: u32,
 }
 
+const CLEAR: usize = 2;
+pub const NOT_NEEDED: usize = 3;
+
 unsafe fn setup(pass_desc: &PassDesc, pass: &mut Pass, held: Option<&mut Cmd>) -> Setup {
     let mut setup = Setup {
         colors: Default::default(),
@@ -110,7 +113,11 @@ unsafe fn setup(pass_desc: &PassDesc, pass: &mut Pass, held: Option<&mut Cmd>) -
         let mut i = vk::RenderingAttachmentInfo {
             view: texture.target(a.level, a.slice, a.plane, pass_desc.layers),
             layout,
-            load: (a.load == 2) as u32,
+            load: match a.load {
+                CLEAR => 1,
+                NOT_NEEDED => 2,
+                _ => 0,
+            },
             store: 0,
             ..Default::default()
         };
@@ -281,6 +288,10 @@ pub unsafe fn begin(cmd: Id, d: Id) -> Id {
     }
     s.start(c, 0);
     encoder(cmd, c, p, &s, pass.visible.0, 0)
+}
+
+pub unsafe fn set_viewport(encoder: Id, view: [f64; 6]) {
+    viewports(&mut *data_of::<Render>(encoder), &[view]);
 }
 
 unsafe fn viewports(render: &mut Render, list: &[[f64; 6]]) {

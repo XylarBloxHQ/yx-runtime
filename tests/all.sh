@@ -41,6 +41,7 @@ start tests/mac/gl.sh gl pad
 start tests/mac/glwin.sh
 start tests/mac/metal.sh
 start tests/mac/metal.sh metalwin
+start tests/mac/sharp.sh
 start env YX_LAYOUTS=on tests/mac/metal.sh layouts
 start tests/mac/menus.sh
 start tests/mac/headset.sh

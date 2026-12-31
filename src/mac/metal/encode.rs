@@ -759,7 +759,7 @@ unsafe fn dispatch(me: Id, size: Size, t: Size) {
     );
 }
 
-unsafe fn show(me: Id, object: Id, at_: f64, after: f64) {
+pub unsafe fn show(me: Id, object: Id, at_: f64, after: f64) {
     if object != 0 && layer::ask(object) {
         (*data_of::<Cmd>(me))
             .presents
@@ -876,6 +876,9 @@ crate::classes! {
         fn(me: Id, s: Sel) {
             let command = &mut *data_of::<Cmd>(me);
             let queue = &*data_of::<Queue>(command.queue.0);
+            if !command.presents.is_empty() {
+                pooled(|| layer::finish(me));
+            }
             command.status.store(2, Release);
             if (*command.rec).window() || !command.presents.is_empty() {
                 command.pace = pace::commit();
