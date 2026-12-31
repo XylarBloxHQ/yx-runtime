@@ -337,6 +337,16 @@ impl Painter<'_, '_> {
         self.ring_if_focused(spot, place, round);
     }
 
+    pub fn short_tip(&mut self, spot: Spot, place: Rect, tip: &str) {
+        self.place(spot, place);
+        let color = if self.is_hovered(spot) { FULL } else { SOFT };
+        let dot = rect(place.x + 3.0, place.y + 11.0, 6.0, 6.0);
+        self.pen.fill(dot, 3.0, color);
+        let tip = self.pen.fitted(SMALL, false, tip, place.w - 22.0);
+        let (x, y) = (place.x + 18.0, place.y + 18.5);
+        self.pen.text(x, y, 0.0, SMALL, false, &tip, color);
+    }
+
     pub fn tips(&mut self, tips: &[String]) {
         const LEFT: f64 = 22.0;
         for tip in tips {

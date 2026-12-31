@@ -155,6 +155,11 @@ fn play(painter: &mut Painter, shown: &Shown) {
     painter.box_with(None, right);
     graph::draw(painter, &shown.past.games, right);
     painter.y = y + BOX_HEIGHT;
+    if let Some(tip) = shown.tips.first() {
+        let row = rect(x, painter.y + 8.0, painter.wide, 28.0);
+        painter.short_tip(Spot::Tab(Tab::Speed), row, tip);
+        painter.y += 22.0;
+    }
 }
 
 fn name_of(mode: Mode) -> String {
@@ -177,6 +182,7 @@ fn picked_box(painter: &mut Painter, shown: &Shown, x: f64, top: f64, wide: f64)
         painter
             .pen
             .text(x, top + 56.0, 0.0, 14.0, false, &text, TEXT);
+        painter.meter(rect(x, top + 67.0, wide, 7.0), 0);
         return;
     };
     let settings = &shown.settings;

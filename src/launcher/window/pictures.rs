@@ -3,6 +3,13 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use super::*;
+use crate::launcher::board::Past;
+use crate::launcher::hardware::{Card, Hardware, Screen};
+use crate::launcher::history::Session;
+use crate::launcher::measure::Speed;
+use crate::launcher::picked::{Facts, Picked};
+use crate::launcher::settings::Settings;
+use crate::net::game::Game;
 
 const PICTURES_A_SECOND: usize = 20;
 const SECONDS: f64 = 7.0;
@@ -73,13 +80,114 @@ fn save(folder: &std::path::Path, name: &str, size: (usize, usize), pixels: &[u3
     file.write_all(&bytes).unwrap();
 }
 
+fn hardware() -> Hardware {
+    Hardware {
+        card: Some(Card {
+            name: "NVIDIA GeForce RTX 4060".into(),
+            shares_memory: false,
+            memory: 8 << 30,
+            driver: "NVIDIA 580.95, Vulkan 1.4".into(),
+        }),
+        processor: "Ryzen 5 5600".into(),
+        cores: 6,
+        threads: 12,
+        memory: 16 << 30,
+        screens: vec![Screen {
+            size: [2560, 1440],
+            scale: 1.0,
+            rate: 165.0,
+        }],
+        laptop: false,
+    }
+}
+
+fn games() -> Vec<Session> {
+    let game = |(name, pictures, low): (&str, f64, f64)| Session {
+        name: name.into(),
+        minutes: 24.0,
+        pictures,
+        low,
+        card: Some(2.9),
+        card_was_slow: 0.4,
+        level: 9,
+        percent: 100,
+        size: [2560, 1440],
+        ..Session::default()
+    };
+    [
+        ("Castle Siege", 214.0, 131.0),
+        ("Night Racers", 262.0, 170.0),
+        ("Tower Climb", 331.0, 214.0),
+        ("Castle Siege", 226.0, 149.0),
+        ("Pizza Shift", 298.0, 188.0),
+        ("Night Racers", 281.0, 176.0),
+        ("Island Farm", 344.0, 236.0),
+        ("Tower Climb", 338.0, 229.0),
+        ("Block Harbor", 312.0, 206.0),
+    ]
+    .map(game)
+    .to_vec()
+}
+
+fn example() -> Shown {
+    let (hardware, games) = (hardware(), games());
+    let settings = Settings::default();
+    let speed = Some(Speed {
+        card: Some(1.21),
+        processor: 0.74,
+    });
+    let facts = Facts {
+        hardware: hardware.clone(),
+        speed,
+        history: games.clone(),
+        ..Facts::default()
+    };
+    Shown {
+        view: View::Ready,
+        note: say!("Roblox {}", "0.751"),
+        news: None,
+        past: Past {
+            game: Some(Game {
+                place: 1,
+                name: "Block Harbor".into(),
+            }),
+            games,
+        },
+        picked: Some(Picked::new(&settings, &facts)),
+        settings,
+        hardware: Some(hardware),
+        speed,
+        measures: false,
+        tips: vec![],
+        version: Some("0.751".into()),
+        installed: true,
+        stuck: false,
+    }
+}
+
+fn paint(window: &mut Window, scale: usize) -> (usize, usize) {
+    let size = (WIDTH as usize * scale, HEIGHT as usize * scale);
+    let of_the_window = Size {
+        wide: size.0 as i32,
+        high: size.1 as i32,
+        scale: scale as f64,
+    };
+    window.mood.time = START;
+    window.marker = window.tab.index() as f64;
+    window.paint(of_the_window, true);
+    size
+}
+
+fn folder() -> PathBuf {
+    PathBuf::from(std::env::var_os("YX_PICTURES").expect("YX_PICTURES is a folder"))
+}
+
 #[test]
 #[ignore]
 fn pictures_for_the_readme() {
-    let folder = PathBuf::from(std::env::var_os("YX_PICTURES").expect("YX_PICTURES is a folder"));
-    let board = Board::new(None);
-    board.read_hardware();
-    let mut window = Window::new(board);
+    let folder = folder();
+    let mut window = Window::new(Board::new(None));
+    window.shown = example();
     let (wide, high) = (WIDTH as usize * 2, HEIGHT as usize * 2);
     loop_of(
         |mood| {
@@ -94,6 +202,12 @@ fn pictures_for_the_readme() {
         },
         |i, pixels| save(&folder, &format!("launcher-{i:03}"), (wide, high), pixels),
     );
+    for tab in TABS {
+        window.tab = tab;
+        let size = paint(&mut window, 2);
+        let name = format!("{tab:?}").to_lowercase();
+        save(&folder, &name, size, &window.pixels);
+    }
 
     let (columns, rows) = (110, 65);
     let mut wall = Wall::new(columns, rows);
@@ -106,4 +220,74 @@ fn pictures_for_the_readme() {
         },
         |i, pixels| save(&folder, &format!("wall-{i:03}"), (columns, rows), pixels),
     );
+}
+
+#[test]
+#[ignore]
+fn states_of_the_window() {
+    let folder = folder();
+    let mut window = Window::new(Board::new(None));
+    let first_start = Shown {
+        past: Past::default(),
+        picked: None,
+        hardware: None,
+        speed: None,
+        version: None,
+        installed: false,
+        ..example()
+    };
+    let busy = |text: String, part| Shown {
+        view: View::Busy(text, part),
+        ..example()
+    };
+    let failed = "Roblox ended before its window came up (signal: 6). See \
+                  ~/.local/share/yx/logs/roblox.log";
+    let laptop = || {
+        Shown {
+        tips: vec![
+            say!("Only {} GB of memory are free. Close other programs, such as the browser, before you play.", "1.4"),
+            say!("The laptop runs on battery, so 60 fps are enough for yx. Plug it in for full speed."),
+            say!("The graphics card is the slow part in your games."),
+        ],
+        ..example()
+    }
+    };
+    let states = [
+        ("first", first_start, Tab::Play),
+        (
+            "loading",
+            busy(say!("Downloading Roblox"), Some(0.43)),
+            Tab::Play,
+        ),
+        (
+            "starting",
+            busy(say!("Starting Roblox"), None),
+            Tab::Graphics,
+        ),
+        (
+            "failed",
+            Shown {
+                view: View::Failed(failed.into()),
+                ..example()
+            },
+            Tab::Play,
+        ),
+        (
+            "playing",
+            Shown {
+                view: View::Playing,
+                news: Some(say!("yx {} is out.", "0.1.9")),
+                ..example()
+            },
+            Tab::Play,
+        ),
+        ("tips", laptop(), Tab::Speed),
+        ("laptop", laptop(), Tab::Play),
+    ];
+    for (name, shown, tab) in states {
+        window.shown = shown;
+        window.tab = tab;
+        let size = paint(&mut window, 1);
+        save(&folder, name, size, &window.pixels);
+    }
 }

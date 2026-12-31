@@ -53,6 +53,7 @@ pub fn draw(painter: &mut Painter, games: &[Session], place: Rect) {
             let y = place.y + 54.0 + 18.0 * line as f64;
             painter.pen.text(x, y, 0.0, 13.0, false, text, TEXT);
         }
+        draw_what_will_be(painter, x, wide, place.y + 184.0);
         return;
     }
 
@@ -103,6 +104,21 @@ pub fn draw(painter: &mut Painter, games: &[Session], place: Rect) {
     painter
         .pen
         .text(x, bottom + 42.0, 0.0, SMALL, false, &numbers, SOFT);
+}
+
+fn draw_what_will_be(painter: &mut Painter, x: f64, wide: f64, bottom: f64) {
+    const HEIGHTS: [f64; MOST_COLUMNS] = [
+        26.0, 34.0, 30.0, 42.0, 38.0, 50.0, 46.0, 58.0, 52.0, 66.0, 62.0, 74.0,
+    ];
+    let step = wide / MOST_COLUMNS as f64;
+    let color = mix(BACK, LINE, 0.75);
+    for (index, high) in HEIGHTS.into_iter().enumerate() {
+        let left = x + step * index as f64 + (step - COLUMN) / 2.0;
+        let bar = rect(left, bottom - high, COLUMN, high);
+        painter.pen.fill(bar, ROUND, color);
+    }
+    let line = rect(x, bottom + 4.0, wide, 1.0);
+    painter.pen.fill(line, 0.0, LINE);
 }
 
 fn draw_keys(painter: &mut Painter, mut right: f64, top: f64) -> f64 {
