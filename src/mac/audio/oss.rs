@@ -292,6 +292,7 @@ mod tests {
     fn a_real_device_plays_and_records() {
         const BLOCK: u32 = 256;
         println!("{:?}", devices());
+        let device = super::super::hal::output();
         for (kind, input) in [
             (Kind::F32, false),
             (Kind::F64, false),
@@ -306,7 +307,7 @@ mod tests {
                 block: BLOCK,
                 input,
             };
-            let mut sound = Sound::open(&spec, None, None).unwrap();
+            let mut sound = Sound::open(&spec, device.as_deref(), None).unwrap();
             let mut block = vec![0u8; BLOCK as usize * 2 * kind.size()];
             let mut longest = 0;
             let mut late = 0;
