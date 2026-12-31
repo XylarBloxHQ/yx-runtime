@@ -2,6 +2,7 @@ use std::ffi::{c_char, c_int, CString};
 
 use super::{translated, About, Direct, Disk, End, Lock, Mount, Terminal};
 use crate::mac::cpu::linux::{owner, DIRECTORY, NO_FOLLOW};
+use crate::mac::ext;
 use crate::mac::system::fail;
 use crate::sys;
 use crate::util::*;
@@ -116,6 +117,14 @@ pub fn error_from_mac(error: i32) -> i32 {
     }
 }
 
+pub unsafe fn at_the_end_of_the_thread(function: usize, object: usize) {
+    extern "C" {
+        fn __cxa_thread_atexit_impl(function: usize, object: usize, library: usize) -> c_int;
+    }
+    static THIS_PROGRAM: u8 = 0;
+    __cxa_thread_atexit_impl(function, object, &raw const THIS_PROGRAM as usize);
+}
+
 pub fn own_functions() -> Vec<(&'static str, usize)> {
     vec![]
 }
@@ -157,6 +166,10 @@ pub fn open_flags(flags: i32) -> i32 {
     flags & 3 | translated(flags, OPEN_FLAGS)
 }
 
+pub unsafe fn open(folder: i32, path: *const c_char, flags: i32, mode: u32) -> i32 {
+    ext::openat(folder, path, flags, mode)
+}
+
 pub fn flags_of_an_open_file(flags: i32) -> i32 {
     const NEVER_WAIT: i32 = 0x800;
     const AT_THE_END: i32 = 0x400;
@@ -170,6 +183,7 @@ pub const THE_LINK_ITSELF: i32 = 0x100;
 pub const A_FOLDER: i32 = 0x200;
 pub const WITH_EFFECTIVE_RIGHTS: i32 = 0x200;
 
+pub const KEEP_THE_TIME: i64 = 0x3fff_fffe;
 pub const COPY_FROM: i32 = 1030;
 pub const OWNER_OF: i32 = 9;
 pub const SET_OWNER_OF: i32 = 8;

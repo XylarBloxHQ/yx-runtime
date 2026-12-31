@@ -21,7 +21,6 @@ extern "C" {
     fn fstat(f: c_int, s: *mut Stat) -> c_int;
     fn fstatat(d: c_int, p: *const c_char, s: *mut Stat, f: c_int) -> c_int;
     fn readdir(d: usize) -> *const u8;
-    fn __cxa_thread_atexit_impl(f: usize, o: usize, d: usize) -> c_int;
 }
 
 #[macro_export]
@@ -536,7 +535,7 @@ apis_c! {
     }
 
     fn _tlv_atexit(f: usize, o: usize) {
-        __cxa_thread_atexit_impl(f, o, &ARGS as *const _ as usize);
+        host::at_the_end_of_the_thread(f, o);
     }
 
     fn __cxa_atexit(f: usize, a: usize, d: usize) -> c_int {
@@ -663,11 +662,11 @@ apis_c! {
     }
 
     fn open(p: *const c_char, f: c_int, m: u32) -> c_int {
-        sys::open(p, open_flags(f), m)
+        host::open(host::THIS_FOLDER, p, open_flags(f), m)
     }
 
     fn openat(d: c_int, p: *const c_char, f: c_int, m: u32) -> c_int {
-        ext::openat(folder_fd(d), p, open_flags(f), m)
+        host::open(folder_fd(d), p, open_flags(f), m)
     }
 
     fn unlinkat(d: c_int, p: *const c_char, f: c_int) -> c_int {

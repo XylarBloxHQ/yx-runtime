@@ -124,6 +124,7 @@ pub(super) const COUNT_NOT_SENT: c_ulong = 0x4004_6677;
 pub const SOCKET: c_int = 0xffff;
 pub const ERROR_OF_THE_SOCKET: c_int = 0x1007;
 pub const SEND_BUFFER: c_int = 0x1001;
+const RECEIVE_BUFFER: c_int = 0x1002;
 pub const IS_LISTENING: c_int = 2;
 pub const SOCKET_CLOSES_ON_START: c_int = 0x1000_0000;
 pub const SOCKET_NEVER_WAITS: c_int = 0x2000_0000;
@@ -200,23 +201,35 @@ fn change(queue: c_int, change: Change) -> i32 {
 pub fn watch(queue: c_int, file: c_int, event: Event) -> i32 {
     let how = |flag: u32, own: u16| if event.what & flag != 0 { own } else { 0 };
     let kind = how(super::PER_CHANGE, CLEAR) | how(super::ONE_TIME, DISPATCH);
+    let change = |filter: i16, flags: u16| Change {
+        file: file as usize,
+        filter,
+        flags: flags | RECEIPT,
+        id: event.id,
+        ..Change::default()
+    };
+    let (mut changes, mut count) = ([Change::default(); 4], 0);
     for (filter, flag) in [(READ, super::CAN_READ), (WRITE, super::CAN_WRITE)] {
-        let wanted = event.what & flag != 0;
-        let result = change(
-            queue,
-            Change {
-                file: file as usize,
-                filter,
-                flags: if wanted { ADD | ENABLE | kind } else { DELETE },
-                id: event.id,
-                ..Change::default()
-            },
-        );
-        if result != 0 && (wanted || result != NO_SUCH_THING) {
-            return result;
+        changes[count] = change(filter, DELETE);
+        count += 1;
+        if event.what & flag != 0 {
+            changes[count] = change(filter, ADD | ENABLE | kind);
+            count += 1;
         }
     }
-    0
+    let mut answers = changes;
+    let (from, to, room) = (changes.as_ptr(), answers.as_mut_ptr(), count as c_int);
+    let answered = unsafe { kevent(queue, from, room, to, room, std::ptr::null()) };
+    if answered < 0 {
+        return errno();
+    }
+    answers[..answered as usize]
+        .iter()
+        .zip(&changes)
+        .filter(|(_, change)| change.flags & ADD != 0)
+        .map(|(answer, _)| answer.data as i32)
+        .find(|error| *error != 0)
+        .unwrap_or(0)
 }
 
 pub fn unwatch(queue: c_int, file: c_int) {
@@ -487,6 +500,14 @@ pub(super) fn other_end_of(socket: c_int) -> Option<[u32; 3]> {
     known.then_some([who[20], who[1], who[3]])
 }
 
+pub fn make_room_for_packets(socket: c_int) {
+    static SIZE: c_int = 256 << 10;
+    let size = &raw const SIZE as *const c_void;
+    for buffer in [SEND_BUFFER, RECEIVE_BUFFER] {
+        unsafe { setsockopt(socket, SOCKET, buffer, size, 4) };
+    }
+}
+
 pub fn tell_who_sends(socket: c_int) {
     const UNIX_SOCKET: c_int = 0;
     const WITH_THE_SENDER_ALWAYS: c_int = 3;
@@ -535,12 +556,22 @@ pub unsafe fn wait_at(address: usize, value: u32, limit: Option<Limit>, shared: 
         (size_of::<WaitTime>(), time as *const WaitTime as usize)
     });
     let what = if shared { WAIT } else { WAIT_PRIVATE };
-    _umtx_op(address, what, value as c_ulong, size, time) == 0 || errno() != TIME_IS_UP
+    let sleepers = sleepers_at(address);
+    sleepers.fetch_add(1, SeqCst);
+    let result = _umtx_op(address, what, value as c_ulong, size, time);
+    sleepers.fetch_sub(1, SeqCst);
+    result == 0 || errno() != TIME_IS_UP
+}
+
+fn sleepers_at(address: usize) -> &'static AtomicU32 {
+    static SLEEPERS: [AtomicU32; 256] = [const { AtomicU32::new(0) }; 256];
+    &SLEEPERS[(address >> 2 ^ address >> 12) % SLEEPERS.len()]
 }
 
 pub unsafe fn futex_wake(address: usize, count: i32) -> bool {
     const WAKE_PRIVATE: c_int = 16;
-    _umtx_op(address, WAKE_PRIVATE, count as c_ulong, 0, 0) == 0
+    let somebody_sleeps = sleepers_at(address).load(SeqCst) != 0;
+    _umtx_op(address, WAKE_PRIVATE, count as c_ulong, 0, 0) == 0 && somebody_sleeps
 }
 
 pub unsafe fn wake_shared(address: usize, count: i32) -> bool {

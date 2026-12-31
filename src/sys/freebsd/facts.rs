@@ -336,7 +336,7 @@ pub fn mappings() -> Vec<Mapping> {
             start: long(8) as usize,
             end: long(16) as usize,
             offset: long(24),
-            protection: number(56) as i32,
+            protection: number(56) as i32 & crate::sys::PROT_RWX,
             is_shared: has_a_file && number(44) & COPIED_ON_WRITE == 0,
         });
         rest = &rest[size..];
