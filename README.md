@@ -4,40 +4,67 @@
 
 # yx
 
-yx plays Roblox on Linux with its own launcher and its own runtime. It runs the official Mac version of Roblox, unchanged. It is written from scratch in Rust, uses no other packages and has no code from Wine or from any other launcher, runtime or translator.
+yx plays Roblox on Linux and FreeBSD, on PCs and on ARM computers, with its own launcher and its own runtime. It runs the official Mac version of Roblox, unchanged. On a real Mac it is a launcher for Roblox's own app. It is written from scratch in Rust, uses no other packages and has no code from Wine or from any other launcher, runtime or translator.
+
+**Linux PC**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install.sh | sh
 ```
 
+**ARM computer with Linux**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-arm.sh | sh
+```
+
+**Mac**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-mac.sh | sh
+```
+
+**FreeBSD**
+
+```sh
+fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.sh | sh
+```
+
 <p align="center">
-  <img src="docs/launcher.webp" width="720" alt="The yx launcher with its moving blocks, the Play button, the choice between Quality, Balanced and Max FPS, and what the PC is made of">
+  <img src="docs/launcher.webp" width="720" alt="The yx launcher with its moving blocks, the Play button, the choice between Quality, Balanced and Max FPS, the switches for graphics, frame rate, servers, VR and what yx opens, and what the PC is made of">
 </p>
 
 > [!WARNING]
-> **yx is young.** Roblox has so far run on one PC with it, with an NVIDIA card and Wayland. AMD and Intel cards have not been tried with Roblox yet. How many fps the modes bring in a game has not been measured yet either.
+> **yx is young.** Real games have so far been played with it on one PC, with an NVIDIA card and Wayland. Everything else has only been tried by machines:
+> - **ARM and FreeBSD:** Roblox starts and shows its sign-in page, on servers and virtual machines without a graphics card.
+> - **Macs:** the launcher works, with a stand-in for Roblox.
+> - **VR:** works with simulated headsets.
+> - **AMD and Intel cards** have not been tried with Roblox yet.
+>
+> How many fps the modes bring in a game has not been measured either. If yx works for you, or doesn't, please [say so](https://github.com/usbstarzz-ux/yx/issues). `yx report` prints what helps, without names, addresses and links.
 
 yx is not made or endorsed by Roblox.
 
-[What's new](#whats-new-in-012) · [Install](#install) · [Modes](#quality-balanced-or-max-fps) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [Remove](#update-and-remove)
+[What's new](#whats-new-in-013) · [Install](#install) · [Modes](#quality-balanced-or-max-fps) · [VR](#vr) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [Remove](#update-and-remove)
 
-## What's new in 0.1.2
+## What's new in 0.1.3
 
-- **Quality, Balanced or Max FPS** in the launcher, picked for your card, processor and memory. Max FPS asks whether you want to keep seeing far.
-- **Private servers** open inside Roblox. Before, a click on them left it stuck.
-- **Near servers:** when Roblox picks a server far away, yx can ask for a closer one.
-- **X11** works, not only Wayland.
-- **Roblox updates itself** while the launcher is open, and yx goes back to the last version that worked if a new one does not start.
-- **The installer** gets what is missing from your system's packages, from yx's own ready-made libraries, or builds yx from source.
-- **Less memory** and a logo for your menu.
+- **VR:** play on a big screen in your headset, with its controllers as a gamepad.
+- **ARM computers, FreeBSD and Macs,** each with an install line of its own.
+- **Older systems:** Debian 12, Ubuntu 22.04 and others with an older glibc, graphics drivers from 2024 on, and Linux kernels from 2019 on.
+- **You choose what yx opens:** the launcher, Roblox, or both.
+- **Back to your last game** with one click.
+- **yx updates itself.**
+- **The frame limit is 9999,** and a click on it goes through the usual lower ones.
+- **Less memory and less work:** Roblox's downloaded files no longer sit in RAM, half a gigabyte on the test PC, and its menus no longer draw pictures that nobody sees.
 
 Everything, with the fixes, is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Install
 
-You need a 64-bit PC, a Wayland or X11 desktop and a [graphics card with a recent driver](#graphics-cards). Roblox itself (166 MB) comes from Roblox's own servers when you press "Install and play".
+On Linux and FreeBSD you need a 64-bit computer, a Wayland or X11 desktop and a [graphics card with a recent driver](#graphics-cards). Roblox itself (166 MB) comes from Roblox's own servers when you press "Install and play".
 
-### Arch, Debian, Ubuntu, Fedora, openSUSE and Void
+### Linux PCs: Arch, Debian, Ubuntu, Fedora, openSUSE and Void
 
 One line for all of them, and for the systems based on them, such as CachyOS, Manjaro, Mint, Pop!_OS, Nobara and Rocky:
 
@@ -53,9 +80,34 @@ It downloads yx (4 MB), checks it, puts it into `~/.local/bin` and into your men
 
 Start it without `sudo`. Two switches, put in front of `sh`: `YX_PACKAGES=no` leaves your system's packages alone and goes straight to step 2, and `YX_SOURCE=yes` builds yx from source in any case. Systems with musl instead of glibc cannot run it.
 
-On Debian, also look at the [graphics driver](#graphics-cards): its own is too old. Ubuntu 22.04 and older have no ffmpeg that is new enough for videos inside Roblox. The rest works there.
+On Debian 12, also look at the [graphics driver](#graphics-cards): its own is too old. Ubuntu 22.04 and older have no ffmpeg that is new enough for videos inside Roblox. The rest works there.
 
-Before every release, the installer is tried on Arch, Artix, CachyOS, Manjaro, Debian 12 and 13, Ubuntu 20.04 to 26.04, Mint 22, Fedora, Rocky 9, openSUSE Tumbleweed, Void and Nix, once without any packages and once from source. On all but Nix, the launcher then has to open on an X11 screen and react to the mouse. Those machines have no graphics card, so Roblox itself is not part of that test.
+### ARM computers with Linux
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-arm.sh | sh
+```
+
+The line first checks whether your computer can run Roblox, then does the same as the one above, on the same systems. You get the version of Roblox that was made for Apple's own chips, so nothing has to be translated.
+
+- **Processor:** Cortex-A55, Cortex-A76, Neoverse N1, Snapdragon 8cx and X, Ampere Altra, Apple M1, and newer ones. A Raspberry Pi 4 is too old for Roblox.
+- **Graphics:** the [driver](#graphics-cards) decides here too. A Raspberry Pi 5 has the right processor, but its graphics driver lacks what Roblox needs.
+
+### Macs
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-mac.sh | sh
+```
+
+For macOS 11 or newer, on Intel and Apple's own chips. It puts yx into your Applications. There, yx is only a launcher: it gets Roblox's own app from Roblox and keeps it up to date, with the modes, the frame limit, Play links and your last game. macOS runs the game itself, so it is as fast as without yx, apart from the settings. If you have Roblox already, that one stays as it is, because yx keeps its own copy.
+
+### FreeBSD
+
+```sh
+fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.sh | sh
+```
+
+For FreeBSD 14 and 15 on a 64-bit PC. yx runs there through FreeBSD's own support for Linux programs. The line turns that on, installs the packages it needs and asks for a password for both. Microphones and videos inside Roblox do not work there.
 
 ### NixOS
 
@@ -75,12 +127,13 @@ yx setup
 Or put it into the flake of your system:
 
 ```nix
-{
-  inputs.yx.url = "github:usbstarzz-ux/yx";
+inputs.yx.url = "github:usbstarzz-ux/yx";
+```
 
-  # in the modules of your system, with `inputs` passed to them:
-  environment.systemPackages = [ inputs.yx.packages.x86_64-linux.default ];
-}
+and into one of its modules, with `inputs` passed to it:
+
+```nix
+environment.systemPackages = [ inputs.yx.packages.${pkgs.system}.default ];
 ```
 
 ### Gentoo
@@ -102,7 +155,21 @@ install -Dm755 target/release/yx ~/.local/bin/yx
 
 ### From source
 
-On any other system, build it like on Gentoo, from `git clone` on. It needs Rust and a C linker. `yx check` then says which libraries are missing.
+On any other Linux, build it like on Gentoo, from `git clone` on. It needs Rust and a C linker. `yx check` then says which libraries are missing.
+
+### Tested before every release
+
+GitHub's machines try each installer on Arch, Artix, CachyOS, Manjaro, Debian 12 and 13, Ubuntu 20.04 to 26.04, Mint 22, Fedora, Rocky 9, openSUSE Tumbleweed, Void and Nix, and on ARM on Debian 13, Ubuntu 26.04, Fedora and Nix; once more without any packages and once from source. On all but Nix, the launcher then has to open and react to the mouse. On Ubuntu 22.04, on an ARM computer, and on FreeBSD 14.5 and 15.2, Roblox itself has to reach its sign-in page. On two Macs, one with Intel and one with Apple's own chip, the launcher has to start and end a stand-in for Roblox. None of these machines has a graphics card for games.
+
+## What yx opens
+
+"yx opens" in the launcher decides what happens when you click yx in your menu:
+
+- **Launcher:** the launcher, which closes when you press Play.
+- **Roblox:** Roblox at once. If there is an update, you see the launcher until it is done.
+- **Both:** Roblox and the launcher, which then stays open.
+
+A right-click on yx in the menu always offers the launcher, and so does `yx launcher`. If you played before, the launcher has a button that takes you back to your last game.
 
 ## Quality, Balanced or Max FPS
 
@@ -127,11 +194,19 @@ For this, yx sets two things Roblox has made for it: the graphics settings you a
 
 Roblox does not explain its flags. What they do, and that the view stays far, comes from what others found out. That Roblox reads them is checked here, how a game looks and runs with them is not yet.
 
+## VR
+
+"Play in: VR" in the launcher shows Roblox in your headset: on a screen 3.2 metres wide, 2.5 metres in front of you, in a dark room. The headset's controllers work like a gamepad, with vibration. Press both sticks down for a second to bring the screen in front of you again.
+
+It needs VR software that speaks OpenXR, such as SteamVR, Monado or WiVRn. If there is none, or the headset goes away, Roblox goes on in its window and yx tells you why.
+
+**This is a screen, not a world you stand in.** Roblox's Mac app has no VR of its own, so there is no picture for each eye and your hands are not in the game. yx cannot add that without changing Roblox, and it doesn't do that. It has been tested with simulated headsets, never with a real one, and it is not there on Macs.
+
 ## Speed
 
-Measured on one PC: Ryzen 7 7800X3D, RTX 5050, 16 GB of RAM, 1920×1080. Yours will differ.
+Measured on one PC: Ryzen 7 7800X3D, RTX 5050, 16 GB of RAM, 1920×1080 at 200 Hz. Yours will differ.
 
-**Start** (the middle of 8 starts for the launcher and 16 for Roblox, which was already installed)
+**Start** (the middle of 9 starts for the launcher and 15 for Roblox, which was already installed)
 
 | | After |
 |---|---|
@@ -139,18 +214,17 @@ Measured on one PC: Ryzen 7 7800X3D, RTX 5050, 16 GB of RAM, 1920×1080. Yours w
 | Roblox's window | 0.6 s |
 | Roblox's sign-in page | 0.8 s |
 
-**While it runs**
+**While it runs**, without a frame limit
 
 | | Processor | RAM | Graphics card | Fps |
 |---|---|---|---|---|
-| Launcher, while its picture moves | 8 % of a core | 25 MB | not used | |
-| Roblox, sign-in page | 5 % of a core | 0.7 GB | 0.9 ms per picture | 60, Roblox's limit there |
-| Roblox, home page | 1.3 cores | 0.9 GB | 1.3 ms per picture | 295 |
-| Roblox, in a game | 1.7 cores | 1.1 GB | 2.2 ms per picture | 399 |
+| Launcher, while its picture moves | 10 % of a core | 29 MB | not used | |
+| Roblox, sign-in page | 0.3 cores | 0.7 GB | 0.2 ms per picture | 400 |
+| Roblox, in games | 1.0 to 2.6 cores | 1.1 to 2.2 GB | 0.3 to 1.0 ms per picture | 440 to 980 |
 
-The last two lines come from single short sessions of 12 and 36 seconds, so take them as a first look. Without a limit, Roblox draws as many pictures as the PC can, so processor and card work hard. "Screen" in the launcher stops at your screen's own rate and saves both.
+The last line is from 23 minutes in real games with yx 0.1.2; its numbers are averages of three to five minutes each. In a game, Roblox draws as many pictures as the PC can, so the processor works hard. In its menus, yx stops at twice your screen's rate. "Screen" in the launcher stops at your screen's own rate everywhere, or click it for a fixed number.
 
-**Compared with others**, on the same PC with the same Roblox (0.751), from the start command to the sign-in page. Times are the middle of 16 starts with yx and 7 with Quadra:
+**Compared with others**, on the same PC with the same Roblox (0.751), from the start command to the sign-in page, both at 60 fps there. Times are the middle of 16 starts with yx and 7 with Quadra:
 
 | | yx 0.1.0 | Quadra (December 2026) |
 |---|---|---|
@@ -158,11 +232,9 @@ The last two lines come from single short sessions of 12 and 36 seconds, so take
 | RAM there, all processes together | 0.6 GB | 1.3 GB |
 | Processor there | 5 % of a core | 6 to 7 % of a core |
 
-yx 0.1.2 is as fast (0.8 s, the middle of 20 starts) and needs less memory there than 0.1.1: 547 MB instead of 586 MB, the middle of 3 starts each.
+yx 0.1.3 starts just as fast. Fps in games have not been compared yet, and neither has Sober. Both will be added here when they are measured.
 
-Fps in games have not been compared yet, and neither has Sober. Both will be added here when they are measured.
-
-After each game, yx writes its own numbers to the end of `~/.local/share/yx/logs/roblox.log`: pictures a second, how even they came, and whether the graphics card or the processor was the slow part.
+After each game, yx writes its own numbers to the end of `~/.local/share/yx/logs/roblox.log`: pictures a second, how even they came, and whether the graphics card or the processor was the slow part. The launcher shows the average of your last session.
 
 ## Servers and ping
 
@@ -178,14 +250,15 @@ Roblox alone decides which server you get. It measures how far you are from its 
 
 | Card | Driver | State |
 |---|---|---|
-| NVIDIA GTX 16 and RTX | 595 or newer | yx is made and tested on an RTX 5050 |
-| NVIDIA GTX 900 and 10 | 570 or newer | tested only by treating the RTX 5050 like one |
-| AMD | Mesa 25.0 or newer | **never run on a real card.** AMD's driver accepts everything yx sends it for 17 generations of cards |
-| Intel and others | OpenGL 4.1 | slower, through OpenGL |
+| NVIDIA GTX 16 and RTX | 550 or newer | yx is made and tested on an RTX 5050 with driver 595 |
+| NVIDIA GTX 900 and 10 | 550 or newer | tested only by treating the RTX 5050 like one |
+| AMD | Mesa 24.0 or newer | **never run on a real card.** AMD's driver accepts everything yx sends it for 17 generations of cards |
+| Intel, ARM and others | Vulkan 1.3 | not tried |
+| Older ones | OpenGL 4.1 | slower |
 
-`yx check` says whether your PC has everything. With an older driver, yx uses OpenGL, which is slower.
+`yx check` says whether your computer has everything. If the driver is too old or lacks something, yx uses OpenGL, which is slower.
 
-**Debian** has older drivers than that. For NVIDIA, take the driver from [NVIDIA's own repository](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/debian.html). For AMD on Debian 12, take Mesa from [backports](https://backports.debian.org/Instructions/).
+**Debian 12** has older drivers than that. For AMD, take Mesa from [backports](https://backports.debian.org/Instructions/). For NVIDIA, take the driver from [NVIDIA's own repository](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/debian.html). Debian 13's drivers are new enough.
 
 ## Fair play
 
@@ -206,27 +279,37 @@ Roblox alone decides which server you get. It measures how far you are from its 
 
 | Command | What it does |
 |---|---|
-| `yx` | opens the launcher |
+| `yx` | opens [what you chose](#what-yx-opens) |
+| `yx launcher` | opens the launcher |
 | `yx play [link]` | starts Roblox, after an update if there is one |
-| `yx update` | only updates Roblox |
+| `yx update` | only updates yx and Roblox |
 | `yx setup` | puts yx into your menu |
-| `yx check` | says what your PC lacks (`yx check all`: for Wayland and X11) |
-| `yx program.app` or `program.exe` | runs another Mac (Intel) or 64-bit Windows program. Many don't work yet |
+| `yx check` | says what your computer lacks (`yx check all`: for Wayland and X11) |
+| `yx report` | prints what helps to find a problem, without names, addresses and links |
+| `yx program.app` or `program.exe` | runs another Mac or 64-bit Windows program. Many don't work yet |
+
+The last one is not there on Macs, and Windows programs need a PC. On a Mac, the command is `/Applications/yx.app/Contents/MacOS/yx`.
 
 ## Update and remove
 
-Roblox updates itself: the launcher looks for a new version when it opens. If a new version does not start, yx goes back to the last one that did and waits for a newer yx.
+**yx updates itself:** when it opens, it looks for a new version on GitHub, checks it and uses it from the next start on. A yx from Nix or one you built stays as it is; there, the launcher only says that a new version is out. For Nix, that is `nix profile upgrade yx`.
 
-To update yx, run the install line again, or on NixOS `nix profile upgrade yx`.
+**Roblox updates itself** too, while the launcher is open. If a new version does not start, yx goes back to the last one that did and waits for a newer yx.
 
-To remove yx, turn off "Open Play links from the website" in the launcher first, then:
+To remove yx, turn off "Open Play links from the website" in the launcher first. Then, on Linux and FreeBSD:
 
 ```sh
 rm ~/.local/bin/yx ~/.local/share/applications/yx.desktop ~/.local/share/icons/hicolor/*/apps/yx.*
 rm -r ~/.local/share/yx ~/.config/yx
 ```
 
-The second line also deletes Roblox, its settings and your login.
+On a Mac:
+
+```sh
+rm -r /Applications/yx.app ~/Library/Application\ Support/yx
+```
+
+The last line of each also deletes yx's Roblox, and on Linux and FreeBSD its settings and your login.
 
 ## Working on it
 

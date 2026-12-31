@@ -1,6 +1,6 @@
 # Changes
 
-## Next version
+## 0.1.3 (31 December 2026)
 
 **New**
 
@@ -32,6 +32,7 @@
 - "End process" in a system monitor did nothing, because Roblox ignores that signal. yx now asks it to quit, which takes less than half a second.
 - With OpenGL on X11, the picture sometimes stayed black after the window was hidden.
 - On an X11 desktop with a graphics driver that was made without X11, yx says so instead of crashing.
+- When the disk is full, the launcher says so in plain words.
 - The numbers yx writes after a game no longer count menus and the time its window was hidden.
 
 ## 0.1.2 (31 December 2026)
