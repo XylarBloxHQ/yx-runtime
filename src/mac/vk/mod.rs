@@ -550,6 +550,7 @@ pub unsafe fn load_device(i: usize, d: usize) {
             "DestroyInstance",
             "CreateDevice",
             "CreateWayland",
+            "CreateXlib",
             "DestroySurface",
             "CreateDebug",
             "DestroyDebug",
@@ -576,7 +577,10 @@ pub fn has(name: &str) -> bool {
 #[cfg(test)]
 #[test]
 fn vulkan_header() {
-    let mut c = String::from("#define VK_USE_PLATFORM_WAYLAND_KHR\n#include <vulkan/vulkan.h>\n");
+    let mut c = String::from(
+        "#define VK_USE_PLATFORM_WAYLAND_KHR\n#define VK_USE_PLATFORM_XLIB_KHR\n\
+         #include <vulkan/vulkan.h>\n",
+    );
     for (n, size, kind) in plain_sizes().into_iter().chain(chained_sizes()) {
         c += &format!("_Static_assert(sizeof(Vk{n}) == {size}, \"{n} size\");\n");
         if kind >= 0 {
