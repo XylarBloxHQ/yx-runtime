@@ -24,6 +24,24 @@ const F13: &[usize] = &[0, 5, 6, 9, 12, 13, 14];
 const F14: &[usize] = &[11, 12, 13, 15, 16];
 const DS3: &[usize] = &[1, 2, 14];
 
+const VULKAN_1_3: u32 = 1 << 22 | 3 << 12;
+const VULKAN_1_4: u32 = 1 << 22 | 4 << 12;
+
+const DIVISOR: i32 = 1000190002;
+const PART_OF_1_4: &[(&str, i32, bool)] = &[
+    ("VK_KHR_vertex_attribute_divisor", DIVISOR, true),
+    ("VK_KHR_maintenance5", 1000470000, true),
+    ("VK_KHR_maintenance6", 1000545000, false),
+    ("VK_KHR_index_type_uint8", 1000265000, false),
+];
+
+fn newest_wanted() -> u32 {
+    match std::env::var("YX_VULKAN").as_deref() {
+        Ok("1.3") => VULKAN_1_3,
+        _ => VULKAN_1_4,
+    }
+}
+
 const EXTS: &[(&str, i32, bool)] = &[
     (HEAP, 1000135009, false),
     ("VK_KHR_swapchain", 0, true),
@@ -92,7 +110,7 @@ unsafe fn instance(check: bool) -> Result<usize, String> {
     let app = vk::ApplicationInfo {
         name: c_string("yx"),
         engine: c_string("yx"),
-        api: 4 << 12 | 1 << 22,
+        api: newest_wanted(),
         ..Default::default()
     };
     let layers = [c_string("VK_LAYER_KHRONOS_validation")];
@@ -142,7 +160,7 @@ unsafe fn usable_cards(inst: usize) -> Vec<(usize, vk::PhysicalDeviceProperties)
             vk::GetPhysicalDeviceProperties2(card, &mut properties);
             (card, properties.p)
         })
-        .filter(|(_, card)| card.api >= 3 << 12 | 1 << 22)
+        .filter(|(_, card)| card.api >= VULKAN_1_3)
         .filter(|(_, card)| matches!(card.kind, SHARED | OWN) || soft)
         .collect();
     good.sort_by_key(|(_, card)| card.kind != OWN);
@@ -184,7 +202,9 @@ unsafe fn open() -> Option<Gpu> {
                 .into_iter()
                 .find(|n| there(&list, n) && (heaps || n != HEAP))
         };
-        let mut flags: Vec<Flag> = EXTS
+        let new = physical_device_properties.api.min(newest_wanted()) >= VULKAN_1_4;
+        let wanted = [EXTS, if new { &[] } else { PART_OF_1_4 }].concat();
+        let mut flags: Vec<Flag> = wanted
             .iter()
             .filter(|e| e.1 != 0 && real(e.0).is_some())
             .map(|e| Flag {
@@ -205,12 +225,12 @@ unsafe fn open() -> Option<Gpu> {
             next: &raw mut features as usize,
             ..Default::default()
         };
-        let new = physical_device_properties.api >= 4 << 12 | 1 << 22;
-        if !new {
-            continue;
-        }
         let mut f13 = vk::PhysicalDeviceVulkan13Features {
-            next: &raw mut f14 as usize,
+            next: if new {
+                &raw mut f14 as usize
+            } else {
+                &raw mut features as usize
+            },
             ..Default::default()
         };
         let mut f12 = vk::PhysicalDeviceVulkan12Features {
@@ -250,25 +270,28 @@ unsafe fn open() -> Option<Gpu> {
         only(&mut f14.f, F14);
         only(&mut features.f, DS3);
         for x in &mut flags {
-            x.more = 0;
+            if x.kind == DIVISOR {
+                x.on &= x.more;
+            }
+            x.more = if x.kind == DIVISOR { x.on } else { 0 };
             if x.kind == ROBUST {
                 x.on = 0;
             }
         }
         let on = |n: &str| {
-            EXTS.iter().find(|e| e.0 == n).is_some_and(|e| {
+            wanted.iter().find(|e| e.0 == n).is_some_and(|e| {
                 real(n).is_some()
                     && (e.1 == 0 || flags.iter().any(|x| x.kind == e.1 && x.on | x.third != 0))
             })
         };
-        if let Some(e) = EXTS.iter().find(|e| e.2 && !on(e.0)) {
+        if let Some(e) = wanted.iter().find(|e| e.2 && !on(e.0)) {
             no(&format!("{name}: the driver has no {}", e.0));
             continue;
         }
         for (v, w) in [
             (&f12.f[..], &[31, 33, 36, 37, 38][..]),
             (&f13.f[..], &[9, 12, 14]),
-            (&f14.f[..], &[11, 12, 15]),
+            (&f14.f[..], if new { &[11, 12, 15] } else { &[] }),
             (&features.f[..], DS3),
             (
                 &physical_device_features2.f[..],
@@ -280,7 +303,7 @@ unsafe fn open() -> Option<Gpu> {
                 continue 'card;
             }
         }
-        let exts: Vec<usize> = EXTS
+        let exts: Vec<usize> = wanted
             .iter()
             .filter(|e| on(e.0))
             .map(|e| c_string(&real(e.0).unwrap()))
@@ -475,6 +498,7 @@ pub struct Card {
     pub name: String,
     pub shares_memory: bool,
     pub memory: u64,
+    pub driver: String,
 }
 
 pub fn card() -> Option<Card> {
@@ -483,7 +507,16 @@ pub fn card() -> Option<Card> {
         let (card, properties) = usable_cards(inst).into_iter().next()?;
         let mut memory = vk::PhysicalDeviceMemoryProperties2::default();
         vk::GetPhysicalDeviceMemoryProperties2(card, &mut memory);
+        let mut driver = vk::PhysicalDeviceDriverProperties::default();
+        let mut all = vk::PhysicalDeviceProperties2 {
+            next: &raw mut driver as usize,
+            ..Default::default()
+        };
+        vk::GetPhysicalDeviceProperties2(card, &mut all);
+        let (name, info) = (astr(driver.name.as_ptr()), astr(driver.info.as_ptr()));
+        let (major, minor) = (properties.api >> 22 & 127, properties.api >> 12 & 1023);
         Some(Card {
+            driver: format!("{name} {info}, Vulkan {major}.{minor}"),
             name: astr(properties.name.as_ptr()),
             shares_memory: properties.kind != OWN,
             memory: own_memory(&memory.p),
@@ -507,8 +540,8 @@ fn device() -> Id {
             if crate::mac::appkit::door::launched() {
                 crate::mac::misc::tell(
                     "Roblox is using OpenGL",
-                    "Metal, the faster way, needs a newer graphics driver: at least NVIDIA 570 or \
-                     Mesa 25.0.",
+                    "Metal, the faster way, needs a newer graphics driver: at least NVIDIA 550 or \
+                     Mesa 24.0.",
                 );
             }
             return;

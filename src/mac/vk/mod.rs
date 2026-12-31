@@ -283,6 +283,9 @@ chained! {
     PhysicalDeviceVulkan13Features = 53 { f: [u32; 15] }
     PhysicalDeviceVulkan14Features = 55 { f: [u32; 21] }
     PhysicalDeviceExtendedDynamicState3FeaturesEXT = 1000455000 { f: [u32; 31] }
+    PhysicalDeviceDriverProperties = 1000196000 {
+        id: u32, name: [u8; 256], info: [u8; 256], conformance: [u8; 4]
+    }
     PhysicalDeviceDescriptorHeapPropertiesEXT = 1000135008 {
         sampler_align: u64, resource_align: u64, max_sampler: u64, max_resource: u64,
         sampler_reserved: u64, sampler_reserved_embedded: u64, resource_reserved: u64,

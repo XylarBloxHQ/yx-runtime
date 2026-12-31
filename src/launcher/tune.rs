@@ -311,6 +311,7 @@ mod tests {
                 name: "NVIDIA GeForce RTX 5050".into(),
                 shares_memory: false,
                 memory: megabytes << 20,
+                driver: String::new(),
             }),
             ..Hardware::default()
         }

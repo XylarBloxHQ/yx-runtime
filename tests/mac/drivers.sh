@@ -73,10 +73,12 @@ report() {
 
 run software YX="$work/software" &
 run software-sets YX="$work/software" YX_HEAP=off &
+run software-old YX="$work/software" YX_HEAP=off YX_VULKAN=1.3 &
 wait
 for card in $cards; do
     run "amd-$card" YX="$work/amd" AMDGPU_GPU_ID="$card" &
     run "amd-$card-sets" YX="$work/amd" AMDGPU_GPU_ID="$card" RADV_DEBUG=noheap &
+    run "amd-$card-old" YX="$work/amd" AMDGPU_GPU_ID="$card" RADV_DEBUG=noheap YX_VULKAN=1.3 &
     wait
 done
 

@@ -90,13 +90,14 @@ fn read_card(text: &str) -> Option<Card> {
         name: lines.next().filter(|name| !name.is_empty())?.into(),
         shares_memory: lines.next()? == "shared",
         memory: lines.next()?.parse().ok()?,
+        driver: lines.next().unwrap_or("").into(),
     })
 }
 
 pub fn print_card() {
     if let Some(card) = metal::card() {
         let kind = if card.shares_memory { "shared" } else { "own" };
-        println!("{}\n{kind}\n{}", card.name, card.memory);
+        println!("{}\n{kind}\n{}\n{}", card.name, card.memory, card.driver);
     }
 }
 
@@ -239,6 +240,7 @@ mod tests {
                 name: "x".into(),
                 shares_memory,
                 memory: megabytes << 20,
+                driver: String::new(),
             }),
             ..Hardware::default()
         };
