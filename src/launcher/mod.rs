@@ -91,7 +91,10 @@ pub fn run(args: &[String]) -> ! {
         }
     }
     match args.first().map(|arg| arg.as_str()) {
-        Some("check") => check::run(args.get(1).is_some_and(|arg| arg == "all")),
+        Some("check") => {
+            let tips = || Board::new(None).tips_without_measuring();
+            check::run(args.get(1).is_some_and(|arg| arg == "all"), tips)
+        }
         Some("card") => {
             print_card();
             exit(0)

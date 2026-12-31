@@ -11,7 +11,7 @@ fn say(good: bool, name: &str, purpose: &str) -> bool {
     good
 }
 
-pub fn run(_for_every_desktop: bool) -> ! {
+pub fn run(_for_every_desktop: bool, tips: impl Fn() -> Vec<String>) -> ! {
     let curl = symbol(library("/usr/lib/libcurl.4.dylib"), "curl_multi_init");
     let network = say(curl != 0, "libcurl", "network");
     let card = read().card.map(|card| card.name);
@@ -20,6 +20,9 @@ pub fn run(_for_every_desktop: bool) -> ! {
     println!();
     if network && graphics {
         println!("Everything is there.");
+        for tip in tips() {
+            println!("Tip: {tip}");
+        }
         exit(0)
     }
     println!("Roblox cannot run on this Mac.");

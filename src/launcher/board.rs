@@ -241,6 +241,18 @@ impl Board {
         Some(Picked::new(&self.settings(), &self.facts()?))
     }
 
+    pub fn recall_the_speed(&self) {
+        let card = self.read_hardware().card.as_ref();
+        let known = measure::known(card);
+        *self.speed.lock().unwrap() = known;
+    }
+
+    pub fn tips_without_measuring(&self) -> Vec<String> {
+        self.recall_the_speed();
+        self.look_back();
+        self.tips(&system::state::look())
+    }
+
     pub fn tips(&self, state: &State) -> Vec<String> {
         let settings = self.settings();
         let Some(facts) = self.facts() else {

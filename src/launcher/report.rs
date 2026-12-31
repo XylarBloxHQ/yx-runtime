@@ -63,16 +63,22 @@ pub fn run(board: &'static Board) -> ! {
     println!("Desktop: {}", desktop());
     println!("Card: {card}");
     println!(
-        "Processor: {}, {} cores",
-        hardware.processor, hardware.cores
+        "Processor: {}, {} cores, {} threads",
+        hardware.processor, hardware.cores, hardware.threads
     );
     println!("Memory: {} MB", hardware.memory >> 20);
+    let state = look_at_the_system();
+    for detail in &state.details {
+        println!("{detail}");
+    }
     board.measure(false);
     board.look_back();
     if let Some(speed) = board.speed() {
-        let card = speed.card.map_or("cannot do Metal".into(), |speed| {
-            format!("{speed:.2} times the test computer")
-        });
+        let card = speed
+            .card
+            .map_or("cannot do Vulkan as yx needs it".into(), |speed| {
+                format!("{speed:.2} times the test computer")
+            });
         println!("Speed: card {card}, processor {:.2} times", speed.processor);
     }
     if let Some(picked) = board.picked() {
@@ -86,7 +92,7 @@ pub fn run(board: &'static Board) -> ! {
             println!("Set by hand in Roblox's menu: graphics {level}");
         }
     }
-    for tip in board.tips(&look_at_the_system()) {
+    for tip in board.tips(&state) {
         println!("Tip: {tip}");
     }
 
@@ -111,7 +117,7 @@ pub fn run(board: &'static Board) -> ! {
         let card = game.card.map_or("?".into(), |time| format!("{time:.2}"));
         println!(
             "  {:.0} minutes at {:.0} fps, 1 in 100 below {:.0}; card {card} ms, the slow part \
-             {:.0} %; {:.1} processors, {:.0} MB; {wide}x{high} at {} %, graphics {}",
+             {:.0} %; {:.1} processors, {:.0} MB; {wide}x{high} at {} %, graphics {}{}{}{}{}",
             game.minutes,
             game.pictures,
             game.low,
@@ -119,7 +125,19 @@ pub fn run(board: &'static Board) -> ! {
             game.processors,
             game.megabytes,
             game.percent,
-            game.level
+            game.level,
+            if game.few_effects {
+                ", few effects"
+            } else {
+                ""
+            },
+            if game.opengl { ", OpenGL" } else { "" },
+            if game.limited { ", limited" } else { "" },
+            if game.hot >= 0.05 {
+                format!(", hot for {:.0} %", game.hot * 100.0)
+            } else {
+                String::new()
+            }
         );
     }
     println!("\nWhat yx said in the last game:");

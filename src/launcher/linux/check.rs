@@ -78,7 +78,7 @@ fn says_x11() -> bool {
     std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some()
 }
 
-pub fn run(for_every_desktop: bool) -> ! {
+pub fn run(for_every_desktop: bool, tips: impl Fn() -> Vec<String>) -> ! {
     let desktop = desktop();
     let (name, libraries) = desktop.unwrap_or(if says_x11() {
         ("X11 desktop", &X11)
@@ -121,8 +121,15 @@ pub fn run(for_every_desktop: bool) -> ! {
     }
     if card.is_none() {
         println!("The libraries are there. Without Vulkan, Roblox runs slower, through OpenGL.");
-        exit(NO_DESKTOP_OR_CARD)
+    } else {
+        println!("Everything is there.");
     }
-    println!("Everything is there.");
-    exit(0)
+    for tip in tips() {
+        println!("Tip: {tip}");
+    }
+    exit(if card.is_none() {
+        NO_DESKTOP_OR_CARD
+    } else {
+        0
+    })
 }

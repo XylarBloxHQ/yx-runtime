@@ -103,6 +103,33 @@ pub fn variables_for_opengl() -> Vec<(&'static str, String)> {
     for_opengl(&cards_in(Path::new(CARDS)), nvidias_driver)
 }
 
+pub fn about() -> Vec<String> {
+    let maker = |card: &Card| match card.vendor.as_str() {
+        NVIDIA => "NVIDIA",
+        AMD => "AMD",
+        INTEL => "Intel",
+        _ => "another maker",
+    };
+    let link = |card: &Card, which: &str| {
+        let device = Path::new("/sys/bus/pci/devices").join(&card.place);
+        let speed = word(device.join(format!("{which}_link_speed")));
+        let lanes = word(device.join(format!("{which}_link_width")));
+        let speed = speed.split(" PCIe").next().unwrap_or("").to_string();
+        format!("{speed} x{lanes}")
+    };
+    let line = |card: &Card| {
+        format!(
+            "Slot: {} from {}, {} screens, link {} of {}",
+            card.place,
+            maker(card),
+            card.screens,
+            link(card, "current"),
+            link(card, "max")
+        )
+    };
+    cards_in(Path::new(CARDS)).iter().map(line).collect()
+}
+
 pub fn screen_hangs_on_a_weaker_card() -> bool {
     screen_is_on_a_weaker_one(&cards_in(Path::new(CARDS)))
 }
