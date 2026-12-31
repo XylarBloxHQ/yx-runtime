@@ -1,6 +1,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
+use std::sync::Mutex;
 
 use super::hal::{by_default, Device};
 use super::stream::{Kind, Moved, Spec};
@@ -38,7 +39,7 @@ struct Errors {
 
 #[derive(Debug, PartialEq)]
 struct Found {
-    unit: u32,
+    file: String,
     title: String,
     plays: bool,
     records: bool,
@@ -65,22 +66,48 @@ fn format(kind: Kind) -> Option<i32> {
 
 fn found(list: &str) -> Vec<Found> {
     let device = |line: &str| {
-        let (unit, rest) = line.strip_prefix("pcm")?.split_once(": <")?;
+        let (name, rest) = line.split_once(": <")?;
+        let file = match name.strip_prefix("pcm") {
+            Some(unit) => format!("{USUAL}{unit}"),
+            None => format!("/dev/{name}"),
+        };
         let (title, rest) = rest.rsplit_once("> (")?;
         let (ways, rest) = rest.split_once(')')?;
         Some(Found {
-            unit: unit.parse().ok()?,
+            is_usual: file == USUAL || rest.contains("default"),
+            file,
             title: title.into(),
             plays: ways.contains("play"),
             records: ways.contains("rec"),
-            is_usual: rest.contains("default"),
         })
     };
     list.lines().filter_map(device).collect()
 }
 
 fn installed() -> Vec<Found> {
-    found(&fs::read_to_string("/dev/sndstat").unwrap_or_default())
+    let mut found = found(&fs::read_to_string("/dev/sndstat").unwrap_or_default());
+    let replaces_the_usual_one = |device: &Found| device.file == USUAL;
+    if found.iter().any(replaces_the_usual_one) {
+        for device in &mut found {
+            device.is_usual = replaces_the_usual_one(device);
+        }
+    }
+    found
+}
+
+static FILES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn number_of(file: &str) -> u32 {
+    let mut files = FILES.lock().unwrap();
+    let known = files.iter().position(|known| known == file);
+    known.unwrap_or_else(|| {
+        files.push(file.into());
+        files.len() - 1
+    }) as u32
+}
+
+fn file_of(number: u32) -> Option<String> {
+    FILES.lock().unwrap().get(number as usize).cloned()
 }
 
 pub fn devices() -> Vec<Device> {
@@ -91,9 +118,9 @@ pub fn devices() -> Vec<Device> {
         let fits = |device: &&Found| if input { device.records } else { device.plays };
         for device in found.iter().filter(fits) {
             let end = if input { "in" } else { "out" };
-            let name = format!("pcm{} {end}", device.unit);
+            let name = format!("{} {end}", device.file);
             let mut listed = by_default(&name, &device.title, input);
-            listed.serial = device.unit;
+            listed.serial = number_of(&device.file);
             devices.push(listed);
         }
     }
@@ -110,7 +137,7 @@ fn usual(input: bool) -> String {
         return USUAL.into();
     }
     let other = found.iter().find(|device| fits(device));
-    other.map_or(USUAL.into(), |device| format!("{USUAL}{}", device.unit))
+    other.map_or(USUAL.into(), |device| device.file.clone())
 }
 
 fn ask(file: &File, request: u64, value: i32) -> Option<i32> {
@@ -163,7 +190,7 @@ impl Sound {
     pub fn open(spec: &Spec, device: Option<&str>, target: Option<u32>) -> Option<Sound> {
         let path = match (device, target) {
             (Some(path), _) => path.into(),
-            (None, Some(unit)) => format!("{USUAL}{unit}"),
+            (None, Some(number)) => file_of(number)?,
             (None, None) => usual(spec.input),
         };
         let file = OpenOptions::new()
@@ -254,12 +281,18 @@ mod tests {
         let list = "Installed devices:\n\
                     pcm0: <Realtek ALC1220 (Rear Analog)> (play/rec) default\n\
                     pcm1: <USB microphone> (rec)\n\
-                    No devices installed from userspace.\n";
+                    Installed devices from userspace:\n\
+                    dsp.game: <Virtual OSS> (play/rec)\n";
         let found = found(list);
-        assert_eq!(found.len(), 2);
+        assert_eq!(found.len(), 3);
+        assert_eq!(found[2].file, "/dev/dsp.game");
+        assert!(!found[2].is_usual);
         assert_eq!(found[0].title, "Realtek ALC1220 (Rear Analog)");
         assert!(found[0].plays && found[0].records && found[0].is_usual);
-        assert_eq!((found[1].unit, found[1].plays), (1, false));
+        assert_eq!(
+            (found[1].file.as_str(), found[1].plays),
+            ("/dev/dsp1", false)
+        );
         assert!(super::found("No devices installed.\n").is_empty());
     }
 
