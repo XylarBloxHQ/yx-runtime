@@ -82,6 +82,14 @@ fn made(keep: bool) -> u64 {
     }) | if keep { CAPTURE } else { 0 }
 }
 
+fn first_of(flags: &vk::PipelineCreateFlags2CreateInfo) -> usize {
+    if flags.flags == 0 {
+        flags.next
+    } else {
+        flags as *const _ as usize
+    }
+}
+
 fn layout() -> Handle {
     gpu().heaps.classic.as_ref().map_or(0, |k| k.layout)
 }
@@ -309,7 +317,7 @@ impl State {
                 ..Default::default()
             };
             let i = vk::GraphicsPipelineCreateInfo {
-                next: &raw const flags as usize,
+                next: first_of(&flags),
                 stage_count: count,
                 stages: stages.as_ptr(),
                 vertex: &vertex,
@@ -863,7 +871,7 @@ unsafe fn compute(code: &Code, s: [u32; 3]) -> Result<Handle, String> {
                     ..Default::default()
                 };
                 let i = vk::ComputePipelineCreateInfo {
-                    next: &raw const flags as usize,
+                    next: first_of(&flags),
                     stage: st,
                     layout: layout(),
                     base_index: -1,

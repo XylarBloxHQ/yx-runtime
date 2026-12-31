@@ -4,6 +4,7 @@ use super::encode::Cmd;
 use super::format::{Format, COLOR};
 use super::memory::Alloc;
 use super::{layer, *};
+use crate::mac::vr;
 
 pub const V: u8 = 1;
 pub const F: u8 = 2;
@@ -1103,8 +1104,10 @@ impl State {
             let error = if self.lost {
                 -4
             } else {
+                let _turn = vr::queue();
                 vk::QueueSubmit2(gpu().queue, i.len() as u32, i.as_ptr(), 0)
             };
+            vr::submitted();
             if error != 0 && !self.lost {
                 eprintln!("yx: Metal: the graphics driver refused the work ({error})");
                 self.lost = true;

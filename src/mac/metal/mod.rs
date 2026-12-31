@@ -27,6 +27,7 @@ mod sync;
 
 pub use device::{card, card_name};
 pub use layer::shown;
+pub use sync::{layout, thread};
 
 pub fn list(v: &mut HashMap<&'static str, usize>) {
     device::list(v);
@@ -237,6 +238,23 @@ unsafe impl Sync for Gpu {}
 unsafe impl Send for Gpu {}
 
 static mut GPU: *const Gpu = std::ptr::null();
+
+pub struct Graphics {
+    pub inst: usize,
+    pub phys: usize,
+    pub dev: usize,
+    pub queue: usize,
+}
+
+pub fn graphics() -> Graphics {
+    let gpu = gpu();
+    Graphics {
+        inst: gpu.inst,
+        phys: gpu.phys,
+        dev: gpu.dev,
+        queue: gpu.queue,
+    }
+}
 
 #[inline(always)]
 fn gpu() -> &'static Gpu {

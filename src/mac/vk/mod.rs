@@ -344,6 +344,8 @@ macro_rules! funcs {
     };
 }
 
+pub(crate) use {chained, funcs, plain};
+
 type Pointer<T> = *const T;
 type MutPointer<T> = *mut T;
 
@@ -429,6 +431,7 @@ funcs! {
         d: usize, q: Handle, at: u32, n: u32, size: usize, o: usize, stride: u64, f: u32
     ) -> i32;
     QueueSubmit2(q: usize, n: u32, i: Pointer<SubmitInfo2>, f: Handle) -> i32;
+    QueueWaitIdle(q: usize) -> i32;
     QueuePresentKHR(q: usize, i: Pointer<PresentInfoKHR>) -> i32;
     WriteSamplerDescriptorsEXT(
         d: usize, n: u32, s: Pointer<SamplerCreateInfo>, o: Pointer<HostAddressRangeEXT>

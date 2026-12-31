@@ -21,6 +21,7 @@ pub mod system;
 pub mod trace;
 mod unwind;
 pub mod vk;
+pub mod vr;
 
 use crate::order::*;
 use crate::sys;

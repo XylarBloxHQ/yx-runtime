@@ -7,6 +7,7 @@ use super::*;
 use crate::mac::appkit;
 use crate::mac::appkit::ui::{now, x11};
 use crate::mac::appkit::wl::Eye;
+use crate::mac::vr;
 
 struct Surf {
     vk: Handle,
@@ -27,6 +28,7 @@ impl Drop for Surf {
 }
 
 const NO_SUCH_EXTENSION: i32 = -7;
+const COPIED_FROM: u32 = 1;
 
 pub fn driver_knows_this_desktop() -> bool {
     vk::has(if x11::on().is_some() {
@@ -99,6 +101,7 @@ struct Want {
 
 struct Picture {
     image: Handle,
+    format: i32,
     size: vk::Extent2D,
     drawn_on: Option<(Handle, vk::Extent2D)>,
     tex: Id,
@@ -374,7 +377,8 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
     if extent.w == 0 || extent.h == 0 {
         return None;
     }
-    let stretched = (extent.w, extent.h) != (want.w, want.h);
+    let copied = if vr::wanted() { COPIED_FROM } else { 0 };
+    let stretched = (extent.w, extent.h) != (want.w, want.h) || copied & !capabilities.usage != 0;
     let format = format::format(layer.format)?;
     let mut n = 0;
     vk::GetPhysicalDeviceSurfaceFormatsKHR(g.phys, surf.vk, &mut n, std::ptr::null_mut());
@@ -392,7 +396,7 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
         count = count.min(capabilities.max_images);
     }
     let used = if layer.only {
-        0x10
+        0x10 | copied
     } else {
         0x17 | if format::abilities(format.vk) & 2 != 0 {
             8
@@ -442,6 +446,7 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
         .map(|image| {
             let mut picture = Box::new(Picture {
                 image,
+                format: format.vk,
                 size: extent,
                 drawn_on: None,
                 tex: 0,
@@ -503,7 +508,7 @@ unsafe fn next(me: Id) -> Id {
             return 0;
         };
 
-        let hidden = c.surf.unseen.load(Relaxed);
+        let hidden = c.surf.unseen.load(Relaxed) && !vr::shows();
         stats::hidden(hidden);
         if c.want.mode == 0 && hidden {
             let time = now();
@@ -648,6 +653,10 @@ pub unsafe fn last_use(commands: usize, w: usize) -> Handle {
     const COPIES: u64 = 0x1000;
     const EVERYTHING: u64 = 0x1f80;
     let picture = &*(w as *const Picture);
+    if vr::wanted() {
+        let (image, size) = picture.drawn_on.unwrap_or((picture.image, picture.size));
+        vr::draw(commands, image, size, picture.format);
+    }
     let Some((own, size)) = picture.drawn_on else {
         sync::layout(
             commands,
@@ -757,6 +766,7 @@ pub unsafe fn show(object: Id, at_: f64, after: f64) {
         ids: &x.id,
         ..Default::default()
     };
+    let turn = vr::queue();
     let result = vk::QueuePresentKHR(
         g.queue,
         &vk::PresentInfoKHR {
@@ -773,6 +783,7 @@ pub unsafe fn show(object: Id, at_: f64, after: f64) {
             ..Default::default()
         },
     );
+    drop(turn);
     if result != 0 {
         chain.broken.store(true, Release);
         if result < 0 && result != -1000001004 {

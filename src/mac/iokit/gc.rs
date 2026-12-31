@@ -99,7 +99,7 @@ impl Element {
         let Some(pad) = self.pad.get() else {
             return 0.0;
         };
-        if !pad.alive.load(Relaxed) || !awake() {
+        if !pad.alive.load(Relaxed) || !(pad.is_worn || awake()) {
             return 0.0;
         }
         match self.src.get().copied().unwrap_or_default() {
@@ -289,7 +289,11 @@ unsafe fn dicts(me: Id, i: usize) -> Id {
 }
 
 fn controllers() -> Vec<(Arc<Pad>, Id)> {
-    let now: Vec<_> = pads::all().into_iter().filter(|p| p.layout).collect();
+    let now: Vec<_> = pads::all()
+        .into_iter()
+        .chain(pads::worn())
+        .filter(|p| p.layout)
+        .collect();
     pads::hear(heard);
     let mut l = LIST.lock().unwrap();
     for pad in now {

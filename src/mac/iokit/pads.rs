@@ -89,6 +89,7 @@ pub struct Pad {
     pub raw: Mutex<HashMap<(u16, u16), i32>>,
     pub values: [AtomicU32; COUNT],
     pub watched: AtomicBool,
+    pub is_worn: bool,
     rumble: AtomicI32,
 }
 
@@ -270,6 +271,30 @@ fn say(pad: Option<&Arc<Pad>>) {
     let h = HEAR.lock().unwrap().clone();
     for f in h {
         f(pad);
+    }
+}
+
+static WORN: Mutex<Option<Arc<Pad>>> = Mutex::new(None);
+
+pub fn worn() -> Option<Arc<Pad>> {
+    WORN.lock().unwrap().clone()
+}
+
+pub fn wear(pad: Option<Arc<Pad>>) {
+    let old = std::mem::replace(&mut *WORN.lock().unwrap(), pad);
+    if let Some(old) = old {
+        old.alive.store(false, Relaxed);
+    }
+    say(None);
+}
+
+pub fn moved(pad: &Arc<Pad>, values: &[f32; COUNT]) {
+    let mut changed = false;
+    for (kept, value) in pad.values.iter().zip(values) {
+        changed |= kept.swap(value.to_bits(), Relaxed) != value.to_bits();
+    }
+    if changed && pad.watched.load(Relaxed) {
+        say(Some(pad));
     }
 }
 
@@ -546,6 +571,7 @@ unsafe fn open(
         raw: Mutex::new(raw),
         values: [const { AtomicU32::new(0) }; COUNT],
         watched: AtomicBool::new(false),
+        is_worn: false,
         rumble: AtomicI32::new(-1),
     });
     pad.settle();
@@ -564,6 +590,37 @@ unsafe fn open(
 }
 
 impl Pad {
+    pub fn worn(name: &str) -> Pad {
+        Pad {
+            key: String::new(),
+            name: name.into(),
+            maker: String::new(),
+            bus: 0,
+            vid: 0,
+            pid: 0,
+            ver: 0,
+            kind: Kind::Other,
+            layout: true,
+            hid: None,
+            desc: vec![],
+            usage: (0, 0),
+            fields: vec![],
+            report_ids: false,
+            id: 0,
+            fd: -1,
+            extra: vec![],
+            alive: AtomicBool::new(true),
+            range: HashMap::new(),
+            keys: vec![],
+            rumbles: true,
+            raw: Mutex::default(),
+            values: [const { AtomicU32::new(0) }; COUNT],
+            watched: AtomicBool::new(false),
+            is_worn: true,
+            rumble: AtomicI32::new(-1),
+        }
+    }
+
     pub fn get(&self, i: usize) -> f32 {
         f32::from_bits(self.values[i].load(Relaxed))
     }
@@ -720,6 +777,9 @@ impl Pad {
     }
 
     pub fn shake(&self, strong: f32, weak: f32) -> bool {
+        if self.is_worn {
+            return crate::mac::vr::shake(strong, weak);
+        }
         let id = self.rumble.load(Relaxed);
         if strong <= 0.0 && weak <= 0.0 {
             return id < 0 || self.send(id as u16, 0);

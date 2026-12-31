@@ -2,6 +2,7 @@ use super::desc::*;
 use super::resource::*;
 use super::*;
 use crate::mac::appkit::ui;
+use crate::mac::vr::{self, Headset};
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -81,7 +82,7 @@ fn there(list: &[vk::ExtensionProperties], name: &str) -> bool {
     unsafe { list.iter().any(|e| astr(e.name.as_ptr()) == name) }
 }
 
-unsafe fn instance(check: bool) -> Result<usize, String> {
+unsafe fn instance(check: bool, headset: Option<&Headset>) -> Result<usize, String> {
     if !vk::load() {
         return Err("no Vulkan driver".into());
     }
@@ -105,6 +106,11 @@ unsafe fn instance(check: bool) -> Result<usize, String> {
     ] {
         if there(&extension_properties, e) && (check || e != "VK_EXT_debug_utils") {
             names.push(c_string(e));
+        }
+    }
+    for extension in headset.iter().flat_map(|h| &h.instance_extensions) {
+        if there(&extension_properties, extension) {
+            names.push(c_string(extension));
         }
     }
     let app = vk::ApplicationInfo {
@@ -182,14 +188,19 @@ unsafe fn open() -> Option<Gpu> {
         None::<Gpu>
     };
     let check = std::env::var_os("YX_VK_CHECK").is_some_and(|v| v != "0");
-    let inst = match instance(check) {
+    let headset = vr::headset();
+    let inst = match instance(check, headset) {
         Ok(inst) => inst,
         Err(why) => return no(&why),
     };
     if ui::x11::on().is_some() && !layer::driver_knows_this_desktop() {
         return no("this graphics driver was made without X11");
     }
-    'card: for (phys, physical_device_properties) in usable_cards(inst) {
+    let mut cards = usable_cards(inst);
+    if let Some(card) = headset.and_then(|headset| headset.card(inst)) {
+        cards.sort_by_key(|(phys, _)| *phys != card);
+    }
+    'card: for (phys, physical_device_properties) in cards {
         let mut n = 0;
         vk::EnumerateDeviceExtensionProperties(phys, 0, &mut n, std::ptr::null_mut());
         let mut list = vec![vk::ExtensionProperties::default(); n as usize];
@@ -303,11 +314,17 @@ unsafe fn open() -> Option<Gpu> {
                 continue 'card;
             }
         }
-        let exts: Vec<usize> = wanted
+        let mut names: Vec<String> = wanted
             .iter()
             .filter(|e| on(e.0))
-            .map(|e| c_string(&real(e.0).unwrap()))
+            .map(|e| real(e.0).unwrap())
             .collect();
+        for extension in headset.iter().flat_map(|h| &h.device_extensions) {
+            if there(&list, extension) && !names.contains(extension) {
+                names.push(extension.clone());
+            }
+        }
+        let exts: Vec<usize> = names.iter().map(|name| c_string(name)).collect();
         let one = 1f32;
         let info = vk::DeviceQueueCreateInfo {
             count: 1,
@@ -337,7 +354,11 @@ unsafe fn open() -> Option<Gpu> {
         vk::GetDeviceQueue(dev, 0, 0, &mut queue);
         let mut properties = vk::PhysicalDeviceDescriptorHeapPropertiesEXT::default();
         let mut physical_device_properties2 = vk::PhysicalDeviceProperties2 {
-            next: &raw mut properties as usize,
+            next: if heap {
+                &raw mut properties as usize
+            } else {
+                0
+            },
             ..Default::default()
         };
         vk::GetPhysicalDeviceProperties2(phys, &mut physical_device_properties2);
@@ -503,7 +524,7 @@ pub struct Card {
 
 pub fn card() -> Option<Card> {
     unsafe {
-        let inst = instance(false).ok()?;
+        let inst = instance(false, None).ok()?;
         let (card, properties) = usable_cards(inst).into_iter().next()?;
         let mut memory = vk::PhysicalDeviceMemoryProperties2::default();
         vk::GetPhysicalDeviceMemoryProperties2(card, &mut memory);

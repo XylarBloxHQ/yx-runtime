@@ -1,7 +1,7 @@
 mod ff;
 mod gc;
 mod hid;
-mod pads;
+pub mod pads;
 
 use std::collections::HashMap;
 use std::path::Path;
