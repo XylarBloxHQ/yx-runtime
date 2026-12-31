@@ -223,6 +223,7 @@ struct Gpu {
     limits: vk::PhysicalDeviceLimits,
     memory: vk::PhysicalDeviceMemoryProperties,
     vram: u64,
+    shares_memory: bool,
     bar: bool,
     pools: [Mutex<memory::Pool>; 6],
     heaps: resource::Heaps,

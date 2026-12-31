@@ -390,7 +390,7 @@ unsafe fn open() -> Option<Gpu> {
         } else {
             1 << 30
         };
-        let main_memory = types(&[(14, 1, 0), (6, 1, 0), (6, 0, 0)]);
+        let main_memory = types(&[(14, 1, 0), (14, 0, 0), (6, 1, 0), (6, 0, 0)]);
         let pools = [
             (
                 memory::Kind::Device,
@@ -496,6 +496,11 @@ unsafe fn open() -> Option<Gpu> {
             limits: physical_device_properties.limits,
             memory: m,
             vram,
+            shares_memory: match std::env::var("YX_SHARED_MEMORY").as_deref() {
+                Ok("on") => true,
+                Ok("off") => false,
+                _ => physical_device_properties.kind == SHARED,
+            },
             bar,
             pools: pools.map(|(k, t)| Mutex::new(memory::Pool::new(k, t))),
             heaps,
@@ -651,7 +656,7 @@ crate::classes! {
 
         - "isLowPower" "c@:"
         fn(me: Id, s: Sel) -> bool {
-            false
+            gpu().shares_memory
         }
 
         - "isHeadless" "c@:"
@@ -666,12 +671,18 @@ crate::classes! {
 
         - "hasUnifiedMemory" "c@:"
         fn(me: Id, s: Sel) -> bool {
-            false
+            gpu().shares_memory
         }
 
         - "location" "Q@:"
         fn(me: Id, s: Sel) -> usize {
-            1
+            const BUILT_IN: usize = 0;
+            const IN_A_SLOT: usize = 1;
+            if gpu().shares_memory {
+                BUILT_IN
+            } else {
+                IN_A_SLOT
+            }
         }
 
         - "locationNumber" "Q@:"
@@ -684,7 +695,8 @@ crate::classes! {
             static SIZE: OnceLock<u64> = OnceLock::new();
             *SIZE.get_or_init(|| {
                 let vram = gpu().vram;
-                memory::room().map_or(vram, |room| room.budget.clamp(vram / 2, vram))
+                let most = if gpu().shares_memory { vram / 2 } else { vram };
+                memory::room().map_or(most, |room| room.budget.clamp(most / 2, most))
             })
         }
 
