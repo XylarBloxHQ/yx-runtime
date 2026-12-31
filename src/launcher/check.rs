@@ -29,16 +29,19 @@ const WAYLAND: [(&str, &str); 2] = [
     ("libwayland-egl.so.1", "graphics on older cards"),
 ];
 
-const X11: [(&str, &str); 5] = [
+const X11: [(&str, &str); 7] = [
     ("libX11.so.6", "windows"),
     ("libXi.so.6", "turning the camera"),
     ("libXrandr.so.2", "screens"),
     ("libXcursor.so.1", "mouse pointers"),
     ("libXext.so.6", "windows on top"),
+    ("libX11-xcb.so.1", "keyboard"),
+    ("libxkbcommon-x11.so.0", "keyboard"),
 ];
 
-const LIBRARY_MISSING: i32 = 1;
+const CANNOT_START: i32 = 1;
 const NO_DESKTOP_OR_CARD: i32 = 2;
+const SOMETHING_WILL_NOT_WORK: i32 = 3;
 
 fn say(good: bool, name: &str, purpose: &str) -> bool {
     println!(
@@ -70,14 +73,18 @@ fn says_x11() -> bool {
     std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some()
 }
 
-pub fn run() -> ! {
+pub fn run(for_every_desktop: bool) -> ! {
     let desktop = desktop();
     let (name, libraries) = desktop.unwrap_or(if says_x11() {
         ("X11 desktop", &X11)
     } else {
         ("Wayland or X11 desktop", &WAYLAND)
     });
-    let needed = all_there(&NEEDED) & all_there(libraries);
+    let needed = if for_every_desktop {
+        all_there(&NEEDED) & all_there(&WAYLAND) & all_there(&X11)
+    } else {
+        all_there(&NEEDED) & all_there(libraries)
+    };
     let useful = all_there(&USEFUL);
     let video = say(decode::plays_video(), "libavcodec.so.59 to 63", "video");
 
@@ -89,11 +96,11 @@ pub fn run() -> ! {
     println!();
     if !needed {
         println!("Roblox cannot start before the missing libraries are installed.");
-        exit(LIBRARY_MISSING)
+        exit(CANNOT_START)
     }
     if !useful || !video {
         println!("Roblox can start, but something will not work without the missing libraries.");
-        exit(LIBRARY_MISSING)
+        exit(SOMETHING_WILL_NOT_WORK)
     }
     if !desktop {
         println!("The libraries are there. yx needs a Wayland or X11 desktop to open its window.");

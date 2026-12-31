@@ -1,9 +1,11 @@
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CString};
+use std::path::PathBuf;
 use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicI32, AtomicUsize};
 use std::sync::{Mutex, OnceLock};
 
+use crate::mac::net::data_dir;
 use crate::thread::set_error;
 use crate::util::*;
 use crate::{apis, gui};
@@ -13,9 +15,20 @@ extern "C" {
     fn dlsym(h: *mut c_void, n: *const c_char) -> *mut c_void;
 }
 
-pub fn library(n: &str) -> usize {
-    let n = CString::new(n).unwrap();
-    unsafe { dlopen(n.as_ptr(), 2) as usize }
+fn open_library(file: &str) -> usize {
+    let file = CString::new(file).unwrap();
+    unsafe { dlopen(file.as_ptr(), 2) as usize }
+}
+
+pub fn own_libraries() -> PathBuf {
+    data_dir().join("lib")
+}
+
+pub fn library(name: &str) -> usize {
+    match open_library(name) {
+        0 => open_library(&own_libraries().join(name).to_string_lossy()),
+        found => found,
+    }
 }
 
 pub fn symbol(l: usize, name: &str) -> usize {

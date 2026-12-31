@@ -16,7 +16,12 @@
         libGL
         libjpeg_turbo
         libwebp
+        libx11
+        libxcursor
+        libxext
+        libxi
         libxkbcommon
+        libxrandr
         pipewire
         vulkan-loader
         wayland

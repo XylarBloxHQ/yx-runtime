@@ -11,14 +11,12 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: ubuntu:22.04
+    container: almalinux:8
     defaults:
       run:
         shell: bash
     steps:
-      - run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl gcc git libc6-dev
+      - run: dnf install -y binutils gcc git gzip tar
       - uses: actions/checkout@v7
       - run: |
           curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
@@ -28,8 +26,11 @@ jobs:
           mkdir out
           cp install.sh out
           tar -czf out/yx-linux-x86_64.tar.gz -C target/release yx
+          tar -czf out/yx-source.tar.gz --exclude=./.git --exclude=./docs --exclude=./out --exclude=./target --transform 's,^\.,yx,' .
+          tests/release/libraries.sh "$PWD/out/yx-libraries-x86_64.tar.gz"
           cd out
-          sha256sum yx-linux-x86_64.tar.gz > yx-linux-x86_64.tar.gz.sha256
+          for file in *.tar.gz; do sha256sum "$file" > "$file.sha256"; done
+          ls -l
       - uses: actions/upload-artifact@v7
         with:
           name: yx
@@ -38,7 +39,7 @@ jobs:
   install:
     needs: build
     runs-on: ubuntu-latest
-    name: install on ${{ matrix.system }}
+    name: ${{ matrix.system }}
     strategy:
       fail-fast: false
       matrix:
@@ -64,6 +65,14 @@ jobs:
           - system: Debian 13
             image: debian:13
             prepare: apt-get update && apt-get install -y curl
+          - system: Ubuntu 20.04
+            image: ubuntu:20.04
+            prepare: apt-get update && apt-get install -y curl
+            accepted: 3
+          - system: Ubuntu 22.04
+            image: ubuntu:22.04
+            prepare: apt-get update && apt-get install -y curl
+            accepted: 3
           - system: Ubuntu 24.04
             image: ubuntu:24.04
             prepare: apt-get update && apt-get install -y curl
@@ -73,20 +82,47 @@ jobs:
           - system: Fedora
             image: fedora:latest
             prepare: "true"
+          - system: Rocky 9
+            image: rockylinux/rockylinux:9
+            prepare: "true"
+            accepted: 3
+          - system: openSUSE
+            image: opensuse/tumbleweed:latest
+            prepare: zypper --non-interactive install curl tar gzip
           - system: Void
             image: ghcr.io/void-linux/void-glibc-full:latest
             prepare: xbps-install -Syu xbps && xbps-install -yu && xbps-install -y curl
+          - system: Without packages
+            image: debian:13
+            prepare: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl
+            settings: YX_PACKAGES=no
+            accepted: 3
+          - system: Built from source
+            image: debian:13
+            prepare: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl
+            settings: YX_SOURCE=yes
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: yx
           path: yx
       - run: |
-          docker run --rm -v "$PWD/yx:/from:ro" "${{ matrix.image }}" sh -c '
-              ${{ matrix.prepare }} || exit
-              YX_FROM=file:///from sh /from/install.sh || exit
-              ~/.local/bin/yx check > /dev/null
-              [ $? != 1 ]'
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends imagemagick openbox x11-utils xdotool xvfb
+      - run: tests/release/install.sh yx "$IMAGE" "$PREPARE" "$SETTINGS" "$ACCEPTED"
+        env:
+          IMAGE: ${{ matrix.image }}
+          PREPARE: ${{ matrix.prepare }}
+          SETTINGS: ${{ matrix.settings }}
+          ACCEPTED: ${{ matrix.accepted || '0 2' }}
+          PICTURE: window.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: window on ${{ matrix.system }}
+          path: window.png
+          if-no-files-found: ignore
 
   nix:
     runs-on: ubuntu-latest
@@ -96,8 +132,8 @@ jobs:
       - run: |
           nix build --print-build-logs
           status=0
-          ./result/bin/yx check || status=$?
-          [ $status != 1 ]
+          ./result/bin/yx check all || status=$?
+          [ $status = 0 ] || [ $status = 2 ]
       - uses: actions/upload-artifact@v7
         with:
           name: flake-lock
@@ -110,10 +146,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: yx
           path: yx
-      - run: gh release create "$GITHUB_REF_NAME" yx/yx-linux-x86_64.tar.gz* --repo "$GITHUB_REPOSITORY" --title "yx ${GITHUB_REF_NAME#v}" --generate-notes
+      - run: |
+          version=${GITHUB_REF_NAME#v}
+          awk -v wanted="## $version" '/^## / { on = index($0, wanted) == 1; next } on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" yx/*.tar.gz* --repo "$GITHUB_REPOSITORY" --title "yx $version" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}

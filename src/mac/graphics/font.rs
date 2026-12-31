@@ -4,7 +4,7 @@ use std::sync::{Mutex, OnceLock};
 
 use super::draw::{Canvas, Rgba, State};
 use super::{Matrix, Rect};
-use crate::gl::{c, library, symbol};
+use crate::gl::{c, library, own_libraries, symbol};
 use crate::util::*;
 
 struct FreeType {
@@ -35,6 +35,14 @@ fn freetype() -> Option<&'static FreeType> {
 }
 
 fn find(name: &str, bold: bool, letter: Option<char>) -> Option<(CString, i32)> {
+    find_on_the_system(name, bold, letter).or_else(|| {
+        let file = own_libraries().join(if bold { "bold.ttf" } else { "plain.ttf" });
+        let path = CString::new(file.to_str().filter(|_| file.exists())?).ok()?;
+        Some((path, 0))
+    })
+}
+
+fn find_on_the_system(name: &str, bold: bool, letter: Option<char>) -> Option<(CString, i32)> {
     let l = library("libfontconfig.so.1");
     if l == 0 {
         return None;

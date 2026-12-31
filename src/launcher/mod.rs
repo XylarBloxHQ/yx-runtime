@@ -38,7 +38,7 @@ fn is_link(text: &str) -> bool {
 
 pub fn run(args: &[String]) -> ! {
     match args.first().map(|arg| arg.as_str()) {
-        Some("check") => check::run(),
+        Some("check") => check::run(args.get(1).is_some_and(|arg| arg == "all")),
         Some("card") => {
             hardware::print_card();
             exit(0)
