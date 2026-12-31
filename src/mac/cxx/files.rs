@@ -12,6 +12,7 @@ use super::text::{self, put, Str};
 use super::thread::{count_type, release_both};
 use super::types::{first, single, Single};
 use super::{delete, new, Pointer, Shared};
+use crate::mac::host;
 use crate::util::*;
 
 type StringPointer = *mut Str<u8>;
@@ -954,13 +955,13 @@ file_symbols! {
     fn set_last_write_time(p: StringPointer, low: u64, high: i64, ec: ErrorCode) {
         let t = (high as i128) << 64 | low as i128;
         let k = [
-            [0, 0x3fff_fffei64],
+            [0, host::KEEP_THE_TIME],
             [
                 t.div_euclid(1_000_000_000) as i64,
                 t.rem_euclid(1_000_000_000) as i64,
             ],
         ];
-        call("last_write_time", ec, p).checked(done(utimensat(-100, zero(p).as_ptr(), k.as_ptr(), 0)))
+        call("last_write_time", ec, p).checked(done(utimensat(host::THIS_FOLDER, zero(p).as_ptr(), k.as_ptr(), 0)))
     }
 
     "_ZNSt3__14__fs10filesystem16_FilesystemClock3nowEv"

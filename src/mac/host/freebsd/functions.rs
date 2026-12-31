@@ -30,6 +30,22 @@ unsafe extern "C" fn sem_unlink(name: *const u8) -> c_int {
     forget(name.as_ptr() as *const u8)
 }
 
+pub unsafe fn at_the_end_of_the_thread(function: usize, object: usize) {
+    extern "C" {
+        fn __cxa_thread_atexit_impl(function: usize, object: usize, library: usize) -> c_int;
+    }
+    static THIS_PROGRAM: u8 = 0;
+    type Work = (unsafe extern "C" fn(usize), usize);
+    unsafe extern "C" fn run(work: usize) {
+        let (function, object) = *Box::from_raw(work as *mut Work);
+        function(object)
+    }
+    let work: Work = (std::mem::transmute::<usize, _>(function), object);
+    let work = Box::into_raw(Box::new(work)) as usize;
+    let library = &raw const THIS_PROGRAM as usize;
+    __cxa_thread_atexit_impl(run as *const () as usize, work, library);
+}
+
 fn seconds_west_and_summer_time() -> [i64; 2] {
     extern "C" {
         fn tzset();

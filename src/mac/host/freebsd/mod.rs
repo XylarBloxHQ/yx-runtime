@@ -1,6 +1,7 @@
 use std::ffi::{c_char, c_int, CString};
 
 use super::{translated, About, Direct, Disk, End, Lock, Mount, Terminal};
+use crate::mac::ext;
 use crate::mac::system::fail;
 use crate::util::*;
 
@@ -9,7 +10,7 @@ pub mod links;
 mod net;
 pub mod processor;
 mod signals;
-pub use functions::own_functions;
+pub use functions::{at_the_end_of_the_thread, own_functions};
 pub use net::*;
 pub use signals::*;
 
@@ -138,6 +139,17 @@ pub fn open_flags(flags: i32) -> i32 {
     flags & SAME | translated(flags, NEW)
 }
 
+pub unsafe fn open(folder: i32, path: *const c_char, flags: i32, mode: u32) -> i32 {
+    const MAY_CREATE: i32 = 0x200;
+    let file = ext::openat(folder, path, flags, mode);
+    if file >= 0 && flags & MAY_CREATE != 0 {
+        let error = *place_of_the_error();
+        faccessat(folder, path as *const u8, 0, THE_LINK_ITSELF);
+        *place_of_the_error() = error;
+    }
+    file
+}
+
 pub fn flags_of_an_open_file(flags: i32) -> i32 {
     flags & 15
 }
@@ -147,6 +159,7 @@ pub const THE_LINK_ITSELF: i32 = 0x200;
 pub const A_FOLDER: i32 = 0x800;
 pub const WITH_EFFECTIVE_RIGHTS: i32 = 0x100;
 
+pub const KEEP_THE_TIME: i64 = -2;
 pub const COPY_FROM: i32 = 17;
 pub const OWNER_OF: i32 = 5;
 pub const SET_OWNER_OF: i32 = 6;
@@ -336,10 +349,27 @@ pub unsafe fn disk(place: Direct) -> Option<(Disk, Mount)> {
 type Settings = [u32; 11];
 const KEYS: usize = 16;
 
+const NEVER_OPENED: [u32; 11] = [
+    0x6b02,
+    0x3,
+    0x4b00,
+    0x5cb,
+    0x7fff_ff04,
+    0x0812_1517,
+    0x191a_1c03,
+    0x0f16_1311,
+    0xff14_0001,
+    9600,
+    9600,
+];
+
 pub unsafe fn terminal(file: i32) -> Option<Terminal> {
     let mut words = [0u32; 11];
     if tcgetattr(file, &mut words) != 0 {
         return None;
+    }
+    if words == [0; 11] {
+        words = NEVER_OPENED;
     }
     Some(Terminal {
         flags: std::array::from_fn(|kind| words[kind] as u64),

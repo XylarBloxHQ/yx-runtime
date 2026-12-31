@@ -388,6 +388,8 @@ pub(super) fn other_end_of(socket: c_int) -> Option<[u32; 3]> {
     known.then_some(who)
 }
 
+pub fn make_room_for_packets(_socket: c_int) {}
+
 pub fn tell_who_sends(socket: c_int) {
     const WITH_THE_SENDER: c_int = 16;
     let on: c_int = 1;
