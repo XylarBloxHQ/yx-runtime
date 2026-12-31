@@ -1,4 +1,5 @@
 use super::*;
+use crate::launcher::least_percent;
 use crate::mac::appkit::screen;
 
 const BLOCK: f64 = 0.5;
@@ -41,7 +42,10 @@ pub fn start() {
     let on = |name: &str| std::env::var(name).as_deref() == Ok("on");
     SHOWN.store(on("YX_COUNTER"), Relaxed);
     if screen::sharpness_moves() {
-        TALLY.lock().unwrap().sharpness = Some(Sharpness::new(goal(), screen::render_percent()));
+        let lines = screen::all().iter().map(|(_, lines, ..)| *lines).max();
+        let least = least_percent(lines.unwrap_or(0).max(0) as u32);
+        let percent = screen::render_percent().max(least);
+        TALLY.lock().unwrap().sharpness = Some(Sharpness::new(goal(), percent, least));
     }
 }
 
@@ -140,7 +144,6 @@ pub fn lines() -> Option<[String; 3]> {
     ])
 }
 
-const LEAST: u32 = 50;
 const STEP: u32 = 5;
 const LARGEST_DROP: u32 = 20;
 const FIXED_SHARE: f64 = 0.25;
@@ -154,6 +157,7 @@ const SOON: u32 = 60;
 struct Sharpness {
     goal: f64,
     percent: u32,
+    least: u32,
     slow: u32,
     roomy: u32,
     since_raise: u32,
@@ -161,10 +165,11 @@ struct Sharpness {
 }
 
 impl Sharpness {
-    fn new(goal: f64, percent: u32) -> Sharpness {
+    fn new(goal: f64, percent: u32, least: u32) -> Sharpness {
         Sharpness {
             goal,
             percent,
+            least,
             slow: 0,
             roomy: 0,
             since_raise: SOON,
@@ -185,7 +190,7 @@ impl Sharpness {
         if card_is_slow && now.pictures < 0.97 * goal {
             self.roomy = 0;
             self.slow += 1;
-            if self.slow < BLOCKS_UNTIL_A_DROP || self.percent <= LEAST {
+            if self.slow < BLOCKS_UNTIL_A_DROP || self.percent <= self.least {
                 return None;
             }
             return Some(self.drop_to_fit(now.card, FULL * budget));
@@ -208,7 +213,7 @@ impl Sharpness {
         if self.since_raise < SOON {
             self.patience = (self.patience * 2).min(MOST_PATIENCE);
         }
-        let floor = self.percent.saturating_sub(LARGEST_DROP).max(LEAST);
+        let floor = self.percent.saturating_sub(LARGEST_DROP).max(self.least);
         let mut percent = self.percent - STEP;
         while percent > floor && self.cost_at(percent, card) > most {
             percent -= STEP;
@@ -231,7 +236,7 @@ mod tests {
 
     fn play(goal: f64, start: u32, blocks: usize, card_at_full: impl Fn(usize) -> f64) -> Vec<u32> {
         const PROCESSOR: f64 = 0.004;
-        let mut sharpness = Sharpness::new(goal, start);
+        let mut sharpness = Sharpness::new(goal, start, 50);
         (0..blocks)
             .map(|block| {
                 let side = sharpness.percent as f64 / 100.0;
@@ -270,7 +275,7 @@ mod tests {
     #[test]
     fn a_hopeless_card_ends_at_the_least() {
         let list = play(60.0, 100, 40, |_| 0.2);
-        assert_eq!(*list.last().unwrap(), LEAST);
+        assert_eq!(*list.last().unwrap(), 50);
     }
 
     #[test]
@@ -287,7 +292,7 @@ mod tests {
 
     #[test]
     fn a_slow_processor_costs_no_sharpness() {
-        let mut sharpness = Sharpness::new(60.0, 100);
+        let mut sharpness = Sharpness::new(60.0, 100, 50);
         for _ in 0..50 {
             let numbers = Numbers {
                 pictures: 30.0,
@@ -307,7 +312,7 @@ mod tests {
             card: 0.014,
             card_was_slow: 1.0,
         };
-        let mut sharpness = Sharpness::new(120.0, 100);
+        let mut sharpness = Sharpness::new(120.0, 100, 50);
         assert_eq!(sharpness.next(slow, Some(60.0)), None);
         assert_eq!(sharpness.next(slow, Some(60.0)), None);
         assert_eq!(sharpness.next(slow, None), None);

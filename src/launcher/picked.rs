@@ -79,6 +79,7 @@ impl Picked {
                 before: facts.tuned,
                 most: facts.most.filter(|_| settings.mode == Mode::Auto),
                 percent: settings.sharpness,
+                sharpness_stays: way == Way::OpenGl,
             };
             choose(wish, &machine, &costs, bounds)
         });
@@ -149,6 +150,7 @@ impl Picked {
             Limit::Card => say!("More would be too much for the graphics card."),
             Limit::Processor => say!("More would be too much for the processor."),
             Limit::Memory => say!("More would need more memory."),
+            Limit::HeavyGames => say!("More could be too much in heavy games."),
             Limit::Wish => say!(
                 "Not higher, because you once set graphics {} in Roblox's menu. Choose Auto again to \
                  lift that.",

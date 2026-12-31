@@ -17,6 +17,8 @@ mod settings;
 mod sha256;
 mod tips;
 mod tune;
+#[cfg(test)]
+mod typical;
 mod wall;
 mod window;
 mod zip;
@@ -29,6 +31,7 @@ use std::time::{Duration, Instant};
 use crate::words::translated;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use art::logo;
+pub use auto::least_percent;
 use board::{Act, Board, View, LOOKING, STARTING};
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use linux as system;

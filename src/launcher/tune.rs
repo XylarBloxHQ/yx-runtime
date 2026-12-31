@@ -141,6 +141,15 @@ impl Tuning {
         }
     }
 
+    #[cfg(test)]
+    pub fn textures(&self) -> &'static str {
+        let own = |(name, _): &&(&str, &str)| *name == "DFIntTextureQualityOverride";
+        self.flags
+            .iter()
+            .find(own)
+            .map_or("as Roblox likes", |(_, size)| size)
+    }
+
     fn flags_file(&self) -> String {
         let lines: Vec<_> = self
             .flags
