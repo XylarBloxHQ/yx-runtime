@@ -164,7 +164,11 @@ fn temperatures(sensors: &Path) -> Vec<(PathBuf, i64)> {
     let mut found = vec![];
     for sensor in entries(sensors) {
         match word(sensor.join("name")).as_str() {
-            "k10temp" => found.push((sensor.join("temp1_input"), HOT_PROCESSOR)),
+            "k10temp" => {
+                let without_an_offset = word(sensor.join("temp2_label")) == "Tdie";
+                let index = if without_an_offset { 2 } else { 1 };
+                found.push((sensor.join(format!("temp{index}_input")), HOT_PROCESSOR));
+            }
             "amdgpu" => found.extend((1..=2).filter_map(|index| {
                 let limit = number(&sensor.join(format!("temp{index}_crit")))?;
                 let file = sensor.join(format!("temp{index}_input"));
@@ -212,6 +216,10 @@ fn every_kind_of_brake() {
         put(file, cool);
         assert!(!watch.is_held_back(), "{file}");
     }
+    put("class/hwmon/hwmon0/temp1_input", "97000");
+    put("class/hwmon/hwmon0/temp2_input", "70000");
+    put("class/hwmon/hwmon0/temp2_label", "Tdie");
+    assert!(!Watch::over(&system).is_held_back());
     fs::remove_dir_all(&system).unwrap();
     assert!(!Watch::over(&system).is_held_back());
 }
