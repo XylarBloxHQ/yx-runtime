@@ -40,6 +40,7 @@ if [ "$name" = tape ]; then
             exit 1
         fi
     done
+    [ -z "${BLIND:-}" ] || exit 0
     export WLR_RENDERER="${WLR_RENDERER:-vulkan}"
     start_screen
     WINDOWS=1 run 60 "${SECONDS_EACH:-6}"

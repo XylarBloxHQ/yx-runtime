@@ -83,12 +83,14 @@ run software YX="$work/software" &
 run software-sets YX="$work/software" YX_HEAP=off &
 run software-old YX="$work/software" YX_HEAP=off YX_VULKAN=1.3 &
 PROGRAM=layouts run layouts-software YX="$work/software" &
+PROGRAM=tape run tape-software YX="$work/software" WLR_RENDERER=pixman SECONDS_EACH=3 &
 wait
 for card in $cards; do
     run "amd-$card" YX="$work/amd" AMDGPU_GPU_ID="$card" &
     run "amd-$card-sets" YX="$work/amd" AMDGPU_GPU_ID="$card" RADV_DEBUG=noheap &
     run "amd-$card-old" YX="$work/amd" AMDGPU_GPU_ID="$card" RADV_DEBUG=noheap YX_VULKAN=1.3 &
     PROGRAM=layouts run "layouts-amd-$card" YX="$work/amd" AMDGPU_GPU_ID="$card" &
+    PROGRAM=tape run "tape-amd-$card" YX="$work/amd" AMDGPU_GPU_ID="$card" BLIND=1 SECONDS_EACH=2 &
     wait
 done
 
@@ -96,6 +98,9 @@ for log in "$work"/software*.txt; do
     report "$log" software_is_fine '^BAD\|^FAIL\|^  \|^vulkan:\|crashed\|^exit'
 done
 report "$work/layouts-software.txt" software_layouts_are_fine '^BAD\|^FAIL\|^vulkan:\|crashed\|^exit'
+for log in "$work"/tape-*.txt; do
+    report "$log" software_layouts_are_fine '^BAD\|^FAIL\|^vulkan:\|crashed\|^exit\|^  '
+done
 for log in "$work"/layouts-amd-*.txt; do
     report "$log" amd_layouts_are_fine '^vulkan:\|crashed\|refused\|^exit'
 done
