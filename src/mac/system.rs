@@ -6,8 +6,9 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::cpu::caller::madvise;
-use super::cpu::{block, clock, linux, signals};
+use super::cpu::{block, clock, signals};
 use super::foundation::temporary;
+use super::host::{self, Lock, Stat, EMPTY_STAT};
 use super::{image_at, images, native, pages};
 use crate::sys::{self, futex_wait, futex_wake, gettid};
 use crate::util::*;
@@ -15,16 +16,11 @@ use crate::util::*;
 pub static ARGS: OnceLock<[usize; 4]> = OnceLock::new();
 
 extern "C" {
-    fn stat(p: *const c_char, s: *mut u8) -> c_int;
-    fn lstat(p: *const c_char, s: *mut u8) -> c_int;
-    fn fstat(f: c_int, s: *mut u8) -> c_int;
-    fn fstatat(d: c_int, p: *const c_char, s: *mut u8, f: c_int) -> c_int;
+    fn stat(p: *const c_char, s: *mut Stat) -> c_int;
+    fn lstat(p: *const c_char, s: *mut Stat) -> c_int;
+    fn fstat(f: c_int, s: *mut Stat) -> c_int;
+    fn fstatat(d: c_int, p: *const c_char, s: *mut Stat, f: c_int) -> c_int;
     fn readdir(d: usize) -> *const u8;
-    fn pthread_getattr_np(t: usize, a: *mut u64) -> c_int;
-    fn pthread_attr_getstack(a: *const u64, b: *mut usize, n: *mut usize) -> c_int;
-    fn __errno_location() -> *mut c_int;
-    fn __xpg_strerror_r(e: c_int, b: *mut u8, n: usize) -> c_int;
-    fn __cxa_thread_atexit_impl(f: usize, o: usize, d: usize) -> c_int;
 }
 
 #[macro_export]
@@ -261,65 +257,8 @@ fn leave(code: i32) -> ! {
     unsafe { sys::_exit(code) }
 }
 
-const ERR: &[(i32, i32)] = &[
-    (11, 35),
-    (35, 11),
-    (36, 63),
-    (37, 77),
-    (38, 78),
-    (39, 66),
-    (40, 62),
-    (42, 91),
-    (43, 90),
-    (60, 99),
-    (61, 96),
-    (62, 101),
-    (63, 98),
-    (66, 71),
-    (67, 97),
-    (71, 100),
-    (72, 95),
-    (74, 94),
-    (75, 84),
-    (84, 92),
-    (87, 68),
-    (88, 38),
-    (89, 39),
-    (90, 40),
-    (91, 41),
-    (92, 42),
-    (93, 43),
-    (94, 44),
-    (95, 102),
-    (96, 46),
-    (97, 47),
-    (98, 48),
-    (99, 49),
-    (100, 50),
-    (101, 51),
-    (102, 52),
-    (103, 53),
-    (104, 54),
-    (105, 55),
-    (106, 56),
-    (107, 57),
-    (108, 58),
-    (109, 59),
-    (110, 60),
-    (111, 61),
-    (112, 64),
-    (113, 65),
-    (114, 37),
-    (115, 36),
-    (116, 70),
-    (122, 69),
-    (125, 89),
-    (130, 105),
-    (131, 104),
-];
-
 pub fn to_mac(e: i32) -> i32 {
-    ERR.iter().find(|x| x.0 == e).map_or(e, |x| x.1)
+    host::error_to_mac(e)
 }
 
 thread_local! {
@@ -327,48 +266,22 @@ thread_local! {
 }
 
 pub unsafe fn fail(e: i32) -> i32 {
-    *__errno_location() = 0;
+    *host::place_of_the_error() = 0;
     E.set(e);
     -1
 }
 
-pub fn to_linux(e: i32) -> i32 {
-    if e == 45 {
-        return 95;
-    }
-    if e == 93 {
-        return 61;
-    }
-    ERR.iter().find(|x| x.1 == e).map_or(e, |x| x.0)
+pub fn from_mac(e: i32) -> i32 {
+    host::error_from_mac(e)
 }
 
 pub fn open_flags(flags: i32) -> i32 {
-    (flags & 3)
-        | [
-            (4, 0x800),
-            (8, 0x400),
-            (0x80, 0x10_1000),
-            (0x100, linux::NO_FOLLOW),
-            (0x200, 0x40),
-            (0x400, 0x200),
-            (0x800, 0x80),
-            (0x2_0000, 0x100),
-            (0x10_0000, linux::DIRECTORY),
-            (0x100_0000, 0x8_0000),
-        ]
-        .iter()
-        .filter(|x| flags & x.0 != 0)
-        .map(|x| x.1)
-        .sum::<i32>()
-}
-
-fn from_flags(f: i32) -> i32 {
-    (f & 3) | if f & 0x800 != 0 { 4 } else { 0 } | if f & 0x400 != 0 { 8 } else { 0 }
+    host::open_flags(flags)
 }
 
 pub fn folder_fd(d: i32) -> i32 {
     if d == -2 {
-        -100
+        host::THIS_FOLDER
     } else {
         d
     }
@@ -378,46 +291,32 @@ fn is_uptime(clock: i32) -> bool {
     matches!(clock, 8 | 9)
 }
 
-fn clock_number(c: i32) -> i32 {
-    match c {
-        0 => 0,
-        4 | 5 => 4,
-        6 => 7,
-        12 => 2,
-        16 => 3,
-        _ => 1,
-    }
-}
-
-pub unsafe fn put_stat(result: i32, list: &[u64; 18], pointer: usize) -> i32 {
+pub unsafe fn put_stat(result: i32, stat: &Stat, pointer: usize) -> i32 {
     if result != 0 {
         return result;
     }
-    let owner = linux::owner(list);
+    let about = host::about(stat);
     std::ptr::write_bytes(pointer as *mut u8, 0, 144);
-    write_at(pointer, list[0] as u32);
-    write_at(pointer + 4, owner.mode as u16);
-    write_at(pointer + 6, owner.links as u16);
-    write_at(pointer + 8, list[1]);
-    write_at(pointer + 16, owner.user);
-    write_at(pointer + 20, owner.group);
-    write_at(pointer + 24, owner.device as u32);
+    write_at(pointer, about.device as u32);
+    write_at(pointer + 4, [about.mode as u16, about.links as u16]);
+    write_at(pointer + 8, about.inode);
+    write_at(
+        pointer + 16,
+        [about.user, about.group, about.special as u32],
+    );
     write_at(
         pointer + 32,
-        [
-            list[9], list[10], list[11], list[12], list[13], list[14], list[13], list[14],
-        ],
+        [about.read, about.written, about.changed, about.born],
     );
-    write_at(pointer + 96, list[6]);
-    write_at(pointer + 104, list[8]);
-    write_at(pointer + 112, list[7] as u32);
+    write_at(pointer + 96, [about.size, about.blocks]);
+    write_at(pointer + 112, [about.block_size, about.flags]);
     0
 }
 
 pub fn uptime() -> u64 {
     let mut t = [0; 2];
     unsafe {
-        ext::clock_gettime(1, &mut t);
+        ext::clock_gettime(sys::STEADY_TIME, &mut t);
     }
     t[0] as u64 * 1_000_000_000 + t[1] as u64
 }
@@ -578,7 +477,7 @@ pub unsafe extern "C" fn madvise_from(a: usize, count: usize, w: c_int, from: us
 
 apis_c! {
     fn __error() -> *mut c_int {
-        let errno = __errno_location();
+        let errno = host::place_of_the_error();
         if *errno != 0 {
             E.set(to_mac(*errno));
             *errno = 0;
@@ -587,7 +486,7 @@ apis_c! {
     }
 
     fn strerror_r(e: c_int, b: *mut u8, n: usize) -> c_int {
-        __xpg_strerror_r(to_linux(e), b, n)
+        host::describe_error(from_mac(e), b, n)
     }
 
     fn _NSGetArgc() -> usize {
@@ -636,7 +535,7 @@ apis_c! {
     }
 
     fn _tlv_atexit(f: usize, o: usize) {
-        __cxa_thread_atexit_impl(f, o, &ARGS as *const _ as usize);
+        host::at_the_end_of_the_thread(f, o);
     }
 
     fn __cxa_atexit(f: usize, a: usize, d: usize) -> c_int {
@@ -763,15 +662,15 @@ apis_c! {
     }
 
     fn open(p: *const c_char, f: c_int, m: u32) -> c_int {
-        sys::open(p, open_flags(f), m)
+        host::open(host::THIS_FOLDER, p, open_flags(f), m)
     }
 
     fn openat(d: c_int, p: *const c_char, f: c_int, m: u32) -> c_int {
-        ext::openat(folder_fd(d), p, open_flags(f), m)
+        host::open(folder_fd(d), p, open_flags(f), m)
     }
 
     fn unlinkat(d: c_int, p: *const c_char, f: c_int) -> c_int {
-        ext::unlinkat(folder_fd(d), p, if f & 0x80 != 0 { 0x200 } else { 0 })
+        ext::unlinkat(folder_fd(d), p, if f & 0x80 != 0 { host::A_FOLDER } else { 0 })
     }
 
     fn fcntl(fd: c_int, c: c_int, a: usize) -> c_int {
@@ -783,12 +682,12 @@ apis_c! {
                 if result < 0 {
                     result
                 } else {
-                    from_flags(result)
+                    host::flags_of_an_open_file(result)
                 }
             }
             4 => ext::fcntl(fd, 4, open_flags(a as i32)),
             51 => sys::fsync(fd),
-            67 => ext::fcntl(fd, 1030, a),
+            67 => ext::fcntl(fd, host::COPY_FROM, a),
             50 => match sys::name_of(fd) {
                 Ok(link) => {
                     put_ansi(&link.to_string_lossy(), a as *mut u8, 1024);
@@ -796,9 +695,9 @@ apis_c! {
                 }
                 Err(_) => -1,
             },
-            5 => ext::fcntl(fd, 9, a),
-            6 => ext::fcntl(fd, 8, a),
-            7..=9 => record_lock(fd, c - 2, a),
+            5 => ext::fcntl(fd, host::OWNER_OF, a),
+            6 => ext::fcntl(fd, host::SET_OWNER_OF, a),
+            7..=9 => record_lock(fd, c - 7, a),
             42 => preallocate(fd, a),
             85 => ext::fsync(fd),
             44 | 45 | 48 | 55 | 73 | 74 => 0,
@@ -812,7 +711,7 @@ apis_c! {
             a,
             n,
             p,
-            (f & 0x13) | if anon { 0x20 } else { 0 } | if f & 0x40 != 0 { 0x4000 } else { 0 },
+            host::map_flags(f),
             if anon { -1 } else { fd },
             o,
         );
@@ -834,34 +733,14 @@ apis_c! {
     }
 
     fn sysconf(n: c_int) -> i64 {
-        let k = match n {
-            1 => 0,
-            2 => 1,
-            3 => 2,
-            4 => 3,
-            5 => 4,
-            6 => return 1,
-            7 => return 1,
-            8 => return 200112,
-            26 => 5,
-            27 => 6,
-            29 => 30,
-            56 => 60,
-            57 => 83,
-            58 => 84,
-            70 => 69,
-            71 => 70,
-            72 => 180,
-            85 => 73,
-            86 => 74,
-            93 => 75,
-            200 => 85,
-            _ => {
-                fail(22);
-                return -1;
-            }
-        };
-        ext::sysconf(k)
+        match n {
+            6 | 7 => 1,
+            8 => 200112,
+            _ => match host::second(n, host::LIMITS_OF_THE_SYSTEM) {
+                Some(limit) => ext::sysconf(limit),
+                None => fail(22) as i64,
+            },
+        }
     }
 
     fn clock_gettime(c: c_int, t: *mut [i64; 2]) -> c_int {
@@ -870,7 +749,7 @@ apis_c! {
             *t = [(now / 1_000_000_000) as i64, (now % 1_000_000_000) as i64];
             return 0;
         }
-        ext::clock_gettime(clock_number(c), t)
+        ext::clock_gettime(host::clock(c), t)
     }
 
     fn clock_gettime_nsec_np(c: c_int) -> u64 {
@@ -878,7 +757,7 @@ apis_c! {
             return clock::mac_uptime();
         }
         let mut t = [0; 2];
-        ext::clock_gettime(clock_number(c), &mut t);
+        ext::clock_gettime(host::clock(c), &mut t);
         t[0] as u64 * 1_000_000_000 + t[1] as u64
     }
 
@@ -888,7 +767,7 @@ apis_c! {
 
     fn mach_continuous_time() -> u64 {
         let mut t = [0; 2];
-        ext::clock_gettime(7, &mut t);
+        ext::clock_gettime(host::CLOCK_WITH_SLEEP, &mut t);
         clock::from_uptime(t[0] as u64 * 1_000_000_000 + t[1] as u64)
     }
 
@@ -959,19 +838,12 @@ apis_c! {
     }
 
     fn pthread_get_stackaddr_np(t: usize) -> usize {
-        let mut a = [0u64; 8];
-        let (mut b, mut n) = (0, 0);
-        pthread_getattr_np(t, a.as_mut_ptr());
-        pthread_attr_getstack(a.as_ptr(), &mut b, &mut n);
-        b + n
+        let (start, size) = host::stack_of(t);
+        start + size
     }
 
     fn pthread_get_stacksize_np(t: usize) -> usize {
-        let mut a = [0u64; 8];
-        let (mut b, mut n) = (0, 0);
-        pthread_getattr_np(t, a.as_mut_ptr());
-        pthread_attr_getstack(a.as_ptr(), &mut b, &mut n);
-        n
+        host::stack_of(t).1
     }
 
     fn pthread_main_np() -> c_int {
@@ -1127,7 +999,7 @@ apis_c! {
 
     fn pthread_setcanceltype(t: c_int, o: *mut c_int) -> c_int {
         let mut value = 0;
-        let result = ext::pthread_setcanceltype((t == 0) as c_int, &mut value);
+        let result = ext::pthread_setcanceltype(if t == 0 { host::AT_ONCE } else { 0 }, &mut value);
         if !o.is_null() {
             *o = if value == 0 { 2 } else { 0 };
         }
@@ -1144,7 +1016,7 @@ apis_c! {
     }
 
     fn pthread_atfork(a: usize, b: usize, c: usize) -> c_int {
-        ext::__register_atfork(a, b, c, 0)
+        host::before_and_after_a_copy(a, b, c)
     }
 
     fn pthread_cpu_number_np(o: *mut usize) -> c_int {
@@ -1153,7 +1025,7 @@ apis_c! {
     }
 
     fn pthread_kill(t: usize, s: c_int) -> c_int {
-        to_mac(ext::pthread_kill(t, super::posix::signal::to_linux(s)))
+        to_mac(ext::pthread_kill(t, super::posix::signal::from_mac(s)))
     }
 
     fn pthread_yield_np() {
@@ -1454,44 +1326,38 @@ apis_c! {
 }
 
 unsafe fn record_lock(fd: c_int, c: c_int, a: usize) -> c_int {
-    let (start, len, pid, kind, base): (i64, i64, i32, i16, i16) = (
-        read_at(a),
-        read_at(a + 8),
-        read_at(a + 16),
-        read_at(a + 20),
-        read_at(a + 22),
-    );
+    const LOOK: c_int = 0;
+    let [start, length]: [i64; 2] = read_at(a);
+    let [kind, from]: [i16; 2] = read_at(a + 20);
     if !(1..=3).contains(&kind) {
         return fail(22);
     }
-    let mut list = [0i64; 4];
-    let p = list.as_mut_ptr() as usize;
-    write_at(p, [[0i16, 2, 1][kind as usize - 1], base]);
-    list[1] = start;
-    list[2] = len;
-    write_at(p + 24, pid);
-    let result = ext::fcntl(fd, c, p);
-    if result == 0 && c == 5 {
-        write_at(a, [list[1], list[2]]);
-        write_at(a + 16, read_at::<i32>(p + 24));
-        write_at(
-            a + 20,
-            [
-                [1i16, 3, 2][(read_at::<i16>(p) as usize).min(2)],
-                read_at::<i16>(p + 2),
-            ],
-        );
+    let mut lock = Lock {
+        start,
+        length,
+        process: read_at(a + 16),
+        kind,
+        from,
+    };
+    let result = host::lock(fd, c, &mut lock);
+    if result == 0 && c == LOOK {
+        write_at(a, [lock.start, lock.length]);
+        write_at(a + 16, lock.process);
+        write_at(a + 20, [lock.kind, lock.from]);
     }
     result
 }
 
 unsafe fn preallocate(fd: c_int, a: usize) -> c_int {
-    let mut list = [0; 18];
-    if fstat(fd, list.as_mut_ptr() as *mut u8) != 0 {
+    const FROM_THE_END: i32 = 3;
+    let mut stat = EMPTY_STAT;
+    if fstat(fd, &mut stat) != 0 {
         return -1;
     }
+    let size = host::about(&stat).size as i64;
     let (place, off, n): (i32, i64, i64) = (read_at(a + 4), read_at(a + 8), read_at(a + 16));
-    if ext::fallocate(fd, 1, off + if place == 3 { list[6] as i64 } else { 0 }, n) != 0 {
+    let start = off + if place == FROM_THE_END { size } else { 0 };
+    if host::reserve(fd, start, n) != 0 {
         return -1;
     }
     write_at(a + 24, n);
@@ -1501,18 +1367,18 @@ unsafe fn preallocate(fd: c_int, a: usize) -> c_int {
 use super::ext;
 
 unsafe extern "C" fn mac_stat(p: *const c_char, o: usize) -> c_int {
-    let mut l = [0; 18];
-    put_stat(stat(p, l.as_mut_ptr() as *mut u8), &l, o)
+    let mut l = EMPTY_STAT;
+    put_stat(stat(p, &mut l), &l, o)
 }
 
 unsafe extern "C" fn mac_lstat(p: *const c_char, o: usize) -> c_int {
-    let mut l = [0; 18];
-    put_stat(lstat(p, l.as_mut_ptr() as *mut u8), &l, o)
+    let mut l = EMPTY_STAT;
+    put_stat(lstat(p, &mut l), &l, o)
 }
 
 unsafe extern "C" fn mac_fstat(f: c_int, o: usize) -> c_int {
-    let mut l = [0; 18];
-    put_stat(fstat(f, l.as_mut_ptr() as *mut u8), &l, o)
+    let mut l = EMPTY_STAT;
+    put_stat(fstat(f, &mut l), &l, o)
 }
 
 unsafe extern "C" fn mac_fstatat(
@@ -1521,13 +1387,17 @@ unsafe extern "C" fn mac_fstatat(
     o: usize,
     flags: c_int,
 ) -> c_int {
-    let mut list = [0; 18];
+    let mut list = EMPTY_STAT;
     put_stat(
         fstatat(
             folder_fd(d),
             pointer,
-            list.as_mut_ptr() as *mut u8,
-            if flags & 0x20 != 0 { 0x100 } else { 0 },
+            &mut list,
+            if flags & 0x20 != 0 {
+                host::THE_LINK_ITSELF
+            } else {
+                0
+            },
         ),
         &list,
         o,
@@ -1544,13 +1414,17 @@ pub unsafe extern "C" fn mac_readdir(d: usize) -> usize {
         return 0;
     }
     let o = B.with(|b| b.get() as usize);
-    let n = slen((e + 19) as *const u8).min(1023);
+    let n = slen((e + host::NAME_IN_A_FOLDER) as *const u8).min(1023);
     write_at(o, read_at::<u64>(e));
     write_at(o + 8, read_at::<u64>(e + 8));
     write_at(o + 16, 1048u16);
     write_at(o + 18, n as u16);
     write_at(o + 20, read_at::<u8>(e + 18));
-    std::ptr::copy_nonoverlapping((e + 19) as *const u8, (o + 21) as *mut u8, n);
+    std::ptr::copy_nonoverlapping(
+        (e + host::NAME_IN_A_FOLDER) as *const u8,
+        (o + 21) as *mut u8,
+        n,
+    );
     write_at(o + 21 + n, 0u8);
     o
 }
@@ -1591,6 +1465,17 @@ pub fn table() -> HashMap<&'static str, usize> {
     };
     map.insert("__stack_chk_guard", set(3, 0x5bd1_e995_9e37_7900));
     map.insert("vm_page_size", set(4, sys::page_size()));
-    map.insert("environ", native("environ"));
+    map.insert("environ", host::place_of_the_environment());
     map
+}
+
+#[cfg(test)]
+#[test]
+fn every_function_that_is_the_same_exists() {
+    let own = host::own_functions();
+    let own: Vec<&str> = own.iter().map(|own| own.0).collect();
+    let alias = ALIAS.iter().filter(|(name, _)| !own.contains(name));
+    let names = SAME.split_whitespace().chain(alias.map(|(_, name)| *name));
+    let missing: Vec<&str> = names.filter(|name| native(name) == 0).collect();
+    assert_eq!(missing, Vec::<&str>::new());
 }

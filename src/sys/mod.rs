@@ -3,11 +3,14 @@
 use std::ffi::{c_char, c_int, c_ulong, c_void};
 use std::sync::OnceLock;
 
+pub mod facts;
 #[cfg(target_os = "freebsd")]
 mod freebsd;
 #[cfg(target_os = "linux")]
 mod linux;
 mod mail;
+#[cfg(target_os = "freebsd")]
+mod stand_in;
 
 #[cfg(target_os = "freebsd")]
 pub use freebsd::*;
@@ -186,6 +189,16 @@ pub fn own_base() -> usize {
         static __ehdr_start: u8;
     }
     &raw const __ehdr_start as usize
+}
+
+pub fn host_name() -> String {
+    extern "C" {
+        fn gethostname(to: *mut u8, room: usize) -> c_int;
+    }
+    let mut name = [0; 256];
+    unsafe { gethostname(name.as_mut_ptr(), 255) };
+    let end = name.iter().position(|byte| *byte == 0);
+    String::from_utf8_lossy(&name[..end.unwrap_or(0)]).into()
 }
 
 fn numbers_in<T: std::str::FromStr>(folder: &str) -> Vec<T> {

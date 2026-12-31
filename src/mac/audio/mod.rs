@@ -1,7 +1,16 @@
+#[cfg(target_os = "linux")]
+mod alsa;
 mod convert;
 pub mod hal;
+#[cfg(target_os = "freebsd")]
+mod oss;
 mod pipewire;
 mod stream;
+
+#[cfg(target_os = "linux")]
+use alsa as direct;
+#[cfg(target_os = "freebsd")]
+use oss as direct;
 
 pub fn list(v: &mut std::collections::HashMap<&'static str, usize>) {
     hal::list(v);

@@ -1663,13 +1663,8 @@ impl Desk {
             window,
             hints.as_ptr()
         );
-        let machine = std::fs::read("/proc/sys/kernel/hostname").unwrap_or_default();
-        self.set(
-            window,
-            "WM_CLIENT_MACHINE",
-            "STRING",
-            machine.trim_ascii_end(),
-        );
+        let machine = crate::sys::host_name();
+        self.set(window, "WM_CLIENT_MACHINE", "STRING", machine.as_bytes());
         self.set(
             window,
             "_NET_WM_PID",

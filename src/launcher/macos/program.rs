@@ -7,7 +7,13 @@ use super::bundle::{own_bundle, NAME, PROGRAM};
 use crate::launcher::renew::{beside, starts, Packed};
 use crate::launcher::Fallible;
 
-pub const ARCHIVE: &str = "yx-macos.tar.gz";
+pub fn archive() -> &'static str {
+    "yx-macos.tar.gz"
+}
+
+pub fn has_a_better_kind() -> bool {
+    false
+}
 
 pub fn own_place() -> Option<PathBuf> {
     own_bundle()

@@ -1,23 +1,15 @@
-use std::fs;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use super::facts;
 use crate::launcher::hardware::{short_name, Card, Hardware, Screen};
 use crate::launcher::measure::milliseconds_of_work;
 use crate::mac::appkit::screen;
 use crate::mac::posix::info;
 use crate::mac::{metal, without_a_program};
 use crate::power;
-
-fn memory(meminfo: &str) -> u64 {
-    meminfo
-        .lines()
-        .find_map(|line| line.strip_prefix("MemTotal:"))
-        .and_then(|rest| rest.trim().strip_suffix(" kB")?.parse::<u64>().ok())
-        .map_or(0, |kilobytes| kilobytes << 10)
-}
 
 fn values<'a>(text: &'a str, key: &'a str) -> impl Iterator<Item = &'a str> {
     text.lines()
@@ -110,7 +102,7 @@ pub fn read() -> Hardware {
         processor: short_name(&processor.name),
         cores: processor.physical as usize,
         threads: std::thread::available_parallelism().map_or(1, |count| count.get()),
-        memory: memory(&fs::read_to_string("/proc/meminfo").unwrap_or_default()),
+        memory: facts::memory(),
         screens: read_screens(&answer),
         laptop: power::has_battery(),
     }
@@ -121,50 +113,12 @@ pub fn measure() -> Option<String> {
     answer_to("measure", MOST_SECONDS)
 }
 
-fn numbers(list: &str) -> Vec<usize> {
-    list.trim()
-        .split(',')
-        .filter_map(|part| {
-            let (first, last) = part.split_once('-').unwrap_or((part, part));
-            Some(first.parse().ok()?..=last.parse().ok()?)
-        })
-        .flatten()
-        .collect()
-}
-
-pub fn cores_with_most_cache(processors: &Path) -> Option<Vec<usize>> {
-    let mut groups: Vec<(u64, Vec<usize>)> = vec![];
-    for index in 0.. {
-        let cache = processors.join(format!("cpu{index}/cache/index3"));
-        let Ok(list) = fs::read_to_string(cache.join("shared_cpu_list")) else {
-            break;
-        };
-        let size = fs::read_to_string(cache.join("size")).ok()?;
-        let size = size.trim().trim_end_matches('K').parse().ok()?;
-        let group = (size, numbers(&list));
-        if !groups.contains(&group) {
-            groups.push(group);
-        }
-    }
-    groups.sort_by_key(|(size, _)| std::cmp::Reverse(*size));
-    match &groups[..] {
-        [(most, cores), (next, _), ..] if *most >= next * 3 / 2 && cores.len() >= 6 => {
-            Some(cores.clone())
-        }
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn answers_of_the_system() {
-        assert_eq!(
-            memory("MemFree: 1 kB\nMemTotal:       15942396 kB\n"),
-            15942396 << 10
-        );
         let answer = "card = A card\nshares = no\nmemory = 5\nscreen = 1920 1080 1.25 143.9\n\
                       screen = 1 2\nscreen = 0 1 1 1\n";
         let card = read_card(answer).unwrap();
@@ -176,27 +130,5 @@ mod tests {
             rate: 143.9,
         };
         assert_eq!(read_screens(answer), [screen]);
-    }
-
-    #[test]
-    fn the_part_with_more_cache() {
-        let root = std::env::temp_dir().join(format!("yx-cores-{}", std::process::id()));
-        let write = |sizes: [u32; 2]| {
-            for index in 0..16 {
-                let cache = root.join(format!("cpu{index}/cache/index3"));
-                fs::create_dir_all(&cache).unwrap();
-                let part = index / 8;
-                let list = ["0-7", "8-15"][part];
-                fs::write(cache.join("shared_cpu_list"), format!("{list}\n")).unwrap();
-                fs::write(cache.join("size"), format!("{}K\n", sizes[part])).unwrap();
-            }
-        };
-        assert_eq!(cores_with_most_cache(&root), None);
-        write([32768, 98304]);
-        assert_eq!(cores_with_most_cache(&root), Some((8..16).collect()));
-        write([32768, 32768]);
-        assert_eq!(cores_with_most_cache(&root), None);
-        fs::remove_dir_all(root).unwrap();
-        assert_eq!(numbers("0-2,8,10-11\n"), [0, 1, 2, 8, 10, 11]);
     }
 }

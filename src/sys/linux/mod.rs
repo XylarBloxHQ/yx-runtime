@@ -1,6 +1,8 @@
 use std::ffi::{c_char, c_int, c_long, c_ulong, c_void, CString};
 use std::fs::File;
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::OnceLock;
@@ -10,10 +12,16 @@ use super::{close, errno, getpid, new_bell, numbers_in, read_through_pipe, ring}
 use super::{getsockopt, read, seconds_and_nanoseconds, setsockopt, Limit};
 use crate::order::*;
 
+mod facts;
+pub use facts::*;
+
 extern "C" {
     pub fn syscall(n: c_long, ...) -> c_long;
     fn inotify_init1(flags: c_int) -> c_int;
-    fn inotify_add_watch(file: c_int, path: *const c_char, what: u32) -> c_int;
+    #[link_name = "inotify_add_watch"]
+    pub fn watch_folder(watch: c_int, path: *const c_char, what: u32) -> c_int;
+    #[link_name = "inotify_rm_watch"]
+    pub fn unwatch_folder(watch: c_int, folder: c_int) -> c_int;
     fn ppoll(files: *mut Watched, count: u64, time: *const [i64; 2], signals: usize) -> c_int;
     fn epoll_create1(flags: c_int) -> c_int;
     fn epoll_ctl(queue: c_int, what: c_int, file: c_int, event: *const Event) -> c_int;
@@ -118,10 +126,11 @@ pub const ADDRESS_TAKEN: i32 = 98;
 pub const NOBODY_LISTENS: i32 = 111;
 pub const RESET: i32 = 104;
 pub const NOT_CONNECTED: i32 = 107;
-pub const NO_ROOM_LEFT: i32 = 105;
 pub const NO_SUCH_ATTRIBUTE: i32 = 61;
 pub const NOT_KNOWN: i32 = 38;
 const NOT_ALLOWED: i32 = 1;
+
+pub const LIBRARIES: [&str; 3] = ["libc.so.6", "libm.so.6", "libgcc_s.so.1"];
 
 pub const FREE_SIGNAL: c_int = 47;
 pub const SIGNAL_WITH_FACTS: c_int = 0x1800_0004;
@@ -245,6 +254,10 @@ fn bell_for_the_end_of(process: i32) -> Result<OwnedFd, i32> {
     Ok(bell)
 }
 
+pub fn new_folder_watch() -> c_int {
+    unsafe { inotify_init1(CLOSE_ON_START | NEVER_WAIT) }
+}
+
 const CHANGES: [(u32, u32); 6] = [(1, 0x400), (2, 2), (4, 2), (8, 4), (0x10, 4), (0x20, 0x800)];
 
 pub fn file_for_changes_of(file: c_int, what: u32) -> Result<OwnedFd, i32> {
@@ -255,12 +268,12 @@ pub fn file_for_changes_of(file: c_int, what: u32) -> Result<OwnedFd, i32> {
         .filter(|(mac, _)| what & mac != 0)
         .fold(0, |all, (_, linux)| all | linux);
     unsafe {
-        let changes = inotify_init1(CLOSE_ON_START | NEVER_WAIT);
+        let changes = new_folder_watch();
         if changes < 0 {
             return Err(errno());
         }
         let changes = OwnedFd::from_raw_fd(changes);
-        if inotify_add_watch(changes.as_raw_fd(), name.as_ptr(), wanted) < 0 {
+        if watch_folder(changes.as_raw_fd(), name.as_ptr(), wanted) < 0 {
             return Err(errno());
         }
         Ok(changes)
@@ -326,6 +339,17 @@ pub fn name_of(handle: c_int) -> std::io::Result<PathBuf> {
     std::fs::read_link(path_of(handle))
 }
 
+pub fn own_program() -> Option<PathBuf> {
+    let path = std::fs::read_link("/proc/self/exe").ok()?;
+    let name = path.to_string_lossy();
+    let replaced = name.strip_suffix(" (deleted)").map(PathBuf::from);
+    Some(
+        replaced
+            .filter(|path| path.exists())
+            .unwrap_or(path.clone()),
+    )
+}
+
 pub fn open_handles() -> Vec<c_int> {
     numbers_in(folder_of_handles())
 }
@@ -364,6 +388,8 @@ pub(super) fn other_end_of(socket: c_int) -> Option<[u32; 3]> {
     known.then_some(who)
 }
 
+pub fn make_room_for_packets(_socket: c_int) {}
+
 pub fn tell_who_sends(socket: c_int) {
     const WITH_THE_SENDER: c_int = 16;
     let on: c_int = 1;
@@ -377,6 +403,10 @@ pub fn unix_address(path: &[u8]) -> ([u8; 110], u32) {
     bytes[0] = super::UNIX as u8;
     bytes[2..2 + count].copy_from_slice(&path[..count]);
     (bytes, count as u32 + 2)
+}
+
+pub fn address_without_a_file(name: &[u8]) -> std::io::Result<SocketAddr> {
+    SocketAddr::from_abstract_name(name)
 }
 
 pub unsafe fn wait_at(address: usize, value: u32, limit: Option<Limit>, shared: bool) -> bool {

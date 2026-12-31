@@ -19,6 +19,7 @@ mod library;
 mod mac;
 mod net;
 mod order;
+#[cfg_attr(target_os = "freebsd", path = "power/freebsd.rs")]
 mod power;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod programs;
@@ -51,7 +52,7 @@ pub fn build_name() -> &'static str {
     option_env!("YX_BUILD").unwrap_or("own build")
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 unsafe fn prepare_thread() {}
 
 fn main() {
@@ -63,13 +64,13 @@ fn main() {
         Some("--version") => println!("yx {} ({})", env!("CARGO_PKG_VERSION"), build_name()),
         #[cfg(target_os = "macos")]
         Some("--bundle") if args.len() > 1 => launcher::write_bundle(args[1].as_ref()),
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_os = "macos"))]
         Some("--check") if args.len() > 1 => programs::list_missing(args[1].as_ref()),
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_os = "macos"))]
         Some(word) if !word.starts_with("--") => programs::run(&args),
         _ => {
             eprintln!("{USAGE}");
-            if cfg!(target_os = "linux") {
+            if !cfg!(target_os = "macos") {
                 eprintln!("{USAGE_FOR_PROGRAMS}");
             }
             exit(2)

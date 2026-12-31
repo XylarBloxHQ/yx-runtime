@@ -5,7 +5,7 @@ use std::sync::{Mutex, OnceLock};
 
 use super::cpu::{self, Code};
 use super::objc::{isa, runtime_of, sel_name};
-use crate::sys::*;
+use crate::sys::{self, *};
 use crate::util::*;
 
 #[repr(C)]
@@ -59,17 +59,10 @@ fn code(a: usize) -> bool {
     if has(&x) {
         return true;
     }
-    *x = std::fs::read_to_string("/proc/self/maps")
-        .unwrap_or_default()
-        .lines()
-        .filter(|l| l.split(' ').nth(1).is_some_and(|p| p.contains('x')))
-        .filter_map(|line| {
-            let (a, b) = line.split(' ').next()?.split_once('-')?;
-            Some((
-                usize::from_str_radix(a, 16).ok()?,
-                usize::from_str_radix(b, 16).ok()?,
-            ))
-        })
+    *x = sys::mappings()
+        .iter()
+        .filter(|mapping| mapping.protection & sys::PROT_EXEC != 0)
+        .map(|mapping| (mapping.start, mapping.end))
         .collect();
     has(&x)
 }

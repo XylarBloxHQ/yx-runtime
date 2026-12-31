@@ -1,11 +1,15 @@
 use std::ffi::{c_char, c_int, c_long, c_ulong, c_void, CString};
 use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::unix::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU32;
 
 use super::{errno, getpid, getsockopt, numbers_in, read_through_pipe};
 use super::{seconds_and_nanoseconds, setsockopt, Limit};
 use crate::order::*;
+
+mod facts;
+pub use facts::*;
 
 extern "C" {
     fn pthread_getthreadid_np() -> c_int;
@@ -120,6 +124,7 @@ pub(super) const COUNT_NOT_SENT: c_ulong = 0x4004_6677;
 pub const SOCKET: c_int = 0xffff;
 pub const ERROR_OF_THE_SOCKET: c_int = 0x1007;
 pub const SEND_BUFFER: c_int = 0x1001;
+const RECEIVE_BUFFER: c_int = 0x1002;
 pub const IS_LISTENING: c_int = 2;
 pub const SOCKET_CLOSES_ON_START: c_int = 0x1000_0000;
 pub const SOCKET_NEVER_WAITS: c_int = 0x2000_0000;
@@ -136,10 +141,17 @@ pub const ADDRESS_TAKEN: i32 = 48;
 pub const NOBODY_LISTENS: i32 = 61;
 pub const RESET: i32 = 54;
 pub const NOT_CONNECTED: i32 = 57;
-pub const NO_ROOM_LEFT: i32 = 55;
 pub const NO_SUCH_ATTRIBUTE: i32 = 87;
 pub const NOT_KNOWN: i32 = 78;
 const NO_SUCH_THING: i32 = 2;
+
+pub const LIBRARIES: [&str; 5] = [
+    "libthr.so.3",
+    "libc.so.7",
+    "libm.so.5",
+    "libgcc_s.so.1",
+    "libutil.so.9",
+];
 
 pub const FREE_SIGNAL: c_int = 79;
 pub const SIGNAL_WITH_FACTS: c_int = 0x43;
@@ -189,23 +201,35 @@ fn change(queue: c_int, change: Change) -> i32 {
 pub fn watch(queue: c_int, file: c_int, event: Event) -> i32 {
     let how = |flag: u32, own: u16| if event.what & flag != 0 { own } else { 0 };
     let kind = how(super::PER_CHANGE, CLEAR) | how(super::ONE_TIME, DISPATCH);
+    let change = |filter: i16, flags: u16| Change {
+        file: file as usize,
+        filter,
+        flags: flags | RECEIPT,
+        id: event.id,
+        ..Change::default()
+    };
+    let (mut changes, mut count) = ([Change::default(); 4], 0);
     for (filter, flag) in [(READ, super::CAN_READ), (WRITE, super::CAN_WRITE)] {
-        let wanted = event.what & flag != 0;
-        let result = change(
-            queue,
-            Change {
-                file: file as usize,
-                filter,
-                flags: if wanted { ADD | ENABLE | kind } else { DELETE },
-                id: event.id,
-                ..Change::default()
-            },
-        );
-        if result != 0 && (wanted || result != NO_SUCH_THING) {
-            return result;
+        changes[count] = change(filter, DELETE);
+        count += 1;
+        if event.what & flag != 0 {
+            changes[count] = change(filter, ADD | ENABLE | kind);
+            count += 1;
         }
     }
-    0
+    let mut answers = changes;
+    let (from, to, room) = (changes.as_ptr(), answers.as_mut_ptr(), count as c_int);
+    let answered = unsafe { kevent(queue, from, room, to, room, std::ptr::null()) };
+    if answered < 0 {
+        return errno();
+    }
+    answers[..answered as usize]
+        .iter()
+        .zip(&changes)
+        .filter(|(_, change)| change.flags & ADD != 0)
+        .map(|(answer, _)| answer.data as i32)
+        .find(|error| *error != 0)
+        .unwrap_or(0)
 }
 
 pub fn unwatch(queue: c_int, file: c_int) {
@@ -308,6 +332,46 @@ pub fn facts(name: &[c_int]) -> Option<Vec<u8>> {
     })
 }
 
+fn added_later(name: &str) -> Option<usize> {
+    Some(crate::mac::native(name)).filter(|function| *function != 0)
+}
+
+pub fn new_folder_watch() -> c_int {
+    match added_later("inotify_init1") {
+        Some(start) => unsafe {
+            crate::library::c!(start, (c_int) -> c_int, CLOSE_ON_START | NEVER_WAIT)
+        },
+        None => -1,
+    }
+}
+
+pub unsafe fn watch_folder(watch: c_int, path: *const c_char, what: u32) -> c_int {
+    match added_later("inotify_add_watch") {
+        Some(add) => {
+            crate::library::c!(add, (c_int, *const c_char, u32) -> c_int, watch, path, what)
+        }
+        None => -1,
+    }
+}
+
+pub unsafe fn unwatch_folder(watch: c_int, folder: c_int) -> c_int {
+    match added_later("inotify_rm_watch") {
+        Some(remove) => crate::library::c!(remove, (c_int, c_int) -> c_int, watch, folder),
+        None => -1,
+    }
+}
+
+fn numbers_of(name: &str) -> Option<Vec<c_int>> {
+    extern "C" {
+        fn sysctlnametomib(name: *const c_char, to: *mut c_int, count: *mut usize) -> c_int;
+    }
+    let name = CString::new(name).ok()?;
+    let (mut numbers, mut count) = (vec![0; 24], 24);
+    let known = unsafe { sysctlnametomib(name.as_ptr(), numbers.as_mut_ptr(), &mut count) == 0 };
+    numbers.truncate(count);
+    known.then_some(numbers)
+}
+
 pub fn fact(name: &str) -> Option<Vec<u8>> {
     let name = CString::new(name).ok()?;
     let mut size = 0;
@@ -342,126 +406,8 @@ pub fn until_zero(bytes: &[u8]) -> String {
     String::from_utf8_lossy(&bytes[..end.unwrap_or(bytes.len())]).into()
 }
 
-pub struct ProcessFacts(Vec<u8>);
-
-impl ProcessFacts {
-    const SIZE: usize = 1088;
-    const PARENT: usize = 76;
-    const GROUP: usize = 80;
-    const USER: usize = 168;
-    const REAL_USER: usize = 172;
-    const REAL_GROUP: usize = 180;
-    const PAGES: usize = 264;
-    const SIZE_IN_MEMORY: usize = 256;
-    const RUN_TIME: usize = 328;
-    const START: usize = 336;
-    const STATE: usize = 388;
-    const THREAD_NAME: usize = 394;
-    const NAME: usize = 447;
-    const THREAD_COUNT: usize = 596;
-    const THREAD: usize = 600;
-    const TIMES: usize = 608;
-
-    fn all(what: c_int, process: i32) -> Vec<ProcessFacts> {
-        const KERNEL: c_int = 1;
-        const PROCESSES: c_int = 14;
-        let bytes = facts(&[KERNEL, PROCESSES, what, process]).unwrap_or_default();
-        bytes
-            .chunks_exact(Self::SIZE)
-            .map(|one| ProcessFacts(one.to_vec()))
-            .collect()
-    }
-
-    pub fn of(process: i32) -> Option<ProcessFacts> {
-        const ONE: c_int = 1;
-        Self::all(ONE, process).pop()
-    }
-
-    pub fn of_the_threads_of(process: i32) -> Vec<ProcessFacts> {
-        const ONE_WITH_THREADS: c_int = 0x11;
-        Self::all(ONE_WITH_THREADS, process)
-    }
-
-    pub fn of_everything() -> Vec<ProcessFacts> {
-        const EVERYTHING: c_int = 8;
-        Self::all(EVERYTHING, 0)
-    }
-
-    fn number(&self, place: usize) -> u32 {
-        u32::from_ne_bytes(self.0[place..place + 4].try_into().unwrap())
-    }
-
-    fn long(&self, place: usize) -> u64 {
-        u64::from_ne_bytes(self.0[place..place + 8].try_into().unwrap())
-    }
-
-    pub fn process(&self) -> i32 {
-        self.number(72) as i32
-    }
-
-    pub fn parent(&self) -> i32 {
-        self.number(Self::PARENT) as i32
-    }
-
-    pub fn group(&self) -> i32 {
-        self.number(Self::GROUP) as i32
-    }
-
-    pub fn user(&self) -> u32 {
-        self.number(Self::USER)
-    }
-
-    pub fn real_user(&self) -> u32 {
-        self.number(Self::REAL_USER)
-    }
-
-    pub fn real_group(&self) -> u32 {
-        self.number(Self::REAL_GROUP)
-    }
-
-    pub fn thread(&self) -> u32 {
-        self.number(Self::THREAD)
-    }
-
-    pub fn thread_count(&self) -> u32 {
-        self.number(Self::THREAD_COUNT)
-    }
-
-    pub fn bytes_in_memory(&self) -> u64 {
-        self.long(Self::PAGES) * super::page_size() as u64
-    }
-
-    pub fn bytes_of_addresses(&self) -> u64 {
-        self.long(Self::SIZE_IN_MEMORY)
-    }
-
-    pub fn microseconds(&self) -> u64 {
-        self.long(Self::RUN_TIME)
-    }
-
-    pub fn user_and_system_microseconds(&self) -> [u64; 2] {
-        [0, 16].map(|place| {
-            let at = Self::TIMES + place;
-            self.long(at) * 1_000_000 + self.long(at + 8)
-        })
-    }
-
-    pub fn start(&self) -> [i64; 2] {
-        [Self::START, Self::START + 8].map(|place| self.long(place) as i64)
-    }
-
-    pub fn state(&self) -> char {
-        const LETTERS: [char; 8] = ['R', 'R', 'R', 'S', 'T', 'Z', 'S', 'S'];
-        LETTERS[self.0[Self::STATE] as usize & 7]
-    }
-
-    pub fn name(&self) -> String {
-        until_zero(&self.0[Self::NAME..Self::NAME + 20])
-    }
-
-    pub fn thread_name(&self) -> String {
-        until_zero(&self.0[Self::THREAD_NAME..Self::THREAD_NAME + 17])
-    }
+pub fn freebsd_below() -> Option<&'static str> {
+    None
 }
 
 pub fn is_running(process: i32) -> bool {
@@ -473,44 +419,6 @@ pub fn threads() -> Vec<u32> {
         .iter()
         .map(ProcessFacts::thread)
         .collect()
-}
-
-pub struct Mapping {
-    pub start: usize,
-    pub end: usize,
-    pub offset: u64,
-    pub protection: i32,
-    pub is_shared: bool,
-    pub path: String,
-}
-
-pub fn mappings() -> Vec<Mapping> {
-    const KERNEL: c_int = 1;
-    const PROCESSES: c_int = 14;
-    const MEMORY: c_int = 32;
-    const COPIED_ON_WRITE: u32 = 1;
-    let bytes = facts(&[KERNEL, PROCESSES, MEMORY, unsafe { getpid() }]).unwrap_or_default();
-    let mut found = vec![];
-    let mut rest = &bytes[..];
-    while rest.len() >= 136 {
-        let number = |place: usize| u32::from_ne_bytes(rest[place..place + 4].try_into().unwrap());
-        let long = |place: usize| u64::from_ne_bytes(rest[place..place + 8].try_into().unwrap());
-        let size = number(0) as usize;
-        if size < 136 || size > rest.len() {
-            break;
-        }
-        let path = until_zero(&rest[136..size]);
-        found.push(Mapping {
-            start: long(8) as usize,
-            end: long(16) as usize,
-            offset: long(24),
-            protection: number(56) as i32,
-            is_shared: !path.is_empty() && number(44) & COPIED_ON_WRITE == 0,
-            path,
-        });
-        rest = &rest[size..];
-    }
-    found
 }
 
 pub fn own_program() -> Option<PathBuf> {
@@ -592,6 +500,14 @@ pub(super) fn other_end_of(socket: c_int) -> Option<[u32; 3]> {
     known.then_some([who[20], who[1], who[3]])
 }
 
+pub fn make_room_for_packets(socket: c_int) {
+    static SIZE: c_int = 256 << 10;
+    let size = &raw const SIZE as *const c_void;
+    for buffer in [SEND_BUFFER, RECEIVE_BUFFER] {
+        unsafe { setsockopt(socket, SOCKET, buffer, size, 4) };
+    }
+}
+
 pub fn tell_who_sends(socket: c_int) {
     const UNIX_SOCKET: c_int = 0;
     const WITH_THE_SENDER_ALWAYS: c_int = 3;
@@ -608,6 +524,10 @@ pub fn unix_address(path: &[u8]) -> ([u8; 110], u32) {
     bytes[1] = super::UNIX as u8;
     bytes[2..2 + count].copy_from_slice(&path[..count]);
     (bytes, size)
+}
+
+pub fn address_without_a_file(_name: &[u8]) -> std::io::Result<SocketAddr> {
+    Err(std::io::ErrorKind::Unsupported.into())
 }
 
 #[repr(C)]
@@ -636,12 +556,22 @@ pub unsafe fn wait_at(address: usize, value: u32, limit: Option<Limit>, shared: 
         (size_of::<WaitTime>(), time as *const WaitTime as usize)
     });
     let what = if shared { WAIT } else { WAIT_PRIVATE };
-    _umtx_op(address, what, value as c_ulong, size, time) == 0 || errno() != TIME_IS_UP
+    let sleepers = sleepers_at(address);
+    sleepers.fetch_add(1, SeqCst);
+    let result = _umtx_op(address, what, value as c_ulong, size, time);
+    sleepers.fetch_sub(1, SeqCst);
+    result == 0 || errno() != TIME_IS_UP
+}
+
+fn sleepers_at(address: usize) -> &'static AtomicU32 {
+    static SLEEPERS: [AtomicU32; 256] = [const { AtomicU32::new(0) }; 256];
+    &SLEEPERS[(address >> 2 ^ address >> 12) % SLEEPERS.len()]
 }
 
 pub unsafe fn futex_wake(address: usize, count: i32) -> bool {
     const WAKE_PRIVATE: c_int = 16;
-    _umtx_op(address, WAKE_PRIVATE, count as c_ulong, 0, 0) == 0
+    let somebody_sleeps = sleepers_at(address).load(SeqCst) != 0;
+    _umtx_op(address, WAKE_PRIVATE, count as c_ulong, 0, 0) == 0 && somebody_sleeps
 }
 
 pub unsafe fn wake_shared(address: usize, count: i32) -> bool {

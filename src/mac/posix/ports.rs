@@ -144,6 +144,7 @@ fn pair() -> Result<(End, End), i32> {
     if unsafe { c::socketpair(sys::UNIX, PACKETS, 0, f.as_mut_ptr()) } != 0 {
         return Err(0x1000_000d);
     }
+    f.iter().for_each(|f| sys::make_room_for_packets(*f));
     let [a, b] = f.map(|f| Arc::new(own(f).unwrap()));
     pass_creds(&a);
     Ok((a, b))
@@ -221,7 +222,9 @@ impl Address {
 }
 
 fn new_socket() -> Option<OwnedFd> {
-    own(unsafe { c::socket(sys::UNIX, PACKETS | sys::SOCKET_NEVER_WAITS, 0) })
+    let socket = own(unsafe { c::socket(sys::UNIX, PACKETS | sys::SOCKET_NEVER_WAITS, 0) })?;
+    sys::make_room_for_packets(socket.as_raw_fd());
+    Some(socket)
 }
 
 fn folder_for_names() -> Option<&'static PathBuf> {
@@ -742,7 +745,7 @@ impl Ports {
                     listen.as_raw_fd(),
                     0,
                     std::ptr::null_mut(),
-                    0x80000,
+                    sys::SOCKET_CLOSES_ON_START,
                 )) {
                     let f = Arc::new(fd);
                     if creds(&f)[1] != c::getuid() {
