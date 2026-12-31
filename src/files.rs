@@ -1,7 +1,7 @@
-use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
 use std::io::Write;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -61,7 +61,10 @@ pub fn run_folder(part: &str) -> Option<PathBuf> {
     let private = |folder: PathBuf| {
         DirBuilder::new().mode(0o700).create(&folder).ok();
         let found = fs::symlink_metadata(&folder).ok()?;
-        let ours = found.is_dir() && found.uid() == user && found.mode() & 0o077 == 0;
+        let ours = found.is_dir() && found.uid() == user && found.mode() & 0o022 == 0;
+        if ours && found.mode() & 0o077 != 0 {
+            fs::set_permissions(&folder, Permissions::from_mode(0o700)).ok()?;
+        }
         ours.then_some(folder)
     };
     let folder = FOLDER.get_or_init(|| {
