@@ -2,7 +2,7 @@ name: Check
 
 on:
   push:
-    branches: [main]
+    branches: [main, try]
   pull_request:
 
 permissions:
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
-      - run: pacman -Syu --noconfirm --needed git gcc rust vulkan-headers curl wayland libxkbcommon freetype2 fontconfig libjpeg-turbo libwebp openssl ttf-liberation
+      - run: pacman -Syu --noconfirm --needed git gcc rust vulkan-headers curl wayland libx11 libxkbcommon freetype2 fontconfig libjpeg-turbo libwebp openssl ttf-liberation
       - uses: actions/checkout@v7
       - run: cargo fmt --check
       - run: cargo test --release --locked
