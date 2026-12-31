@@ -448,16 +448,17 @@ static _Atomic int stage;
 
 #ifdef __aarch64__
 #define PAUSE "yield"
-#define KEEP_BUSY                                                                             \
-    __asm__ volatile("movz x27, #0x7788\n movk x27, #0x5566, lsl #16\n movk x27, #0x3344, lsl #32\n" \
-                     "movk x27, #0x1122, lsl #48\n yield" ::                                \
-                         : "x27")
+#define KEEP_BUSY __asm__ volatile("mov x27, %0\n\tyield" : : "r"(0x1122334455667788) : "x27")
+
 enum { GENERAL = 6, GENERAL_WORDS = 68, FLOATS = 17, FLOAT_WORDS = 132, UNIFIED = 1 };
+
 enum { MARKED = 27, STACK = 31, PROGRAM = 32 };
 #else
 #define PAUSE "pause"
 #define KEEP_BUSY __asm__ volatile("movabs $0x1122334455667788, %%r15; pause" ::: "r15")
+
 enum { GENERAL = 4, GENERAL_WORDS = 42, FLOATS = 5, FLOAT_WORDS = 131, UNIFIED = 7 };
+
 enum { MARKED = 15, STACK = 7, PROGRAM = 16 };
 #endif
 
@@ -539,7 +540,8 @@ static void memory(void) {
     } un;
 
     k = GENERAL_WORDS + 2;
-    OK(thread_get_state(tid, UNIFIED, &un, &k) == 0 && un.h[0] == GENERAL && un.r[MARKED] == r[MARKED]);
+    OK(thread_get_state(tid, UNIFIED, &un, &k) == 0 && un.h[0] == GENERAL &&
+       un.r[MARKED] == r[MARKED]);
     u32 b[28];
     k = 10;
     OK(thread_info(tid, 3, b, &k) == 0 && k == 10 && b[6] == 1 && (b[0] || b[1] >= 10000));

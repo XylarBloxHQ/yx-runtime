@@ -36,7 +36,6 @@ jobs:
           tar -czf out/yx-linux-$PROCESSOR.tar.gz -C target/release yx
           tests/release/libraries.sh "$PWD/out/yx-libraries-$PROCESSOR.tar.gz"
           if [ $PROCESSOR = x86_64 ]; then
-              cp install.sh out
               tar -czf out/yx-source.tar.gz --exclude=./.git --exclude=./docs --exclude=./out --exclude=./target --transform 's,^\.,yx,' .
           fi
           cd out

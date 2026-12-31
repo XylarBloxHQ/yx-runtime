@@ -2,6 +2,7 @@
 set -eu
 
 files=$(realpath "$1")
+cp "$(dirname "$0")"/../../install*.sh "$files"
 image=$2
 prepare=$3
 settings=${4:-}
@@ -43,7 +44,7 @@ docker run -d --name $name -v "$files:/from:ro" -v /tmp/.X11-unix:/tmp/.X11-unix
     -e DISPLAY=$DISPLAY "$image" sleep 3000 > /dev/null
 inside "$prepare"
 for _ in 1 2 3; do
-    inside "$settings YX_FROM=file:///from sh /from/install.sh"
+    inside "$settings YX_FROM=file:///from YX_SCRIPTS=file:///from sh /from/install.sh"
     status=0
     inside '~/.local/bin/yx check all' || status=$?
     case " $accepted " in
