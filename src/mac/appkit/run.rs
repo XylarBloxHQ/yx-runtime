@@ -30,8 +30,15 @@ fn before() -> bool {
     }
 }
 
-fn after(readable: bool) {
+fn after_x11(readable: bool) {
     wl::after_sleep(readable);
+    unsafe {
+        look();
+    }
+}
+
+fn after_wayland(rung: bool) {
+    wl::take_collected(rung);
     unsafe {
         look();
     }
@@ -43,7 +50,11 @@ fn prepare() {
         foundation::watch_shared(-1, before, |_| {});
     }
     if !desk && wl::is_loaded() {
-        foundation::watch_shared(wl::connection_fd(), wl::before_sleep, after);
+        if ui::x11::on().is_some() {
+            foundation::watch_shared(wl::connection_fd(), wl::before_sleep, after_x11);
+        } else {
+            foundation::watch_shared(wl::collector(), wl::nothing_collected, after_wayland);
+        }
         let fd = ui::with(|u| u.repeat_fd());
         if fd >= 0 {
             foundation::watch(

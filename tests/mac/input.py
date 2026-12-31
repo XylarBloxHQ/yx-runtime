@@ -119,6 +119,20 @@ class Pointer:
         self.send(0, numbers(milliseconds()) + fixed(x) + fixed(y))
         self.finish()
 
+    def shake(self, seconds, times_a_second, bundle):
+        begin = time.monotonic()
+        for number in range(int(seconds * times_a_second / bundle)):
+            step = 3 if number % 10 < 5 else -3
+            body = numbers(milliseconds()) + fixed(step) + fixed(0)
+            move = struct.pack("<II", self.id, (len(body) + 8) << 16) + body
+            done = struct.pack("<II", self.id, 8 << 16 | 4)
+            self.compositor.socket.sendall((move + done) * bundle)
+            due = begin + (number + 1) * bundle / times_a_second
+            if due - time.monotonic() > 0.0005:
+                time.sleep(due - time.monotonic() - 0.0002)
+            while time.monotonic() < due:
+                pass
+
     def button(self, number, pressed):
         self.send(2, numbers(milliseconds(), BUTTONS[number], pressed))
         self.finish()
@@ -187,6 +201,8 @@ def run(line, compositor, pointer, keyboard):
             pointer.move_to(float(x), float(y))
         case "rel", [x, y]:
             pointer.move_by(float(x), float(y))
+        case "shake", [seconds, times, bundle]:
+            pointer.shake(float(seconds), int(times), int(bundle))
         case "down", [number]:
             pointer.button(int(number), 1)
         case "up", [number]:

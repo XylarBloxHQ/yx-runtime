@@ -381,6 +381,9 @@ pub unsafe fn show(object: Id) {
     };
     let title = text(window.title.get());
     let title = if title.is_empty() { app::name() } else { title };
+    if ui::start() {
+        super::wl::collect_from_now_on();
+    }
     if ui::open(ui::Wish {
         key: object,
         title: &title,
