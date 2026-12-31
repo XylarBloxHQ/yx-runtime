@@ -46,6 +46,7 @@ plain! {
     Extent2Df { w: f32, h: f32 }
     Rect2Di { x: i32, y: i32, w: i32, h: i32 }
     SwapchainSubImage { chain: Handle, area: Rect2Di, layer: u32 }
+    Fovf { left: f32, right: f32, up: f32, down: f32 }
     ActionSuggestedBinding { action: Handle, path: u64 }
     ActiveActionSet { set: Handle, path: u64 }
 }
@@ -61,6 +62,9 @@ chained! {
         id: u64, vendor: u32, name: [u8; 256], graphics: SystemGraphicsProperties,
         tracking: SystemTrackingProperties
     }
+    ViewLocateInfo = 6 { views: u32, time: i64, space: Handle }
+    View = 7 { place: Posef, sight: Fovf }
+    ViewState = 11 { flags: u64 }
     SessionCreateInfo = 8 { flags: u64, system: u64 }
     SwapchainCreateInfo = 9 {
         flags: u64, usage: u64, format: i64, samples: u32, w: u32, h: u32, faces: u32, layers: u32,
@@ -78,6 +82,10 @@ chained! {
         name: [u8; 64], kind: u32, path_count: u32, paths: usize, label: [u8; 128]
     }
     FrameWaitInfo = 33 { }
+    CompositionLayerProjection = 35 {
+        flags: u64, space: Handle, count: u32, views: *const CompositionLayerProjectionView
+    }
+    CompositionLayerProjectionView = 48 { place: Posef, sight: Fovf, picture: SwapchainSubImage }
     CompositionLayerQuad = 36 {
         flags: u64, space: Handle, eyes: u32, picture: SwapchainSubImage, place: Posef,
         size: Extent2Df
@@ -123,6 +131,7 @@ funcs! {
     EndSession(s: Handle) -> i32;
     CreateReferenceSpace(s: Handle, c: In<ReferenceSpaceCreateInfo>, o: Out<Handle>) -> i32;
     LocateSpace(a: Handle, b: Handle, time: i64, o: Out<SpaceLocation>) -> i32;
+    LocateViews(s: Handle, i: In<ViewLocateInfo>, f: Out<ViewState>, room: u32, n: Out<u32>, o: Out<View>) -> i32;
     EnumerateSwapchainFormats(s: Handle, room: u32, n: Out<u32>, o: Out<i64>) -> i32;
     CreateSwapchain(s: Handle, c: In<SwapchainCreateInfo>, o: Out<Handle>) -> i32;
     DestroySwapchain(c: Handle) -> i32;

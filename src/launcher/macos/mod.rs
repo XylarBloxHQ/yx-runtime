@@ -27,6 +27,10 @@ pub fn write_to_the_disk(_folder: &Path) {
     unsafe { sync() }
 }
 
+pub fn vr_software() -> Option<String> {
+    None
+}
+
 pub fn explain(error: &std::io::Error) -> Option<String> {
     (error.raw_os_error() == Some(NOT_ALLOWED)).then(|| {
         "macOS does not let yx change its copy of Roblox. Allow yx in System Settings, Privacy & \

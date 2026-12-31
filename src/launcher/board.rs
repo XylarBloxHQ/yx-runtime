@@ -19,6 +19,7 @@ use crate::net::game::Game;
 pub const LOOKING: &str = "Looking for updates";
 pub const STARTING: &str = "Starting Roblox";
 const CLOSING: &str = "Closing the last Roblox";
+const NO_VR_SOFTWARE: &str = "yx finds no VR software. Set up SteamVR, Monado or WiVRn first.";
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum View {
@@ -37,6 +38,7 @@ pub enum Act {
     OpenGl(bool),
     Rate(Rate),
     NearServers(bool),
+    Vr(bool),
     Start(Start),
     Links(bool),
 }
@@ -276,7 +278,19 @@ impl Board {
             }),
             Act::FarView(on) => self.change(|settings| settings.far_view = on),
             Act::NearServers(on) => self.change(|settings| settings.near_servers = on),
-            Act::OpenGl(on) => self.change(|settings| settings.opengl = on),
+            Act::OpenGl(on) => self.change(|settings| {
+                settings.opengl = on;
+                settings.vr &= !on;
+            }),
+            Act::Vr(on) => {
+                if on && system::vr_software().is_none() {
+                    self.note(NO_VR_SOFTWARE.into());
+                }
+                self.change(|settings| {
+                    settings.vr = on;
+                    settings.opengl &= !on;
+                });
+            }
             Act::Rate(rate) => self.change(|settings| settings.rate = rate),
             Act::Links(on) => self.take_links(on),
         }

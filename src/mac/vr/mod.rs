@@ -26,6 +26,9 @@ const BGRA: i32 = 50;
 const PLAIN_RGBA: i32 = 37;
 const RGBA: i32 = 43;
 
+const BACKDROP_SIZE: u32 = 64;
+const NEARLY_BLACK: [f32; 4] = [0.002, 0.002, 0.002, 1.0];
+
 pub struct Headset {
     functions: Functions,
     instance: Handle,
@@ -80,18 +83,25 @@ pub fn headset() -> Option<&'static Headset> {
         if !wanted() {
             return None;
         }
-        unsafe { Headset::open() }
-            .inspect_err(|why| eprintln!("yx: VR: {why}"))
-            .ok()
+        let opened = unsafe { Headset::open() };
+        opened.inspect_err(|why| say_why(why)).ok()
     };
     HEADSET.get_or_init(open).as_ref()
+}
+
+fn say_why(why: &str) {
+    eprintln!("yx: VR: {why}, so Roblox goes on without the headset");
+    super::misc::tell(
+        "Roblox runs without the headset",
+        &format!("Because {why}."),
+    );
 }
 
 impl Headset {
     unsafe fn open() -> Result<Headset, String> {
         const VULKAN: &str = "XR_KHR_vulkan_enable";
         let runtime = Runtime::find()
-            .ok_or("no VR software is set up here (SteamVR, Monado or WiVRn, for example)")?;
+            .ok_or("no VR software is set up here, like SteamVR, Monado or WiVRn")?;
         let name = &runtime.name;
         let functions = runtime
             .load()
@@ -187,6 +197,7 @@ struct Stage {
     game: Shape,
     screen: Shape,
     turn: Turn,
+    backdrop: Option<vk::Handle>,
 }
 
 static STAGE: Mutex<Stage> = Mutex::new(Stage {
@@ -201,6 +212,7 @@ static STAGE: Mutex<Stage> = Mutex::new(Stage {
         format: 0,
     },
     turn: Turn::Closed,
+    backdrop: None,
 });
 static BEGUN: AtomicBool = AtomicBool::new(false);
 static SHOWS: AtomicBool = AtomicBool::new(false);
@@ -217,6 +229,7 @@ pub fn shows() -> bool {
 pub unsafe fn draw(commands: usize, image: vk::Handle, size: vk::Extent2D, format: i32) {
     const EVERYTHING: u64 = 0x1f80;
     const COPIES: u64 = 0x1000;
+    const CLEARS: u64 = COPIES;
     const GENERAL: u32 = 1;
     const FOR_DRAWING: u32 = 2;
     const DRAWING: u64 = 0x400;
@@ -249,6 +262,19 @@ pub unsafe fn draw(commands: usize, image: vk::Handle, size: vk::Extent2D, forma
         return;
     }
     let change = super::metal::layout;
+    if let Some(backdrop) = stage.backdrop.take() {
+        let color = NEARLY_BLACK.map(f32::to_bits);
+        let whole = vk::ImageSubresourceRange {
+            aspect: 1,
+            level: 0,
+            levels: 1,
+            layer: 0,
+            layers: 1,
+        };
+        change(commands, backdrop, 1, 0, GENERAL, COPIES, CLEARS);
+        vk::CmdClearColorImage(commands, backdrop, GENERAL, &color, 1, &whole);
+        change(commands, backdrop, 1, GENERAL, FOR_DRAWING, CLEARS, DRAWING);
+    }
     change(commands, image, 1, GENERAL, GENERAL, EVERYTHING, COPIES);
     change(commands, target, 1, 0, GENERAL, COPIES, COPIES);
     let whole = vk::ImageCopy {
@@ -282,6 +308,79 @@ struct Screen {
     lit: bool,
 }
 
+impl Screen {
+    unsafe fn new(session: Handle, shape: Shape, format: i64) -> Result<Screen, String> {
+        let wish = openxr::SwapchainCreateInfo {
+            usage: openxr::DRAWN_AND_COPIED_INTO,
+            format,
+            samples: 1,
+            w: shape.wide,
+            h: shape.high,
+            faces: 1,
+            layers: 1,
+            levels: 1,
+            ..Default::default()
+        };
+        let mut chain = 0;
+        done(
+            openxr::CreateSwapchain(session, &wish, &mut chain),
+            "making the screen",
+        )?;
+        let images = list(
+            openxr::SwapchainImageVulkanKHR::default(),
+            |room, count, to| openxr::EnumerateSwapchainImages(chain, room, count, to),
+        );
+        Ok(Screen {
+            chain,
+            images: images.into_iter().map(|image| image.image).collect(),
+            shape,
+            lit: false,
+        })
+    }
+
+    unsafe fn open(&self) -> Result<vk::Handle, String> {
+        let mut index = 0;
+        {
+            let _turn = QUEUE.lock().unwrap();
+            done(
+                openxr::AcquireSwapchainImage(self.chain, &Default::default(), &mut index),
+                "asking for a picture",
+            )?;
+        }
+        let patience = openxr::SwapchainImageWaitInfo {
+            timeout: NANOSECONDS_FOR_A_PICTURE,
+            ..Default::default()
+        };
+        let mut result = 1;
+        while result == 1 {
+            result = openxr::WaitSwapchainImage(self.chain, &patience);
+        }
+        done(result, "waiting for a picture")?;
+        Ok(self.images[index as usize])
+    }
+
+    unsafe fn hand_over(&mut self) -> Result<(), String> {
+        let _turn = QUEUE.lock().unwrap();
+        self.lit = true;
+        done(
+            openxr::ReleaseSwapchainImage(self.chain, &Default::default()),
+            "handing over a picture",
+        )
+    }
+
+    fn picture(&self) -> openxr::SwapchainSubImage {
+        openxr::SwapchainSubImage {
+            chain: self.chain,
+            area: openxr::Rect2Di {
+                w: self.shape.wide as i32,
+                h: self.shape.high as i32,
+                ..Default::default()
+            },
+            layer: 0,
+        }
+    }
+}
+
 impl Drop for Screen {
     fn drop(&mut self) {
         let _turn = QUEUE.lock().unwrap();
@@ -300,6 +399,7 @@ struct Session {
     head: Handle,
     room: Handle,
     place: Option<Posef>,
+    backdrop: Option<Screen>,
     screen: Option<Screen>,
     changed: (Shape, f64),
 }
@@ -313,7 +413,7 @@ unsafe fn run(headset: &'static Headset) {
     SHOWS.store(false, Relaxed);
     controls::take_off();
     if let Err(why) = ended {
-        eprintln!("yx: VR: {why}, so Roblox goes on without the headset");
+        say_why(&why);
     }
 }
 
@@ -410,9 +510,27 @@ impl Session {
             head: space(openxr::VIEW)?,
             room: space(openxr::LOCAL)?,
             place: None,
+            backdrop: None,
             screen: None,
             changed: Default::default(),
         })
+    }
+
+    unsafe fn hang_the_backdrop(&mut self) -> Result<(), String> {
+        let known = |format: &&i32| self.formats.contains(&(**format as i64));
+        let Some(format) = [BGRA, RGBA].iter().find(known) else {
+            return Ok(());
+        };
+        let shape = Shape {
+            wide: BACKDROP_SIZE,
+            high: BACKDROP_SIZE,
+            format: *format,
+        };
+        let backdrop = Screen::new(self.handle, shape, *format as i64)?;
+        let image = backdrop.open()?;
+        STAGE.lock().unwrap().backdrop = Some(image);
+        self.backdrop = Some(backdrop);
+        Ok(())
     }
 
     unsafe fn run(&mut self, instance: Handle, controls: &mut Controls) -> Result<(), String> {
@@ -433,6 +551,9 @@ impl Session {
                                     openxr::BeginSession(self.handle, &views),
                                     "starting the headset",
                                 )?;
+                                if self.backdrop.is_none() {
+                                    self.hang_the_backdrop()?;
+                                }
                                 runs = true;
                                 SHOWS.store(true, Relaxed);
                             }
@@ -480,36 +601,70 @@ impl Session {
         }
         self.turn_the_page()?;
 
-        let layer = match (&self.screen, self.place) {
-            (Some(screen), Some(place)) if screen.lit && frame.draw != 0 => {
-                Some(openxr::CompositionLayerQuad {
-                    space: self.room,
-                    picture: openxr::SwapchainSubImage {
-                        chain: screen.chain,
-                        area: openxr::Rect2Di {
-                            w: screen.shape.wide as i32,
-                            h: screen.shape.high as i32,
-                            ..Default::default()
-                        },
-                        layer: 0,
-                    },
-                    place,
-                    size: metres(screen.shape),
-                    ..Default::default()
-                })
-            }
-            _ => None,
-        };
-        let layers = [layer.as_ref().map_or(0, |layer| layer as *const _ as usize)];
+        let shows = frame.draw != 0;
+        let is_lit = |screen: &&Screen| screen.lit && shows;
+        let eyes = self.eyes(frame.time);
+        let backdrop = self.backdrop.as_ref().filter(is_lit).zip(eyes);
+        let views = backdrop.map(|(backdrop, eyes)| {
+            eyes.map(|eye| openxr::CompositionLayerProjectionView {
+                place: eye.place,
+                sight: eye.sight,
+                picture: backdrop.picture(),
+                ..Default::default()
+            })
+        });
+        let behind = views
+            .as_ref()
+            .map(|views| openxr::CompositionLayerProjection {
+                space: self.room,
+                count: views.len() as u32,
+                views: views.as_ptr(),
+                ..Default::default()
+            });
+        let screen = self.screen.as_ref().filter(is_lit).zip(self.place);
+        let front = screen.map(|(screen, place)| openxr::CompositionLayerQuad {
+            space: self.room,
+            picture: screen.picture(),
+            place,
+            size: metres(screen.shape),
+            ..Default::default()
+        });
+        let layers: Vec<usize> = behind
+            .iter()
+            .map(|layer| layer as *const _ as usize)
+            .chain(front.iter().map(|layer| layer as *const _ as usize))
+            .collect();
         let end = openxr::FrameEndInfo {
             time: frame.time,
             blend: self.blend,
-            count: layer.is_some() as u32,
+            count: layers.len() as u32,
             layers: layers.as_ptr(),
             ..Default::default()
         };
         let _turn = QUEUE.lock().unwrap();
         done(openxr::EndFrame(self.handle, &end), "showing a picture")
+    }
+
+    unsafe fn eyes(&self, time: i64) -> Option<[openxr::View; 2]> {
+        let ask = openxr::ViewLocateInfo {
+            views: openxr::BOTH_EYES,
+            time,
+            space: self.room,
+            ..Default::default()
+        };
+        let mut state = openxr::ViewState::default();
+        let mut eyes = [openxr::View::default(); 2];
+        let mut count = 0;
+        let result = openxr::LocateViews(
+            self.handle,
+            &ask,
+            &mut state,
+            2,
+            &mut count,
+            eyes.as_mut_ptr(),
+        );
+        let known = state.flags & openxr::PLACE_KNOWN == openxr::PLACE_KNOWN;
+        (result == 0 && known && count == 2).then_some(eyes)
     }
 
     unsafe fn in_front_of_the_head(&self, time: i64) -> Option<Posef> {
@@ -525,12 +680,10 @@ impl Session {
             (stage.game, stage.turn)
         };
         if let (Turn::Full, Some(screen)) = (turn, &mut self.screen) {
-            let _turn = QUEUE.lock().unwrap();
-            done(
-                openxr::ReleaseSwapchainImage(screen.chain, &Default::default()),
-                "handing over a picture",
-            )?;
-            screen.lit = true;
+            screen.hand_over()?;
+            if let Some(backdrop) = self.backdrop.as_mut().filter(|backdrop| !backdrop.lit) {
+                backdrop.hand_over()?;
+            }
         }
 
         let old = self.screen.as_ref().map(|screen| screen.shape);
@@ -558,26 +711,10 @@ impl Session {
         let Some(screen) = &self.screen else {
             return Ok(());
         };
-        let mut index = 0;
-        {
-            let _turn = QUEUE.lock().unwrap();
-            done(
-                openxr::AcquireSwapchainImage(screen.chain, &Default::default(), &mut index),
-                "asking for a picture",
-            )?;
-        }
-        let patience = openxr::SwapchainImageWaitInfo {
-            timeout: NANOSECONDS_FOR_A_PICTURE,
-            ..Default::default()
-        };
-        let mut result = 1;
-        while result == 1 {
-            result = openxr::WaitSwapchainImage(screen.chain, &patience);
-        }
-        done(result, "waiting for a picture")?;
+        let image = screen.open()?;
         let mut stage = STAGE.lock().unwrap();
         stage.screen = screen.shape;
-        stage.turn = Turn::Open(screen.images[index as usize]);
+        stage.turn = Turn::Open(image);
         Ok(())
     }
 
@@ -594,32 +731,7 @@ impl Session {
         if shape.wide > wide || shape.high > high {
             return Err(format!("the headset takes no pictures over {wide}x{high}"));
         }
-        let wish = openxr::SwapchainCreateInfo {
-            usage: openxr::DRAWN_AND_COPIED_INTO,
-            format,
-            samples: 1,
-            w: shape.wide,
-            h: shape.high,
-            faces: 1,
-            layers: 1,
-            levels: 1,
-            ..Default::default()
-        };
-        let mut chain = 0;
-        done(
-            openxr::CreateSwapchain(self.handle, &wish, &mut chain),
-            "making the screen",
-        )?;
-        let images = list(
-            openxr::SwapchainImageVulkanKHR::default(),
-            |room, count, to| openxr::EnumerateSwapchainImages(chain, room, count, to),
-        );
-        Ok(Screen {
-            chain,
-            images: images.into_iter().map(|image| image.image).collect(),
-            shape,
-            lit: false,
-        })
+        Screen::new(self.handle, shape, format)
     }
 }
 
@@ -628,8 +740,10 @@ impl Drop for Session {
         {
             let mut stage = STAGE.lock().unwrap();
             stage.turn = Turn::Closed;
+            stage.backdrop = None;
         }
         self.screen = None;
+        self.backdrop = None;
         let _turn = QUEUE.lock().unwrap();
         unsafe {
             openxr::DestroySession(self.handle);

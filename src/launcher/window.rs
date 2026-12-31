@@ -13,12 +13,12 @@ use crate::graphics::{Point, Rect};
 mod pictures;
 
 const WIDTH: f64 = 720.0;
-const HEIGHT: f64 = 660.0;
+const HEIGHT: f64 = 676.0;
 const PANEL_X: f64 = 410.0;
 const PANEL_WIDTH: f64 = 270.0;
 const LAST_GAME: f64 = 44.0;
 const SECOND_BAR: f64 = 44.0;
-const ROW: f64 = 40.0;
+const ROW: f64 = 36.0;
 const BLOCKS: (f64, f64) = (40.0, 54.0);
 const TEXT_BELOW_THE_BLOCKS: f64 = 514.0;
 
@@ -76,6 +76,8 @@ enum Spot {
     Limited,
     AnyServer,
     NearServer,
+    InWindow,
+    InVr,
     OpensLauncher,
     OpensRoblox,
     OpensBoth,
@@ -90,11 +92,12 @@ type Row = (&'static str, &'static [Spot]);
 const GRAPHICS: Row = ("Graphics", &[Spot::Metal, Spot::OpenGl]);
 const FRAME_RATE: Row = ("Frame rate", &[Spot::Unlimited, Spot::Limited]);
 const SERVERS: Row = ("Servers", &[Spot::AnyServer, Spot::NearServer]);
+const PLAY_IN: Row = ("Play in", &[Spot::InWindow, Spot::InVr]);
 const YX_OPENS: Row = ("yx opens", &OPENS);
 const ROWS: &[Row] = if ON_MACOS {
     &[FRAME_RATE, YX_OPENS]
 } else {
-    &[GRAPHICS, FRAME_RATE, SERVERS, YX_OPENS]
+    &[GRAPHICS, FRAME_RATE, SERVERS, PLAY_IN, YX_OPENS]
 };
 const GROUPS_ABOVE: [&[Spot]; 4] = [&[Spot::Play], &[Spot::LastGame], &MODES, &VIEWS];
 const LIMITS: [Rate; 8] = [
@@ -141,6 +144,8 @@ fn chosen(spot: Spot, settings: &Settings) -> bool {
         Spot::Limited => settings.rate != Rate::Unlimited,
         Spot::AnyServer => !settings.near_servers,
         Spot::NearServer => settings.near_servers,
+        Spot::InWindow => !settings.vr,
+        Spot::InVr => settings.vr,
         Spot::OpensLauncher | Spot::OpensRoblox | Spot::OpensBoth => {
             settings.start == start_of(spot)
         }
@@ -245,7 +250,7 @@ impl Layout {
             if let Some(column) = index(options) {
                 let wide = if options.len() > 2 { 66.0 } else { 80.0 };
                 let left = x + PANEL_WIDTH - wide * (options.len() - column) as f64;
-                return rect(left, self.row(row) + 5.0, wide, 30.0);
+                return rect(left, self.row(row) + 4.0, wide, 28.0);
             }
         }
         match spot {
@@ -260,7 +265,7 @@ impl Layout {
 
     fn switch(&self) -> Rect {
         let row = self.place(Spot::Links);
-        rect(row.x + row.w - 44.0, row.y + 8.0, 44.0, 24.0)
+        rect(row.x + row.w - 44.0, row.y + 6.0, 44.0, 24.0)
     }
 
     fn spot(&self, x: f64, y: f64) -> Option<Spot> {
@@ -695,7 +700,7 @@ impl Window {
         {
             let y = layout.row(i);
             pen.fill(rect(x, y, PANEL_WIDTH, 1.0), 0.0, LINE);
-            pen.text(x, y + 25.0, 0.0, 14.0, false, label, TEXT);
+            pen.text(x, y + 23.0, 0.0, 14.0, false, label, TEXT);
         }
         for spot in ROWS.iter().flat_map(|(_, options)| *options).copied() {
             let label = match spot {
@@ -705,6 +710,8 @@ impl Window {
                 Spot::Limited => &limit,
                 Spot::AnyServer => "Any",
                 Spot::NearServer => "Near",
+                Spot::InWindow => "Window",
+                Spot::InVr => "VR",
                 Spot::OpensLauncher => "Launcher",
                 Spot::OpensRoblox => "Roblox",
                 _ => "Both",
@@ -712,12 +719,12 @@ impl Window {
             let place = layout.place(spot);
             let chosen = chosen(spot, &settings);
             if chosen {
-                pen.fill(place, 15.0, LINE);
+                pen.fill(place, 14.0, LINE);
             }
             let bright = chosen || self.hovered == Some(spot);
             let color = if bright { FULL } else { SOFT };
             let middle = place.x + place.w / 2.0;
-            pen.text(middle, place.y + 20.0, 0.5, 13.0, chosen, label, color);
+            pen.text(middle, place.y + 19.0, 0.5, 13.0, chosen, label, color);
         }
         self.draw_switch(pen, layout.switch(), settings.links);
 
@@ -726,7 +733,7 @@ impl Window {
             "Independent. Not made or endorsed by Roblox.",
             "Made by yx and no one else",
         ];
-        for (notice, y) in notices.into_iter().zip([633.0, 648.0]) {
+        for (notice, y) in notices.into_iter().zip([649.0, 664.0]) {
             pen.text(x, layout.y + y, 0.0, 11.0, false, notice, color);
         }
     }
@@ -933,6 +940,8 @@ impl Window {
             Spot::Limited => Act::Rate(limit_after(settings.rate)),
             Spot::AnyServer => Act::NearServers(false),
             Spot::NearServer => Act::NearServers(true),
+            Spot::InWindow => Act::Vr(false),
+            Spot::InVr => Act::Vr(true),
             Spot::OpensLauncher | Spot::OpensRoblox | Spot::OpensBoth => Act::Start(start_of(spot)),
             Spot::Links => Act::Links(!settings.links),
             Spot::Close => std::process::exit(0),

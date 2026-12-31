@@ -1,5 +1,6 @@
 use std::process::exit;
 
+use super::vr_software;
 use crate::library::library;
 use crate::mac::appkit::ui::x11;
 use crate::mac::appkit::wl;
@@ -101,6 +102,9 @@ pub fn run(for_every_desktop: bool) -> ! {
     let card = metal::card_name();
     let purpose = "graphics card for Vulkan";
     say(card.is_some(), card.as_deref().unwrap_or("none"), purpose);
+    if let Some(name) = vr_software() {
+        say(true, &name, "VR headsets");
+    }
 
     println!();
     if !needed {

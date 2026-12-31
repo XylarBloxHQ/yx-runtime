@@ -150,7 +150,11 @@ fn command(app: &Path, link: Option<&str>, settings: &Settings, signal: &PipeWri
         .stdout(Stdio::null())
         .process_group(0);
 
-    let metal = if settings.opengl { "0" } else { "1" };
+    let metal = if settings.opengl && !settings.vr {
+        "0"
+    } else {
+        "1"
+    };
     let rate = settings.rate.to_string();
     let servers = if settings.near_servers { "near" } else { "any" };
     let fast = settings.mode == Some(Mode::Fps);
@@ -158,6 +162,7 @@ fn command(app: &Path, link: Option<&str>, settings: &Settings, signal: &PipeWri
         ("YX_METAL", metal),
         ("YX_FPS", &rate),
         ("YX_SERVERS", servers),
+        ("YX_VR", if settings.vr { "on" } else { "off" }),
         ("YX_BOOST", if fast { "1" } else { "0" }),
     ] {
         if std::env::var_os(name).is_none() {

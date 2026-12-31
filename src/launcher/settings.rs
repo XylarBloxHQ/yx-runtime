@@ -68,6 +68,7 @@ pub struct Settings {
     pub opengl: bool,
     pub rate: Rate,
     pub near_servers: bool,
+    pub vr: bool,
     pub start: Start,
     pub own_updates: bool,
     pub links: bool,
@@ -102,6 +103,7 @@ impl Settings {
             far_view: is("view", "far"),
             near_servers: is("servers", "near"),
             opengl: is("graphics", "opengl"),
+            vr: is("vr", "on"),
             rate: get("fps").map_or(Rate::Unlimited, |value| Rate::read(&value)),
             start: get("start").map_or(Start::Launcher, |word| Start::read(&word)),
             own_updates: !is("yx-updates", "off"),
@@ -115,6 +117,7 @@ impl Settings {
         let view = if self.far_view { "far" } else { "short" };
         let graphics = if self.opengl { "opengl" } else { "metal" };
         let servers = if self.near_servers { "near" } else { "any" };
+        let vr = if self.vr { "on" } else { "off" };
         let own_updates = if self.own_updates { "on" } else { "off" };
         let links = if self.links { "on" } else { "off" };
         [
@@ -129,6 +132,8 @@ impl Settings {
             "# near: when Roblox picks a server far away, yx asks it for closer ones; or any"
                 .into(),
             format!("servers = {servers}"),
+            "# on: the game is on a big screen in your VR headset, too".into(),
+            format!("vr = {vr}"),
             "# what yx opens: launcher, roblox, or both, and then the launcher stays open".into(),
             format!("start = {}", self.start.word()),
             "# on: yx brings its own updates, too".into(),
@@ -187,6 +192,7 @@ mod tests {
             mode: Some(Mode::Fps),
             far_view: true,
             near_servers: true,
+            vr: true,
             opengl: true,
             rate: Rate::Most(144),
             start: Start::Both,

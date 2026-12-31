@@ -134,8 +134,11 @@ only_the_launcher() {
     check app_says begun
     click 640 430
     click 640 430
-    click 580 510
-    grep -E "^(fps|start) " "$HOME/.config/yx/settings"
+    click 580 532
+    click 640 388
+    grep -E "^(graphics|vr) " "$HOME/.config/yx/settings"
+    click 640 496
+    grep -E "^(graphics|fps|vr|start) " "$HOME/.config/yx/settings"
     picture chosen
     tell quit
     check wait_until 100 launcher_ends
@@ -203,7 +206,11 @@ expect roblox "wait_until 200 launcher_ends: yes
 app_says begun: yes
 app_says link: no"
 expect launcher "app_says begun: no
+graphics = opengl
+vr = off
+graphics = metal
 fps = 60
+vr = on
 start = roblox
 wait_until 100 launcher_ends: yes"
 expect last "wait_until 160 app_says link roblox://placeId=4242: yes

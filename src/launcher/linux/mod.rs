@@ -11,6 +11,7 @@ use std::os::fd::AsRawFd;
 use std::path::Path;
 
 pub use crate::mac::misc::tell;
+use crate::mac::vr::openxr::Runtime;
 
 pub const IS_INSTALLED: &str = "yx is in the menu.";
 pub const WHAT_A_WINDOW_NEEDS: &str =
@@ -40,6 +41,10 @@ fn wait_for<const COUNT: usize>(files: [i32; COUNT], milliseconds: i32) -> [bool
         poll(watched.as_mut_ptr(), COUNT as u64, milliseconds);
     }
     watched.map(|file| file.seen != 0)
+}
+
+pub fn vr_software() -> Option<String> {
+    Runtime::find().map(|runtime| runtime.name)
 }
 
 pub fn explain(_error: &std::io::Error) -> Option<String> {
