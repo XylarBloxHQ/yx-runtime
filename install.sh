@@ -78,9 +78,9 @@ install_on_arch() {
     drivers=
     ! card_made_by 0x1002 || drivers=vulkan-radeon
     ! card_made_by 0x8086 || drivers="$drivers vulkan-intel"
-    ask_or --noconfirm pacman -S --needed curl wayland libxkbcommon freetype2 fontconfig \
-        zlib vulkan-icd-loader libjpeg-turbo libwebp libpipewire alsa-lib libglvnd ffmpeg \
-        ttf-liberation $drivers
+    lacking=$(pacman -T curl wayland libxkbcommon freetype2 fontconfig zlib vulkan-icd-loader \
+        libjpeg-turbo libwebp libpipewire alsa-lib libglvnd ffmpeg ttf-liberation $drivers) || true
+    [ -z "$lacking" ] || ask_or --noconfirm pacman -S --needed $lacking
 }
 
 install_on_debian() {
@@ -125,7 +125,7 @@ install_libraries() {
         fedora) install_on_fedora ;;
         void) install_on_void ;;
         gentoo) install_on_gentoo ;;
-        *) say "Install the libraries marked MISSING with your system's own tools, then start yx." ;;
+        *) ;;
     esac
 }
 
@@ -159,7 +159,7 @@ main() {
     mv "$work/yx" "$programs/yx"
 
     if library_missing; then
-        say "Installing the libraries yx uses"
+        say "yx needs libraries that are not here yet"
         install_libraries "$system" ||
             say "That did not work completely. Updating your system first often helps."
     fi
@@ -167,6 +167,8 @@ main() {
     "$programs/yx" setup
 
     say
+    ! library_missing ||
+        stop "the libraries marked MISSING are still not here. Install them with your system's own tools, then start $programs/yx"
     say "Done. Open yx from your menu, or type: $programs/yx"
     say "To update yx, run the same line again."
 }

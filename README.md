@@ -38,7 +38,7 @@ It downloads yx (4 MB), checks it, puts it into `~/.local/bin` and into your men
 
 Start it without `sudo`. It asks for your password only if something has to be installed. On Debian, also look at the [graphics driver](#graphics-cards): its own is too old.
 
-Before every release, the installer is tried on Arch, Debian 12 and 13, Ubuntu 24.04 and 26.04, Fedora, Void and Nix. That proves the libraries are right, not the picture, because those machines have no screen.
+Before every release, the installer is tried on Arch, Artix, CachyOS, Manjaro, Debian 12 and 13, Ubuntu 24.04 and 26.04, Mint 22, Fedora, Void and Nix. That proves the libraries are right, not the picture, because those machines have no screen.
 
 ### NixOS
 
