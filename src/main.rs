@@ -38,7 +38,7 @@ Usage: yx                    opens what you chose: the launcher, Roblox or both
        yx setup              puts yx into the menu
        yx check              says what this computer lacks for Roblox
        yx report             prints what helps to find a problem
-       yx --version\n       yx --xylarblox-capabilities";
+       yx --version\n       yx --licenses\n       yx --xylarblox-capabilities";
 const USAGE_FOR_PROGRAMS: &str = "       \
        yx program.exe|program.app [arguments]
        yx --check program    lists the functions it needs that are missing";
@@ -59,6 +59,11 @@ fn main() {
         #[cfg(target_os = "linux")]
         Some("--xylarblox-capabilities") => println!("xylarblox-yx-v1 microphone clipboard"),
         Some("--version") => println!("yx {} ({})", env!("CARGO_PKG_VERSION"), build_name()),
+        Some("--licenses") => {
+            println!("yx\n{}", include_str!("../LICENSE"));
+            #[cfg(yx_blood_raster)]
+            println!("Blood\n{}", include_str!("../blood/LICENSE"));
+        }
         #[cfg(target_os = "macos")]
         Some("--bundle") if args.len() > 1 => launcher::write_bundle(args[1].as_ref()),
         #[cfg(target_os = "linux")]

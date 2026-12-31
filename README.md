@@ -146,21 +146,23 @@ environment.systemPackages = [ inputs.yx.packages.${pkgs.system}.default ];
 The line above works here too. To build yx yourself:
 
 ```sh
-sudo emerge --ask --noreplace dev-vcs/git dev-lang/rust-bin net-misc/curl dev-libs/wayland \
+sudo emerge --ask --noreplace dev-vcs/git dev-lang/rust-bin llvm-core/clang net-misc/curl dev-libs/wayland \
     x11-libs/libxkbcommon media-libs/freetype media-libs/fontconfig media-libs/vulkan-loader \
     media-libs/libjpeg-turbo media-libs/libwebp media-video/pipewire media-libs/alsa-lib \
     media-libs/libglvnd media-video/ffmpeg media-fonts/liberation-fonts x11-libs/libX11 \
     x11-libs/libXi x11-libs/libXrandr x11-libs/libXcursor x11-libs/libXext
 git clone https://github.com/XylarBloxHQ/yx-runtime
 cd yx-runtime
-cargo build --release
+BLOOD=$(sh blood/bootstrap.sh "$PWD/target/blood")
+export BLOOD
+cargo build --release --locked
 install -Dm755 target/release/yx ~/.local/bin/yx
 ~/.local/bin/yx setup
 ```
 
 ### From source
 
-On any other Linux, build it like on Gentoo, from `git clone` on. It needs Rust and a C linker. `yx check` then says which libraries are missing.
+On any other Linux, build it like on Gentoo, from `git clone` on. You need Rust, a C linker, and Clang 16 or newer for Blood. `yx check` then says which libraries are missing.
 
 ### Tested before every release
 
@@ -310,4 +312,4 @@ The last line of each also deletes yx's Roblox, and on Linux and FreeBSD its set
 
 ## License
 
-[MIT](LICENSE): you may use, change and share yx, as long as the license text stays with it. Roblox is not part of yx and has its own terms. The ready-made libraries keep their own licenses, which come with them in `licenses`.
+[MIT](LICENSE): you may use, change and share yx, as long as the license text stays with it. Roblox is not part of yx and has its own terms. The ready-made libraries keep their own licenses, which come with them in `licenses`. Linux builds include the [Blood runtime under its MIT license](blood/LICENSE). `yx --licenses` prints both licenses.

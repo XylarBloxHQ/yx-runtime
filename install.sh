@@ -176,13 +176,13 @@ install_packages() {
 }
 
 install_compiler() {
-    say "Building yx needs a C compiler"
+    say "Building yx needs GCC and Clang 16 or newer"
     case $system in
-        arch) ask_or --noconfirm pacman -S --needed gcc ;;
-        debian) as_root apt-get update && ask_or -y apt-get install --no-install-recommends gcc libc6-dev ;;
-        fedora) ask_or -y dnf install gcc ;;
-        suse) zypper_install gcc ;;
-        void) ask_or -y xbps-install -S gcc ;;
+        arch) ask_or --noconfirm pacman -S --needed gcc clang ;;
+        debian) as_root apt-get update && ask_or -y apt-get install --no-install-recommends gcc libc6-dev clang ;;
+        fedora) ask_or -y dnf install gcc clang ;;
+        suse) zypper_install gcc clang ;;
+        void) ask_or -y xbps-install -S gcc clang ;;
         *) return 1 ;;
     esac
 }
@@ -209,10 +209,19 @@ build_with() {
 }
 
 build_yx() {
-    has cc || install_compiler || stop "there is no C compiler here. Install gcc, then start this again"
     fetch yx-source.tar.gz
     mkdir "$work/source"
     tar -xzf "$work/yx-source.tar.gz" -C "$work/source" --strip-components=1
+    if [ -f "$work/source/blood/bootstrap.sh" ]; then
+        { has cc && has "${BLOOD_CC:-clang}"; } || install_compiler ||
+            stop "install GCC and Clang 16 or newer, then start this again"
+        if [ -z "${BLOOD:-}" ]; then
+            BLOOD=$(sh "$work/source/blood/bootstrap.sh" "$work/blood") || stop "Blood cannot be downloaded"
+            export BLOOD
+        fi
+    else
+        has cc || install_compiler || stop "there is no C compiler here. Install gcc, then start this again"
+    fi
     if ! has cargo || ! build_with cargo; then
         fetch_rust || stop "Rust cannot be downloaded"
         build_with "$work/rust/bin/cargo" ||

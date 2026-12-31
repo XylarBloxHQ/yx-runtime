@@ -73,12 +73,18 @@ refresh, fullscreen file chooser, and audio/clipboard controls. Verify updates
 from the new repository and the XylarBlox download/progress UI before release.
 Upstream automated checks and game results are not results for this edition.
 
-## Experimental Blood rasterizer
+## Blood rasterizer
 
-Blood 0.0.28 can compile the nonzero-winding coverage pass for native Linux
-x86-64 or arm64 builds. It processes four rows at a time and reuses a bounded
-scratch buffer. Rust handles smaller masks, even-odd fills and the final blending.
-With the pinned compiler installed, build using
-`cargo build --release --locked --features experimental-blood-raster`.
-Set `BLOOD` to an absolute compiler path when it is outside `PATH`.
-The default Cargo build uses the Rust implementation.
+Linux glibc builds on x86-64 and arm64 link the Blood 0.0.28 coverage pass
+statically. It processes four rows at a time and reuses a bounded scratch
+buffer. Rust handles smaller masks, even-odd fills and the final blending.
+The source build requires Clang 16 or newer. From the repository root, run:
+
+```sh
+BLOOD=$(sh blood/bootstrap.sh "$PWD/target/blood")
+export BLOOD
+cargo build --release --locked
+```
+
+You can also put Blood 0.0.28 on `PATH` or set `BLOOD` to its absolute path.
+Other targets use Rust coverage.

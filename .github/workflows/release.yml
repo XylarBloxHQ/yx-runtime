@@ -24,12 +24,14 @@ jobs:
       run:
         shell: bash
     steps:
-      - run: dnf install -y gcc gcc-toolset-14-binutils gcc-toolset-14-gcc git gzip tar
+      - run: dnf install -y clang gcc gcc-toolset-14-binutils gcc-toolset-14-gcc git gzip tar
       - uses: actions/checkout@v7
       - run: |
           curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
           . "$HOME/.cargo/env"
           . /opt/rh/gcc-toolset-14/enable
+          BLOOD=$(sh blood/bootstrap.sh "$(mktemp -d)")
+          export BLOOD
           YX_READY_MADE=1 YX_BUILD=${GITHUB_SHA::7} cargo build --release --locked
           strip --strip-debug target/release/yx
           test "$(target/release/yx --xylarblox-capabilities)" = "xylarblox-yx-v1 microphone clipboard"

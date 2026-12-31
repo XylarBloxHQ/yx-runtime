@@ -214,7 +214,7 @@ fn cover(polys: &[Vec<Point>], even: bool, w: i32, h: i32) -> Option<Cover> {
     })
 }
 
-#[cfg(feature = "experimental-blood-raster")]
+#[cfg(yx_blood_raster)]
 unsafe extern "C" {
     fn yx_blood_cover(
         deltas: *const f32,
@@ -225,7 +225,7 @@ unsafe extern "C" {
     ) -> i32;
 }
 
-#[cfg(feature = "experimental-blood-raster")]
+#[cfg(yx_blood_raster)]
 fn blood_coverage(deltas: &mut Vec<f32>, width: usize, pixels: usize) -> bool {
     thread_local! {
         static SCRATCH: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -250,7 +250,7 @@ fn blood_coverage(deltas: &mut Vec<f32>, width: usize, pixels: usize) -> bool {
 }
 
 fn raster_coverage(mut deltas: Vec<f32>, width: usize, height: usize, even: bool) -> Vec<f32> {
-    #[cfg(feature = "experimental-blood-raster")]
+    #[cfg(yx_blood_raster)]
     {
         const MIN_BLOOD_PIXELS: usize = 4096;
         const MAX_BLOOD_PIXELS: usize = 4 * 1024 * 1024;
@@ -644,7 +644,7 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "experimental-blood-raster")]
+    #[cfg(yx_blood_raster)]
     #[test]
     fn blood_exports_the_matching_coverage_kernel() {
         let deltas = [0.25, 1.0, -2.0, 9.0, 9.0, 0.5, 1.0, 0.5, 9.0, 9.0];
@@ -691,7 +691,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "experimental-blood-raster")]
+    #[cfg(yx_blood_raster)]
     #[test]
     fn interleaved_blood_rows_and_the_tail_match_rust() {
         let (width, height) = (129, 35);
