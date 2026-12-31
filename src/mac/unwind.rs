@@ -1004,14 +1004,7 @@ mod tests {
     use crate::sys;
 
     fn rss() -> usize {
-        std::fs::read_to_string("/proc/self/statm")
-            .unwrap()
-            .split(' ')
-            .nth(1)
-            .unwrap()
-            .parse::<usize>()
-            .unwrap()
-            * 4
+        sys::resident_bytes() as usize / 1024
     }
 
     #[test]

@@ -1,9 +1,11 @@
 use crate::order::*;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::c_int;
 use std::sync::atomic::AtomicBool;
 use std::sync::OnceLock;
 
+use crate::mac::host::{self, LookUp, Wanted};
 use crate::mac::net::far;
 use crate::mac::system::{fail, to_mac};
 use crate::sys;
@@ -12,22 +14,26 @@ use crate::util::*;
 mod c {
     use std::ffi::c_int;
 
+    use crate::mac::host::LookUp;
+
     extern "C" {
         pub fn socket(d: c_int, t: c_int, p: c_int) -> c_int;
         pub fn socketpair(d: c_int, t: c_int, p: c_int, o: *mut c_int) -> c_int;
         pub fn bind(f: c_int, a: usize, n: u32) -> c_int;
         pub fn connect(f: c_int, a: usize, n: u32) -> c_int;
-        pub fn accept4(f: c_int, a: usize, n: *mut u32, g: c_int) -> c_int;
         pub fn getsockname(f: c_int, a: usize, n: *mut u32) -> c_int;
         pub fn getpeername(f: c_int, a: usize, n: *mut u32) -> c_int;
         pub fn sendto(f: c_int, b: usize, n: usize, g: c_int, a: usize, l: u32) -> isize;
         pub fn recvfrom(f: c_int, b: usize, n: usize, g: c_int, a: usize, l: *mut u32) -> isize;
         pub fn getsockopt(f: c_int, l: c_int, o: c_int, v: usize, n: *mut u32) -> c_int;
         pub fn setsockopt(f: c_int, l: c_int, o: c_int, v: usize, n: u32) -> c_int;
-        pub fn ioctl(f: c_int, r: usize, a: usize) -> c_int;
-        pub fn fcntl(f: c_int, c: c_int, ...) -> c_int;
-        pub fn getaddrinfo(n: *const u8, s: *const u8, h: *const Info, o: *mut *mut Info) -> c_int;
-        pub fn freeaddrinfo(i: *mut Info);
+        pub fn getaddrinfo(
+            n: *const u8,
+            s: *const u8,
+            h: *const LookUp,
+            o: *mut *mut LookUp,
+        ) -> c_int;
+        pub fn freeaddrinfo(i: *mut LookUp);
         pub fn gai_strerror(e: c_int) -> usize;
 
         pub fn getnameinfo(
@@ -45,40 +51,14 @@ mod c {
         pub fn inet_ntop(f: c_int, a: usize, b: usize, n: u32) -> usize;
         pub fn inet_pton(f: c_int, s: *const u8, o: usize) -> c_int;
         pub fn select(n: c_int, r: usize, w: usize, e: usize, t: *mut [i64; 2]) -> c_int;
-        pub fn sendfile(o: c_int, i: c_int, off: *mut i64, n: usize) -> isize;
         pub fn gethostbyname2(n: *const u8, f: c_int) -> usize;
     }
-
-    #[repr(C)]
-    pub struct Info {
-        pub flags: c_int,
-        pub family: c_int,
-        pub kind: c_int,
-        pub proto: c_int,
-        pub len: u32,
-        pub addr: usize,
-        pub name: usize,
-        pub next: *mut Info,
-    }
 }
+
+const INTERNET: i32 = 2;
+const WITHOUT_A_SIGNAL: i32 = 0x1022;
 
 type Buf = [u64; 18];
-
-fn family_in(f: i32) -> i32 {
-    match f {
-        30 => 10,
-        0..=2 => f,
-        _ => -1,
-    }
-}
-
-fn family_out(f: i32) -> i32 {
-    match f {
-        10 => 30,
-        17 => 18,
-        f => f,
-    }
-}
 
 unsafe fn addr_in(pointer: usize, count: u32, buffer: &mut Buf) -> (usize, u32) {
     if pointer == 0 {
@@ -87,16 +67,17 @@ unsafe fn addr_in(pointer: usize, count: u32, buffer: &mut Buf) -> (usize, u32) 
     let n = count.min(110);
     let q = buffer.as_mut_ptr() as usize;
     std::ptr::copy_nonoverlapping(pointer as *const u8, q as *mut u8, n as usize);
-    let f = family_in(read_at::<u8>(pointer + 1) as i32);
-    write_at(q, f as u16);
-    (q, if f == 10 { n.min(28) } else { n })
+    let f = host::family_from_mac(read_at::<u8>(pointer + 1) as i32);
+    let n = if f == host::INTERNET_6 { n.min(28) } else { n };
+    host::put_family(q, n, f);
+    (q, n)
 }
 
 unsafe fn write_addr(q: usize, count: u32, pointer: usize, cap: usize) {
     if count < 2 || cap < 2 {
         return;
     }
-    let f = family_out(read_at::<u16>(q) as i32);
+    let f = host::family_to_mac(host::family_of(q));
     std::ptr::copy_nonoverlapping(
         q as *const u8,
         pointer as *mut u8,
@@ -114,174 +95,18 @@ unsafe fn addr_out(buffer: &Buf, count: u32, p: usize, np: *mut u32) {
     *np = count;
 }
 
-const MSG: &[(i32, i32)] = &[
-    (1, 1),
-    (2, 2),
-    (4, 4),
-    (8, 0x80),
-    (0x10, 0x20),
-    (0x20, 8),
-    (0x40, 0x100),
-    (0x80, 0x40),
-    (0x8_0000, 0x4000),
-];
-
-fn msg_in(flags: i32) -> i32 {
-    MSG.iter()
-        .filter(|x| flags & x.0 != 0)
-        .map(|x| x.1)
-        .sum::<i32>()
-}
-
-fn msg_out(f: i32) -> i32 {
-    MSG.iter().filter(|x| f & x.1 != 0).map(|x| x.0).sum()
-}
-
-fn option(l: i32, o: i32) -> Option<(i32, i32)> {
-    let find = |to: i32, t: &[(i32, i32)]| {
-        t.iter().find(|x| x.0 == o).map(|x| {
-            if x.1 == -2 {
-                (-2, 0)
-            } else if x.1 >= 1000 {
-                (1, x.1 - 1000)
-            } else {
-                (to, x.1)
-            }
-        })
-    };
-    match l {
-        0xffff => find(
-            1,
-            &[
-                (1, 1),
-                (2, 30),
-                (4, 2),
-                (8, 9),
-                (0x10, 5),
-                (0x20, 6),
-                (0x40, -2),
-                (0x80, 13),
-                (0x1080, 13),
-                (0x100, 10),
-                (0x200, 15),
-                (0x400, 29),
-                (0x1001, 7),
-                (0x1002, 8),
-                (0x1003, 19),
-                (0x1004, 18),
-                (0x1005, 21),
-                (0x1006, 20),
-                (0x1007, 4),
-                (0x1008, 3),
-                (0x1022, -2),
-                (0x1082, -2),
-                (0x1104, -2),
-                (0x1116, -2),
-            ],
-        ),
-        0 => find(
-            0,
-            &[
-                (1, 4),
-                (2, 3),
-                (3, 1),
-                (4, 2),
-                (5, 6),
-                (6, 7),
-                (7, 8),
-                (8, 7),
-                (9, 32),
-                (10, 33),
-                (11, 34),
-                (12, 35),
-                (13, 36),
-                (20, 8),
-                (24, 12),
-                (25, 1062),
-                (26, 8),
-                (27, 13),
-                (28, 10),
-                (70, 39),
-                (71, 40),
-                (72, 38),
-                (73, 37),
-            ],
-        ),
-        41 => find(
-            41,
-            &[
-                (4, 16),
-                (9, 17),
-                (10, 18),
-                (11, 19),
-                (12, 20),
-                (13, 21),
-                (27, 26),
-                (35, 66),
-                (36, 67),
-                (37, 51),
-                (46, 50),
-                (47, 52),
-                (61, 49),
-                (62, 62),
-                (125, 1062),
-            ],
-        ),
-        6 => find(
-            6,
-            &[
-                (1, 1),
-                (2, 2),
-                (4, 3),
-                (0x10, 4),
-                (0x20, -2),
-                (0x101, 5),
-                (0x102, 6),
-                (0x103, -2),
-                (0x104, -2),
-                (0x105, 23),
-                (0x201, 25),
-            ],
-        ),
-        17 => find(17, &[(1, 11)]),
-        _ => None,
-    }
-}
-
 unsafe fn urgent(s: c_int, family: c_int) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !*ON.get_or_init(|| std::env::var("YX_MARK").as_deref() != Ok("off")) {
         return;
     }
-    let value = 0x80i32;
-    c::setsockopt(s, 0, 1, &raw const value as usize, 4);
-    if family == 10 {
-        c::setsockopt(s, 41, 67, &raw const value as usize, 4);
-    }
+    host::mark_as_urgent(s, family == host::INTERNET_6);
 }
 
 static ONLY_ADDR: AtomicBool = AtomicBool::new(false);
 
-fn breaks_receiving(level: i32, option: i32) -> bool {
-    const TIME_TO_LIVE: (i32, i32) = (0, 12);
-    const PACKET_INFO_6: (i32, i32) = (41, 49);
-    const HOP_LIMIT_6: (i32, i32) = (41, 51);
-    [TIME_TO_LIVE, PACKET_INFO_6, HOP_LIMIT_6].contains(&(level, option))
-        && sys::freebsd_below().is_some()
-}
-
-const CTL: &[((i32, i32), (i32, i32))] = &[
-    ((0xffff, 1), (1, 1)),
-    ((0xffff, 2), (1, 29)),
-    ((0, 26), (0, 8)),
-    ((0, 27), (0, 1)),
-    ((0, 3), (0, 1)),
-    ((0, 24), (0, 2)),
-    ((0, 4), (0, 2)),
-    ((41, 46), (41, 50)),
-    ((41, 47), (41, 52)),
-    ((41, 36), (41, 67)),
-];
+const FULL_PACKET_INFO: (i32, i32) = (0, 26);
+const OWN_ADDRESS: (i32, i32) = (0, 7);
 
 unsafe fn ctl_in(p: usize, count: usize, o: &mut Vec<u64>) -> usize {
     let (mut a, mut at) = (0, 0);
@@ -291,13 +116,19 @@ unsafe fn ctl_in(p: usize, count: usize, o: &mut Vec<u64>) -> usize {
             break;
         }
         let k: (i32, i32) = read_at(p + a + 4);
-        let ctl = CTL.iter().find(|c| c.0 == k).map_or(k, |c| c.1);
-        let need = 16 + (l - 12);
+        let content = std::slice::from_raw_parts((p + a + 12) as *const u8, l - 12);
+        let (k, content) = if k == FULL_PACKET_INFO && l == 24 {
+            let (k, words) = host::packet_info_to_send(read_at(p + a + 12));
+            let bytes = words.iter().flat_map(|word| word.to_ne_bytes()).collect();
+            (k, Cow::Owned(bytes))
+        } else {
+            (host::attached_from_mac(k), Cow::Borrowed(content))
+        };
+        let need = 16 + content.len();
         o.resize((at + (need + 7)) / 8 + 1, 0);
         let q = o.as_mut_ptr() as usize + at;
-        write_at(q, need);
-        write_at(q + 8, ctl);
-        std::ptr::copy_nonoverlapping((p + a + 12) as *const u8, (q + 16) as *mut u8, l - 12);
+        host::put_head(q, need, k);
+        std::ptr::copy_nonoverlapping(content.as_ptr(), (q + 16) as *mut u8, content.len());
         at += (need + 7) & !7;
         a += (l + 3) & !3;
     }
@@ -307,18 +138,20 @@ unsafe fn ctl_in(p: usize, count: usize, o: &mut Vec<u64>) -> usize {
 unsafe fn ctl_out(p: usize, count: usize, o: usize, cap: usize) -> (usize, bool) {
     let (mut a, mut at) = (0, 0);
     while a + 16 <= count {
-        let l: usize = read_at(p + a);
+        let (l, own_kind) = host::head(p + a);
         if l < 16 {
             break;
         }
-        let mut k: (i32, i32) = read_at(p + a + 8);
         let (mut from, mut m) = (p + a + 16, l - 16);
-        if k == (0, 8) && ONLY_ADDR.load(Relaxed) {
-            k = (0, 7);
-            from += 8;
-            m = 4;
-        } else if let Some(c) = CTL.iter().find(|c| c.1 == k) {
-            k = c.0;
+        let mut k = host::attached_to_mac(own_kind);
+        let info = host::packet_info(own_kind, from);
+        if let Some(info) = &info {
+            let only_the_address = ONLY_ADDR.load(Relaxed);
+            (k, from, m) = if only_the_address {
+                (OWN_ADDRESS, &raw const info[2] as usize, 4)
+            } else {
+                (FULL_PACKET_INFO, info.as_ptr() as usize, 12)
+            };
         }
         if at + 12 + m > cap {
             return (at, true);
@@ -332,62 +165,36 @@ unsafe fn ctl_out(p: usize, count: usize, o: usize, cap: usize) -> (usize, bool)
     (at.min(cap), false)
 }
 
-const AI: &[(i32, i32)] = &[
-    (1, 1),
-    (2, 2),
-    (4, 4),
-    (0x100, 0x10),
-    (0x400, 0x20),
-    (0x200, 8),
-    (0x800, 8),
-    (0x1000, 0x400),
-];
-
-const EAI: &[(i32, i32)] = &[
-    (1, -9),
-    (2, -3),
-    (3, -1),
-    (4, -4),
-    (5, -6),
-    (6, -10),
-    (7, -5),
-    (8, -2),
-    (9, -8),
-    (10, -7),
-    (11, -11),
-    (14, -12),
-];
-
 fn eai(e: i32) -> i32 {
     if e == 0 {
         0
     } else {
-        EAI.iter().find(|x| x.1 == e).map_or(4, |x| x.0)
+        host::first(e, host::LOOK_UP_ERRORS).unwrap_or(4)
     }
 }
 
 pub unsafe fn address_flags(address: usize) -> c_int {
     let ip = u128::from_be_bytes(read_at(address + 24));
     let name = astr(address as *const u8);
-    let list = read_file("/proc/net/if_inet6".into());
-    let Some(flags) = list.lines().find_map(|line| {
-        let w: Vec<&str> = line.split_whitespace().collect();
-        (w.len() == 6 && w[5] == name && u128::from_str_radix(w[0], 16) == Ok(ip))
-            .then(|| u32::from_str_radix(w[4], 16).unwrap_or(0))
-    }) else {
-        return fail(49);
-    };
+    match host::flags_of_address(&name, ip) {
+        Some(flags) => {
+            write_at(address + 16, flags);
+            0
+        }
+        None => fail(49),
+    }
+}
 
-    write_at(
-        address + 16,
-        [(1, 0x80), (0x40, 2), (8, 4), (0x20, 0x10)]
-            .iter()
-            .filter(|x| flags & x.0 != 0)
-            .map(|x| x.1)
-            .sum::<u32>()
-            | if flags & 0x80 == 0 { 0x40 } else { 0 },
-    );
-    0
+fn ignore_broken_pipes() {
+    extern "C" {
+        fn signal(s: c_int, h: usize) -> usize;
+    }
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| unsafe {
+        if !super::signal::has(13) {
+            signal(13, 1);
+        }
+    });
 }
 
 unsafe fn first(m: usize) -> (usize, usize) {
@@ -406,21 +213,21 @@ unsafe fn read_file(p: String) -> String {
 crate::apis_c! {
 
     fn socket(d: c_int, t: c_int, p: c_int) -> c_int {
-        let family = family_in(d);
+        let family = host::family_from_mac(d);
         if family < 0 {
             return fail(47);
         }
         let s = c::socket(family, t, p);
         if s >= 0 && t & 15 == 2 && d != 1 {
             let n = 1i32 << 20;
-            c::setsockopt(s, 1, 8, &raw const n as usize, 4);
+            c::setsockopt(s, host::SOCKET_LEVEL, host::RECEIVE_BUFFER, &raw const n as usize, 4);
             urgent(s, family);
         }
         s
     }
 
     fn socketpair(d: c_int, t: c_int, p: c_int, o: *mut c_int) -> c_int {
-        let family = family_in(d);
+        let family = host::family_from_mac(d);
         if family < 0 {
             return fail(47);
         }
@@ -437,7 +244,13 @@ crate::apis_c! {
         let mut b = [0; 18];
         let (a, n) = addr_in(a, n, &mut b);
         let (mut t, mut l) = (0i32, 4);
-        c::getsockopt(f, 1, 3, &raw mut t as usize, &mut l);
+        c::getsockopt(
+            f,
+            host::SOCKET_LEVEL,
+            host::KIND_OF_THE_SOCKET,
+            &raw mut t as usize,
+            &mut l,
+        );
         far::tie(f, if t == 2 { a } else { 0 });
         c::connect(f, a, n)
     }
@@ -478,19 +291,13 @@ crate::apis_c! {
     }
 
     fn disconnectx(f: c_int, a: u32, b: u32) -> c_int {
-        let none = [0u64; 2];
-        c::connect(f, none.as_ptr() as usize, 16)
+        host::disconnect(f)
     }
 
     fn accept(f: c_int, a: usize, n: *mut u32) -> c_int {
         let mut b = [0; 18];
         let mut l = 144;
-        let g = if c::fcntl(f, 3) & 0x800 != 0 {
-            0x800
-        } else {
-            0
-        };
-        let result = c::accept4(f, b.as_mut_ptr() as usize, &mut l, g);
+        let result = host::accept(f, b.as_mut_ptr() as usize, &mut l);
         if result >= 0 {
             addr_out(&b, l, a, n);
         }
@@ -518,13 +325,13 @@ crate::apis_c! {
     }
 
     fn send(f: c_int, p: usize, n: usize, g: c_int) -> isize {
-        c::sendto(f, p, n, msg_in(g), 0, 0)
+        c::sendto(f, p, n, host::message_flags(g), 0, 0)
     }
 
     fn sendto(f: c_int, p: usize, n: usize, g: c_int, a: usize, l: u32) -> isize {
         let mut b = [0; 18];
         let (a, l) = addr_in(a, l, &mut b);
-        let result = c::sendto(f, p, n, msg_in(g), a, l);
+        let result = c::sendto(f, p, n, host::message_flags(g), a, l);
         if result > 0 && a != 0 {
             far::sent(f, a, p, result as usize);
         }
@@ -532,7 +339,7 @@ crate::apis_c! {
     }
 
     fn recv(f: c_int, p: usize, n: usize, g: c_int) -> isize {
-        let result = c::recvfrom(f, p, n, msg_in(g), 0, std::ptr::null_mut());
+        let result = c::recvfrom(f, p, n, host::message_flags(g), 0, std::ptr::null_mut());
         if result > 0 {
             far::heard(f);
         }
@@ -545,7 +352,7 @@ crate::apis_c! {
         }
         let mut b = [0; 18];
         let mut k = 144;
-        let result = c::recvfrom(f, p, n, msg_in(g), b.as_mut_ptr() as usize, &mut k);
+        let result = c::recvfrom(f, p, n, host::message_flags(g), b.as_mut_ptr() as usize, &mut k);
         if result >= 0 {
             if result > 0 && k > 0 {
                 far::got(b.as_ptr() as usize, p, result as usize);
@@ -580,7 +387,7 @@ crate::apis_c! {
                 ctllen: cl as _,
                 flags: 0,
             },
-            msg_in(g),
+            host::message_flags(g),
         );
         if result > 0 {
             let (d, n) = first(m);
@@ -614,7 +421,7 @@ crate::apis_c! {
             ctllen: if cp != 0 { (cn * 2).min(4096) as _ } else { 0 },
             flags: 0,
         };
-        let result = sys::recvmsg(f, &mut h, msg_in(g));
+        let result = sys::recvmsg(f, &mut h, host::message_flags(g));
         if result < 0 {
             return result;
         }
@@ -627,7 +434,7 @@ crate::apis_c! {
         if name != 0 {
             addr_out(&b, h.namelen, name, (m + 8) as *mut u32);
         }
-        let mut fl = msg_out(h.flags);
+        let mut fl = host::message_flags_to_mac(h.flags);
         if cp != 0 {
             let (n, cut) = ctl_out(list.as_ptr() as usize, h.ctllen as usize, cp, cn);
             write_at(m + 40, n as u32);
@@ -640,28 +447,16 @@ crate::apis_c! {
     }
 
     fn setsockopt(f: c_int, l: c_int, o: c_int, v: usize, n: u32) -> c_int {
-        if (l, o) == (0xffff, 0x1022) {
-            extern "C" {
-                fn signal(s: c_int, h: usize) -> usize;
-            }
-
-            static S: std::sync::Once = std::sync::Once::new();
-            S.call_once(|| {
-                if !super::signal::has(13) {
-                    signal(13, 1);
+        let (ll, lo) = match host::socket_option(l, o) {
+            Some(Wanted::Option(level, option)) => (level, option),
+            Some(Wanted::Ignored) => {
+                if (l, o) == (0xffff, WITHOUT_A_SIGNAL) {
+                    ignore_broken_pipes();
                 }
-            });
-            return 0;
-        }
-        let Some((ll, lo)) = option(l, o) else {
-            return fail(42);
+                return 0;
+            }
+            None => return fail(42),
         };
-        if ll == -2 {
-            return 0;
-        }
-        if breaks_receiving(ll, lo) {
-            return fail(42);
-        }
         if (l, o) == (0, 7) {
             ONLY_ADDR.store(true, Relaxed);
         }
@@ -671,12 +466,11 @@ crate::apis_c! {
                 c::setsockopt(f, ll, lo, t.as_ptr() as usize, 16)
             }
             (0, 28) => {
-                let d: i32 = if read_at::<i32>(v) != 0 { 2 } else { 0 };
+                let d: i32 = if read_at::<i32>(v) != 0 { host::NEVER_CUT } else { 0 };
                 c::setsockopt(f, ll, lo, &d as *const i32 as usize, 4)
             }
             (0, 70..=73) => {
-                let a: [u32; 3] = read_at(v);
-                let b = [a[0], a[2], a[1]];
+                let b = host::source_membership(read_at(v));
                 c::setsockopt(f, ll, lo, b.as_ptr() as usize, 12)
             }
             _ => c::setsockopt(f, ll, lo, v, n),
@@ -685,28 +479,30 @@ crate::apis_c! {
 
     fn getsockopt(f: c_int, l: c_int, o: c_int, v: usize, n: *mut u32) -> c_int {
         if (l, o) == (0xffff, 0x1020) || (l, o) == (0xffff, 0x1024) {
-            return c::ioctl(f, if o == 0x1020 { 0x541b } else { 0x5411 }, v);
-        }
-        let Some((ll, lo)) = option(l, o) else {
-            return fail(42);
-        };
-        if ll == -2 {
-            if *n >= 4 {
-                write_at(v, 0i32);
-                *n = 4;
-            }
+            write_at(v, if o == 0x1020 { sys::bytes_to_read(f) } else { sys::bytes_not_sent(f) });
             return 0;
         }
+        let (ll, lo) = match host::socket_option(l, o) {
+            Some(Wanted::Option(level, option)) => (level, option),
+            Some(Wanted::Ignored) => {
+                if *n >= 4 {
+                    write_at(v, 0i32);
+                    *n = 4;
+                }
+                return 0;
+            }
+            None => return fail(42),
+        };
         let result = c::getsockopt(f, ll, lo, v, n);
         if result == 0 && l == 0xffff && *n >= 4 {
             match o {
                 0x1007 => write_at(v, to_mac(read_at(v))),
-                0x1001 | 0x1002 if sys::freebsd_below().is_none() => write_at(v, read_at::<i32>(v) / 2),
+                0x1001 | 0x1002 if host::doubles_buffers() => write_at(v, read_at::<i32>(v) / 2),
                 _ => {}
             }
         }
         if result == 0 && (l, o) == (0, 28) {
-            write_at(v, (read_at::<i32>(v) == 2) as i32);
+            write_at(v, (read_at::<i32>(v) == host::NEVER_CUT) as i32);
         }
         result
     }
@@ -714,25 +510,13 @@ crate::apis_c! {
     fn poll(p: usize, n: u32, ms: c_int) -> c_int {
         for i in 0..n as usize {
             let a = p + i * 8 + 4;
-            let e: i16 = read_at(a);
-            if e & 0x100 != 0 {
-                write_at(a, e & !0x100 | 0x200);
-            }
+            write_at(a, host::poll_flags(read_at(a)));
         }
         let result = sys::wait_for_files(p as *mut _, n as usize, ms);
         for i in 0..n as usize {
             let a = p + i * 8 + 4;
-            let e: [i16; 2] = read_at(a);
-            if (e[0] | e[1]) & 0x300 != 0 {
-                write_at(
-                    a,
-                    e.map(|e| {
-                        e & !0x300
-                            | if e & 0x200 != 0 { 0x100 } else { 0 }
-                            | if e & 0x100 != 0 { 4 } else { 0 }
-                    }),
-                );
-            }
+            let flags: [i16; 2] = read_at(a);
+            write_at(a, flags.map(host::poll_flags_to_mac));
         }
         result
     }
@@ -759,16 +543,8 @@ crate::apis_c! {
         }
         let mut done = 0;
         while want == 0 || done < want {
-            let result = c::sendfile(
-                s,
-                f,
-                &mut o,
-                if want == 0 {
-                    1 << 30
-                } else {
-                    (want - done) as usize
-                },
-            );
+            let left = if want == 0 { 0 } else { want - done };
+            let result = host::send_part(s, f, &mut o, left);
             if result < 0 {
                 return -1;
             }
@@ -789,26 +565,23 @@ crate::apis_c! {
     }
 
     fn inet_ntop(f: c_int, a: usize, b: usize, n: u32) -> usize {
-        c::inet_ntop(family_in(f), a, b, n)
+        c::inet_ntop(host::family_from_mac(f), a, b, n)
     }
 
     fn inet_pton(f: c_int, s: *const u8, o: usize) -> c_int {
-        c::inet_pton(family_in(f), s, o)
+        c::inet_pton(host::family_from_mac(f), s, o)
     }
 
     fn getaddrinfo(n: *const u8, s: *const u8, h: usize, o: *mut usize) -> c_int {
         let hint = (h != 0).then(|| {
             let f: [i32; 4] = read_at(h);
-            c::Info {
-                flags: AI
-                    .iter()
-                    .filter(|x| f[0] & x.0 != 0)
-                    .fold(0, |a, x| a | x.1),
-                family: family_in(f[1]),
+            LookUp {
+                flags: host::translated(f[0], host::LOOK_UP_FLAGS),
+                family: host::family_from_mac(f[1]),
                 kind: f[2],
-                proto: f[3],
-                len: 0,
-                addr: 0,
+                protocol: f[3],
+                size: 0,
+                address: 0,
                 name: 0,
                 next: std::ptr::null_mut(),
             }
@@ -829,17 +602,14 @@ crate::apis_c! {
                 String::new()
             };
             let a = sys::calloc(1, 192 + name.len() + 1) as usize;
-            let f = AI
-                .iter()
-                .filter(|x| i.flags & x.1 != 0)
-                .fold(0, |a, x| a | x.0);
-            write_at(a, [f, family_out(i.family), i.kind, i.proto]);
-            write_at(a + 16, i.len);
+            let f = host::translated_back(i.flags, host::LOOK_UP_FLAGS);
+            write_at(a, [f, host::family_to_mac(i.family), i.kind, i.protocol]);
+            write_at(a + 16, i.size);
             if i.name != 0 {
                 put_ansi(&name, (a + 192) as *mut u8, name.len() as u32 + 1);
                 write_at(a + 24, a + 192);
             }
-            write_addr(i.addr, i.len, a + 48, 128);
+            write_addr(i.address, i.size, a + 48, 128);
             write_at(a + 32, a + 48);
             *last = a;
             last = (a + 40) as *mut usize;
@@ -859,7 +629,7 @@ crate::apis_c! {
     }
 
     fn gai_strerror(e: c_int) -> usize {
-        c::gai_strerror(EAI.iter().find(|x| x.0 == e).map_or(e, |x| x.1))
+        c::gai_strerror(host::second(e, host::LOOK_UP_ERRORS).unwrap_or(e))
     }
 
     fn getnameinfo(a: usize, l: u32, h: usize, hn: u32, s: usize, sn: u32, flags: c_int) -> c_int {
@@ -872,17 +642,13 @@ crate::apis_c! {
             hn,
             s,
             sn,
-            [(1, 4), (2, 1), (4, 8), (8, 2), (16, 16)]
-                .iter()
-                .filter(|x| flags & x.0 != 0)
-                .map(|x| x.1)
-                .sum(),
+            host::translated(flags, host::NAME_FLAGS),
         ))
     }
 
     fn gethostbyname2(n: *const u8, f: c_int) -> usize {
-        let r = c::gethostbyname2(n, family_in(f));
-        if r != 0 && read_at::<i32>(r + 16) == 10 {
+        let r = c::gethostbyname2(n, host::family_from_mac(f));
+        if r != 0 && read_at::<i32>(r + 16) == host::INTERNET_6 {
             write_at(r + 16, 30i32);
         }
         r
@@ -906,53 +672,39 @@ crate::apis_c! {
                 read_at(p + 48),
             );
             let next: usize = read_at(p);
-            let f = if addr == 0 { 0 } else { read_at::<u16>(addr) as i32 };
+            let f = if addr == 0 { 0 } else { host::family_of(addr) };
             let n = astr(name as *const u8);
-            if matches!(f, 2 | 10 | 17) {
+            if [INTERNET, host::INTERNET_6, host::HARDWARE].contains(&f) {
                 let address = sys::calloc(1, 512) as usize;
                 let mut at = address + 56;
                 put_ansi(&n[..n.len().min(15)], at as *mut u8, 16);
                 write_at(address + 8, at);
                 at += 16;
-                write_at(
-                    address + 16,
-                    fl & 0x3ff | if fl & 0x1000 != 0 { 0x8000 } else { 0 },
-                );
-                if f == 17 {
-                    let (k, m) = (n.len().min(15), (read_at::<u8>(addr + 11) as usize).min(8));
-                    let ty: u8 = match read_at::<u16>(addr + 8) {
-                        1 => 6,
-                        772 => 24,
-                        _ => 1,
-                    };
+                write_at(address + 16, host::card_flags(fl));
+                if f == host::HARDWARE {
+                    let card = host::card(&n, addr, data);
+                    let (k, m) = (n.len().min(15), card.address.len());
                     write_at(at, [(8 + k + m).max(20) as u8, 18]);
-                    write_at(at + 2, read_at::<i32>(addr + 4) as u16);
-                    write_at(at + 4, [ty, k as u8, m as u8, 0]);
+                    write_at(at + 2, card.index);
+                    write_at(at + 4, [card.kind, k as u8, m as u8, 0]);
                     std::ptr::copy_nonoverlapping(name as *const u8, (at + 8) as *mut u8, k);
                     std::ptr::copy_nonoverlapping(
-                        (addr + 12) as *const u8,
+                        card.address.as_ptr(),
                         (at + 8 + k) as *mut u8,
                         m,
                     );
                     write_at(address + 24, at);
                     at += 40;
-                    let num = |f: &str| {
-                        read_file(format!("/sys/class/net/{n}/{f}"))
-                            .parse::<u32>()
-                            .unwrap_or(0)
-                    };
-                    write_at(at, [ty, 0, 0, m as u8, if m > 0 { 14 } else { 0 }]);
-                    write_at(at + 8, num("mtu"));
-                    write_at(at + 16, num("speed").min(4000) * 1_000_000);
-                    if data != 0 {
-                        let d: [u32; 10] = read_at(data);
-                        write_at(at + 20, [d[0], d[4], d[1], d[5], d[9], d[2], d[3], d[8]]);
-                    }
+                    write_at(at, [card.kind, 0, 0, m as u8, if m > 0 { 14 } else { 0 }]);
+                    write_at(at + 8, card.largest_packet);
+                    write_at(at + 16, card.bits_a_second);
+                    write_at(at + 20, card.counts);
                     write_at(address + 48, at);
                 } else {
                     for (k, x) in [(24, addr), (32, mask), (40, dst)] {
-                        if x != 0 && matches!(read_at::<u16>(x), 2 | 10) {
-                            write_addr(x, if read_at::<u16>(x) == 2 { 16 } else { 28 }, at, 28);
+                        let family = if x == 0 { 0 } else { host::family_of(x) };
+                        if family == f || family == INTERNET {
+                            write_addr(x, if family == INTERNET { 16 } else { 28 }, at, 28);
                             write_at(address + k, at);
                             at += 32;
                         }

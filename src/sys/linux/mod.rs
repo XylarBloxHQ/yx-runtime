@@ -12,6 +12,9 @@ use super::{close, errno, getpid, new_bell, numbers_in, read_through_pipe, ring}
 use super::{getsockopt, read, seconds_and_nanoseconds, setsockopt, Limit};
 use crate::order::*;
 
+mod facts;
+pub use facts::*;
+
 extern "C" {
     pub fn syscall(n: c_long, ...) -> c_long;
     fn inotify_init1(flags: c_int) -> c_int;
@@ -120,7 +123,6 @@ pub const ADDRESS_TAKEN: i32 = 98;
 pub const NOBODY_LISTENS: i32 = 111;
 pub const RESET: i32 = 104;
 pub const NOT_CONNECTED: i32 = 107;
-pub const NO_ROOM_LEFT: i32 = 105;
 pub const NO_SUCH_ATTRIBUTE: i32 = 61;
 pub const NOT_KNOWN: i32 = 38;
 const NOT_ALLOWED: i32 = 1;
@@ -326,6 +328,17 @@ pub fn path_of(handle: c_int) -> String {
 
 pub fn name_of(handle: c_int) -> std::io::Result<PathBuf> {
     std::fs::read_link(path_of(handle))
+}
+
+pub fn own_program() -> Option<PathBuf> {
+    let path = std::fs::read_link("/proc/self/exe").ok()?;
+    let name = path.to_string_lossy();
+    let replaced = name.strip_suffix(" (deleted)").map(PathBuf::from);
+    Some(
+        replaced
+            .filter(|path| path.exists())
+            .unwrap_or(path.clone()),
+    )
 }
 
 pub fn open_handles() -> Vec<c_int> {

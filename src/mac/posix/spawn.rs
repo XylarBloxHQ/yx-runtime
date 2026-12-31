@@ -2,14 +2,15 @@ use std::ffi::{c_int, CString};
 use std::path::Path;
 
 use super::signal;
+use crate::mac::host;
 use crate::mac::system::{open_flags, to_mac};
 use crate::sys;
 use crate::util::*;
 
-const NOT_SUPPORTED: c_int = 38;
-
 mod c {
     use std::ffi::c_int;
+
+    use crate::mac::host::SignalSet;
 
     extern "C" {
         pub fn posix_spawn(
@@ -40,10 +41,8 @@ mod c {
         pub fn posix_spawnattr_destroy(a: usize) -> c_int;
         pub fn posix_spawnattr_setflags(a: usize, f: i16) -> c_int;
         pub fn posix_spawnattr_setpgroup(a: usize, p: c_int) -> c_int;
-        pub fn posix_spawnattr_setsigdefault(a: usize, s: *const [u64; 16]) -> c_int;
-        pub fn posix_spawnattr_setsigmask(a: usize, s: *const [u64; 16]) -> c_int;
-
-        pub static environ: *const usize;
+        pub fn posix_spawnattr_setsigdefault(a: usize, s: *const SignalSet) -> c_int;
+        pub fn posix_spawnattr_setsigmask(a: usize, s: *const SignalSet) -> c_int;
     }
 }
 
@@ -75,17 +74,8 @@ unsafe fn command(p: &str, v: *const usize) -> Option<(CString, Vec<usize>)> {
     if !crate::mac::is_mac(Path::new(p)) {
         return None;
     }
-    let me = std::fs::read_link("/proc/self/exe")
-        .ok()?
-        .to_string_lossy()
-        .into_owned();
-
-    let me = CString::new(
-        me.strip_suffix(" (deleted)")
-            .filter(|p| Path::new(p).exists())
-            .unwrap_or(&me),
-    )
-    .ok()?;
+    let me = sys::own_program()?;
+    let me = CString::new(me.into_os_string().into_encoded_bytes()).ok()?;
     let path = CString::new(p).ok()?.into_raw() as usize;
     let mut list = vec![me.as_ptr() as usize, path];
     let mut i = 0;
@@ -121,7 +111,7 @@ unsafe fn start(
     search: bool,
 ) -> c_int {
     let name = if search { find(&astr(p)) } else { astr(p) };
-    let e = if e.is_null() { c::environ } else { e };
+    let e = if e.is_null() { host::environment() } else { e };
     let mac = command(&name, v);
     let file = CString::new(name).unwrap();
     let (file, v) = mac.as_ref().map_or((&file, v), |m| (&m.0, m.1.as_ptr()));
@@ -163,7 +153,7 @@ unsafe fn start(
                 if change == 0 {
                     c::posix_spawn_file_actions_destroy(fa);
                     c::posix_spawnattr_destroy(ta);
-                    return to_mac(NOT_SUPPORTED);
+                    return to_mac(sys::NOT_KNOWN);
                 }
                 crate::library::c!(change, (usize, *const std::ffi::c_char) -> c_int, fa, p.as_ptr())
             }
@@ -188,16 +178,9 @@ unsafe fn start(
         crate::placeholder!("starting a program in stopped state is not possible, it runs at once");
     }
     let flags = at_.flags;
-    c::posix_spawnattr_setflags(
-        ta,
-        (flags & 15 | if flags & 0x400 != 0 { 0x80 } else { 0 }) as i16,
-    );
+    c::posix_spawnattr_setflags(ta, host::spawn_flags(flags));
     c::posix_spawnattr_setpgroup(ta, at_.group);
-    let set = |m: u32| {
-        let mut s = [0u64; 16];
-        s[0] = signal::set_to_linux(m);
-        s
-    };
+    let set = |m: u32| host::signal_set(signal::set_from_mac(m));
     c::posix_spawnattr_setsigdefault(ta, &set(at_.default));
     c::posix_spawnattr_setsigmask(ta, &set(at_.mask));
     let mut number = 0;
@@ -352,12 +335,12 @@ crate::apis_c! {
     }
 
     fn execv(f: *const u8, v: *const usize) -> c_int {
-        execve(f, v, c::environ)
+        execve(f, v, host::environment())
     }
 
     fn execvp(f: *const u8, v: *const usize) -> c_int {
         match command(&find(&astr(f)), v) {
-            Some((m, l)) => c::execve(m.as_ptr() as *const u8, l.as_ptr(), c::environ),
+            Some((m, l)) => c::execve(m.as_ptr() as *const u8, l.as_ptr(), host::environment()),
             None => c::execvp(f, v),
         }
     }

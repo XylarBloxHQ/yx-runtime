@@ -1,6 +1,7 @@
+use super::context::{floats, trap_error_and_address, REGISTERS};
 use crate::util::*;
 
-pub const MASK: usize = 296;
+pub use super::context::MASK;
 pub const MACHINE: usize = 56;
 pub const NEVER_BLOCKED: u64 = 0;
 pub const NEEDS_OWN_STACK: bool = false;
@@ -11,10 +12,6 @@ pub unsafe fn repair(_signal: i32, _info: usize, _context: usize) -> bool {
 }
 
 pub const MACHINE_SIZE: usize = 712;
-
-const REGISTERS: usize = 40;
-const PLACES: [usize; 18] = [8, 9, 10, 11, 12, 13, 14, 15, 4, 5, 6, 1, 3, 0, 2, 7, 16, 17];
-const FLOATS: usize = 224;
 
 const THREAD: i32 = 4;
 const FLOAT: i32 = 5;
@@ -37,18 +34,15 @@ impl Kept {
 }
 
 unsafe fn registers(context: usize, to: usize) {
-    for (linux, mac) in PLACES.iter().enumerate() {
-        write_at(
-            to + mac * 8,
-            read_at::<u64>(context + REGISTERS + linux * 8),
-        );
+    for (index, place) in REGISTERS.iter().enumerate() {
+        write_at(to + index * 8, read_at::<u64>(context + place));
     }
     write_at(to + 144, [0x2bu64, 0, 0]);
 }
 
 pub unsafe fn keep(context: usize, kept: *mut Kept) {
     registers(context, &raw mut (*kept).registers as usize);
-    let floats: usize = read_at(context + FLOATS);
+    let floats = floats(context);
     if floats != 0 {
         std::ptr::copy_nonoverlapping(floats as *const u8, &raw mut (*kept).floats as *mut u8, 512);
     }
@@ -95,25 +89,22 @@ pub unsafe fn state(kept: *const Kept, kind: i32, to: usize, room: u32) -> Optio
 }
 
 pub unsafe fn to_mac(context: usize, machine: usize) {
-    let register = |place: usize| read_at::<u64>(context + REGISTERS + place * 8);
-    write_at(machine, register(20) as u16);
-    write_at(machine + 4, register(19) as u32);
-    write_at(machine + 8, register(22));
+    let (trap, error, address) = trap_error_and_address(context);
+    write_at(machine, trap);
+    write_at(machine + 4, error);
+    write_at(machine + 8, address);
     registers(context, machine + 16);
-    let floats: usize = read_at(context + FLOATS);
+    let floats = floats(context);
     if floats != 0 {
         std::ptr::copy_nonoverlapping(floats as *const u8, (machine + 192) as *mut u8, 512);
     }
 }
 
-pub unsafe fn to_linux(machine: usize, context: usize) {
-    for (linux, mac) in PLACES.iter().enumerate() {
-        write_at(
-            context + REGISTERS + linux * 8,
-            read_at::<u64>(machine + 16 + mac * 8),
-        );
+pub unsafe fn from_mac(machine: usize, context: usize) {
+    for (index, place) in REGISTERS.iter().enumerate() {
+        write_at(context + place, read_at::<u64>(machine + 16 + index * 8));
     }
-    let floats: usize = read_at(context + FLOATS);
+    let floats = floats(context);
     if floats != 0 {
         std::ptr::copy_nonoverlapping((machine + 192) as *const u8, floats as *mut u8, 416);
     }

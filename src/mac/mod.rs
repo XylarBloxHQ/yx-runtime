@@ -8,6 +8,7 @@ pub mod dispatch;
 mod ext;
 pub mod foundation;
 pub mod graphics;
+pub mod host;
 pub mod iokit;
 pub mod media;
 pub mod metal;
@@ -1040,12 +1041,8 @@ unsafe fn start(id: usize, seen: &mut Vec<usize>, a: &[usize; 4]) {
 }
 
 fn pread_self(a: usize, bytes: &mut [u8]) -> usize {
-    use std::os::unix::fs::FileExt;
-    let Ok(file) = std::fs::File::open("/proc/self/mem") else {
-        return 0;
-    };
     for n in [bytes.len(), bytes.len().min(4096 - a % 4096)] {
-        if file.read_exact_at(&mut bytes[..n], a as u64).is_ok() {
+        if unsafe { sys::read_carefully(a, n, bytes.as_mut_ptr() as usize) } {
             return n;
         }
     }

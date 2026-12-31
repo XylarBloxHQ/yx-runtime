@@ -123,53 +123,20 @@ unsafe fn registers(t: u32) -> bool {
 
 fn thread_times(t: u32) -> Option<(u64, u64, char, String)> {
     let name = system::thread_name(t);
-    let Ok(text) = std::fs::read_to_string(format!("/proc/self/task/{t}/stat")) else {
-        let time = time_used_by(t)? / 1000;
-        return Some((time, 0, 'R', name.unwrap_or_default()));
-    };
-    let (a, b) = text.rsplit_once(") ")?;
-    let list: Vec<&str> = b.split(' ').collect();
-    let n = |i: usize| list.get(i).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0) * 10_000;
-    let state = list[0].chars().next()?;
-    let short_name = || a.split_once('(').map(|(_, name)| name.to_string());
-    Some((n(11), n(12), state, name.or_else(short_name)?))
-}
-
-fn time_used_by(thread: u32) -> Option<u64> {
-    const ONE_THREAD: i32 = 4;
-    const ALL_TIME: i32 = 2;
-    let clock = !(thread as i32) << 3 | ONE_THREAD | ALL_TIME;
-    let mut time = [0; 2];
-    let known = unsafe { crate::mac::ext::clock_gettime(clock, &mut time) == 0 };
-    known.then(|| time[0] as u64 * 1_000_000_000 + time[1] as u64)
+    let thread = sys::thread(t)?;
+    let name = name.unwrap_or(thread.name);
+    Some((thread.own, thread.system, thread.state, name))
 }
 
 unsafe fn region(a: usize) -> Option<(usize, usize, i32, usize, bool)> {
-    std::fs::read_to_string("/proc/self/maps")
-        .ok()?
-        .lines()
-        .find_map(|line| {
-            let mut words = line.split_whitespace();
-            let (text, e) = words.next()?.split_once('-')?;
-            let (s, e) = (
-                usize::from_str_radix(text, 16).ok()?,
-                usize::from_str_radix(e, 16).ok()?,
-            );
-            if e <= a {
-                return None;
-            }
-            let bytes = words.next()?.as_bytes().to_vec();
-            let off = usize::from_str_radix(words.next()?, 16).unwrap_or(0);
-            Some((
-                s,
-                e,
-                (bytes[0] == b'r') as i32
-                    | ((bytes[1] == b'w') as i32) << 1
-                    | ((bytes[2] == b'x') as i32) << 2,
-                off,
-                bytes[3] == b's',
-            ))
-        })
+    let found = sys::mapping_at_or_after(a)?;
+    Some((
+        found.start,
+        found.end,
+        found.protection,
+        found.offset as usize,
+        found.is_shared,
+    ))
 }
 
 fn no_kernel(n: &str) -> c_int {

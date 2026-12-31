@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::ffi::c_int;
-use std::fs::read_to_string;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use super::mach::{token, TASK};
 use crate::mac::cpu::{facts, NAME};
+use crate::mac::host;
 use crate::mac::images;
 use crate::mac::system::fail;
 use crate::sys;
@@ -20,7 +20,6 @@ mod c {
 
     extern "C" {
         pub fn getrusage(w: c_int, r: *mut [i64; 18]) -> c_int;
-        pub fn gethostname(b: *mut u8, n: usize) -> c_int;
         pub fn getloadavg(o: *mut f64, n: c_int) -> c_int;
     }
 }
@@ -54,161 +53,23 @@ impl Cpu {
 
 pub fn cpu() -> &'static Cpu {
     static C: OnceLock<Cpu> = OnceLock::new();
-    C.get_or_init(|| {
-        let text = read_to_string("/proc/cpuinfo").unwrap_or_default();
-        let all = |key: &str| {
-            text.lines()
-                .filter(|l| l.starts_with(key))
-                .filter_map(|l| Some(l.split_once(':')?.1.trim().to_string()))
-                .collect::<Vec<_>>()
-        };
-        let first = |k: &str| all(k).first().cloned().unwrap_or_default();
-        let n = |k: &str| first(k).parse().unwrap_or(0);
-        let uniq = |list: Vec<String>| {
-            let mut v = list;
-            v.sort();
-            v.dedup();
-            v.len().max(1) as u32
-        };
-        let phys = all("physical id");
-        let logical = all("processor").len().max(1) as u32;
-        let cores = uniq(
-            phys.iter()
-                .zip(all("core id"))
-                .map(|(a, b)| format!("{a}:{b}"))
-                .collect(),
-        );
-        let file = |p: String| read_to_string(p).unwrap_or_default().trim().to_string();
-        let khz = |f: &str| {
-            file(format!("/sys/devices/system/cpu/cpu0/cpufreq/{f}"))
-                .parse::<u64>()
-                .unwrap_or(0)
-                * 1000
-        };
-        let mhz = (first("cpu MHz").parse::<f64>().unwrap_or(0.0) * 1e6) as u64;
-        let mut cpu = Cpu {
-            logical,
-            physical: if phys.is_empty() { logical } else { cores },
-            packages: uniq(phys),
-            name: first("model name"),
-            vendor: first("vendor_id"),
-            family: n("cpu family"),
-            model: text
-                .lines()
-                .find(|l| l.starts_with("model\t"))
-                .and_then(|l| l.split_once(':')?.1.trim().parse().ok())
-                .unwrap_or(0),
-            stepping: n("stepping"),
-            flags: format!(" {} ", first("flags")),
-            hz: khz("cpuinfo_max_freq"),
-            min_hz: khz("cpuinfo_min_freq"),
-            line: 64,
-            l1i: 0,
-            l1d: 0,
-            l2: 0,
-            l3: 0,
-            l2_share: 1,
-            l3_share: 1,
-        };
-        if cpu.hz == 0 {
-            cpu.hz = mhz;
-        }
-        if cpu.min_hz == 0 {
-            cpu.min_hz = mhz;
-        }
-        for i in 0..8 {
-            let d = format!("/sys/devices/system/cpu/cpu0/cache/index{i}");
-            let g = |f: &str| file(format!("{d}/{f}"));
-            let s = g("size");
-            if s.is_empty() {
-                break;
-            }
-            let size = s.trim_end_matches(['K', 'M']).parse::<u64>().unwrap_or(0)
-                * if s.ends_with('M') { 1 << 20 } else { 1 << 10 };
-            let share = g("shared_cpu_list")
-                .split(',')
-                .map(|rest| {
-                    rest.split_once('-').map_or(1, |(a, b)| {
-                        b.parse::<u64>().unwrap_or(0) + 1 - a.parse::<u64>().unwrap_or(0)
-                    })
-                })
-                .sum();
-            cpu.line = g("coherency_line_size").parse().unwrap_or(64);
-            match (g("level").as_str(), g("type").as_str()) {
-                ("1", "Instruction") => cpu.l1i = size,
-                ("1", _) => cpu.l1d = size,
-                ("2", _) => {
-                    cpu.l2 = size;
-                    cpu.l2_share = share;
-                }
-                ("3", _) => {
-                    cpu.l3 = size;
-                    cpu.l3_share = share;
-                }
-                _ => {}
-            }
-        }
-        if cpu.l1d == 0 {
-            let ask = |what| unsafe { crate::mac::ext::sysconf(what) }.max(0) as u64;
-            [cpu.l1i, cpu.l1d, cpu.l2, cpu.l3] = [185, 188, 191, 194].map(ask);
-        }
-        facts::complete(&mut cpu, &text);
-        cpu
-    })
-}
-
-fn table(f: &str) -> HashMap<String, u64> {
-    let k = if f.ends_with("meminfo") { 1024 } else { 1 };
-    read_to_string(f)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|line| {
-            let mut w = line.split_whitespace();
-            Some((
-                w.next()?.trim_end_matches(':').to_string(),
-                w.next()?.parse::<u64>().ok()? * k,
-            ))
-        })
-        .collect()
+    C.get_or_init(host::processor::read)
 }
 
 pub fn memory() -> u64 {
     static M: OnceLock<u64> = OnceLock::new();
-    *M.get_or_init(|| table("/proc/meminfo").get("MemTotal").copied().unwrap_or(0))
+    *M.get_or_init(|| sys::memory().all)
 }
 
 fn own() -> [u64; 5] {
-    let map = table("/proc/self/status");
-    let g = |k: &str| map.get(k).copied().unwrap_or(0) * 1024;
+    let memory = sys::own_memory();
     [
-        g("VmSize"),
-        g("VmRSS"),
-        g("RssFile") + g("RssShmem"),
-        g("VmHWM"),
-        g("VmSwap"),
+        memory.addresses,
+        memory.resident,
+        memory.of_files,
+        memory.most,
+        memory.swapped,
     ]
-}
-
-fn ticks() -> Vec<[u32; 4]> {
-    read_to_string("/proc/stat")
-        .unwrap_or_default()
-        .lines()
-        .take_while(|l| l.starts_with("cpu"))
-        .map(|line| {
-            let list: Vec<u64> = line
-                .split_whitespace()
-                .skip(1)
-                .filter_map(|x| x.parse().ok())
-                .collect();
-            let g = |i: usize| list.get(i).copied().unwrap_or(0);
-            [
-                g(0) as u32,
-                (g(2) + g(5) + g(6) + g(7)) as u32,
-                (g(3) + g(4)) as u32,
-                g(1) as u32,
-            ]
-        })
-        .collect()
 }
 
 fn own_times() -> (u64, u64) {
@@ -250,7 +111,7 @@ fn bytes(value: Value) -> Vec<u8> {
 fn sysctl_value(name: &str) -> Option<Value> {
     use Value::*;
     let c = cpu();
-    let file = |p: &str| read_to_string(p).unwrap_or_default().trim().to_string();
+    let count = |number: u64| I(number.min(i32::MAX as u64) as u32);
     let long = |v: &[u64]| B(v.iter().flat_map(|x| x.to_le_bytes()).collect());
     if let Some(value) = facts::value(name, c) {
         return Some(value);
@@ -301,17 +162,14 @@ fn sysctl_value(name: &str) -> Option<Value> {
         "kern.osproductversion" => S(version()),
         "kern.version" => S(kernel()),
         "kern.osrevision" => I(199506),
-        "kern.hostname" => S(host_name()),
-        "kern.boottime" => long(&[table("/proc/stat").get("btime").copied().unwrap_or(0), 0]),
+        "kern.hostname" => S(sys::host_name()),
+        "kern.boottime" => long(&[sys::start_of_the_system(), 0]),
         "kern.argmax" => I(1 << 20),
         "kern.ngroups" => I(16),
         "kern.nx" => I(c.has("nx") as u32),
         "kern.posix1version" => I(200112),
         "kern.job_control" | "kern.saved_ids" => I(1),
-        "kern.maxfiles" => I(file("/proc/sys/fs/file-max")
-            .parse::<u64>()
-            .unwrap_or(0)
-            .min(i32::MAX as u64) as u32),
+        "kern.maxfiles" => count(sys::most_files()),
         "kern.maxfilesperproc" => {
             let mut list = [0u64; 2];
             unsafe {
@@ -319,16 +177,10 @@ fn sysctl_value(name: &str) -> Option<Value> {
             }
             I(list[1].min(i32::MAX as u64) as u32)
         }
-        "kern.num_files" => I(file("/proc/sys/fs/file-nr")
-            .split_whitespace()
-            .next()
-            .and_then(|x| x.parse().ok())
-            .unwrap_or(0)),
-        "kern.maxproc" | "kern.maxprocperuid" => {
-            I(file("/proc/sys/kernel/pid_max").parse().unwrap_or(0))
-        }
-        "kern.ipc.somaxconn" => I(file("/proc/sys/net/core/somaxconn").parse().unwrap_or(0)),
-        "kern.ipc.maxsockbuf" => I(file("/proc/sys/net/core/rmem_max").parse().unwrap_or(0)),
+        "kern.num_files" => count(sys::open_files()),
+        "kern.maxproc" | "kern.maxprocperuid" => count(sys::most_programs()),
+        "kern.ipc.somaxconn" => count(sys::most_waiting_visitors()),
+        "kern.ipc.maxsockbuf" => count(sys::largest_buffer()),
         "kern.hv_vmm_present" => I(c.has("hypervisor") as u32),
         "vm.loadavg" => {
             let list = load();
@@ -339,12 +191,9 @@ fn sysctl_value(name: &str) -> Option<Value> {
                 .collect())
         }
         "vm.swapusage" => {
-            let map = table("/proc/meminfo");
-            let (a, f) = (
-                map.get("SwapTotal").copied().unwrap_or(0),
-                map.get("SwapFree").copied().unwrap_or(0),
-            );
-            long(&[a, f, a - f, sys::page_size() as u64])
+            let memory = sys::memory();
+            let (all, free) = (memory.swap, memory.free_swap);
+            long(&[all, free, all - free, sys::page_size() as u64])
         }
         _ => return None,
     })
@@ -361,14 +210,6 @@ pub fn version() -> String {
 
 fn kernel() -> String {
     format!("Darwin Kernel Version {KERNEL}")
-}
-
-fn host_name() -> String {
-    let mut b = [0u8; 256];
-    unsafe {
-        c::gethostname(b.as_mut_ptr(), 255);
-        astr(b.as_ptr())
-    }
 }
 
 fn load() -> [f64; 3] {
@@ -433,49 +274,25 @@ unsafe fn give(bytes: Vec<u8>, pointer: usize, count: *mut usize) -> c_int {
 }
 
 unsafe fn process(pid: i32) -> Option<Vec<u8>> {
-    let text = read_to_string(format!("/proc/{pid}/status")).ok()?;
-    let g = |key: &str| {
-        text.lines()
-            .find_map(|l| l.strip_prefix(key))
-            .map(|v| v.split_whitespace().next().unwrap_or("").to_string())
-            .unwrap_or_default()
-    };
+    const DEBUGGED: u32 = 0x800;
+    let program = sys::program(pid)?;
     let mut bytes = vec![0u8; 648];
     let p = bytes.as_mut_ptr() as usize;
-    write_at(p, started(pid));
-    write_at(
-        p + 32,
-        4u32 | if g("TracerPid:") != "0" { 0x800 } else { 0 },
-    );
-    write_at(
-        p + 36,
-        match g("State:").as_str() {
-            "R" => 2u8,
-            "Z" => 5,
-            "T" => 4,
-            _ => 3,
-        },
-    );
+    write_at(p, program.start);
+    write_at(p + 32, 4 | if program.is_debugged { DEBUGGED } else { 0 });
+    let state = match program.state {
+        'R' => 2u8,
+        'Z' => 5,
+        'T' => 4,
+        _ => 3,
+    };
+    write_at(p + 36, state);
     write_at(p + 40, pid);
-    let name = g("Name:");
-    put_ansi(&name[..name.len().min(16)], (p + 243) as *mut u8, 17);
-    let u: u32 = g("Uid:").parse().unwrap_or(0);
-    write_at(p + 392, u);
-    write_at(p + 420, u);
-    write_at(p + 560, g("PPid:").parse::<i32>().unwrap_or(0));
+    put_ansi(&program.name, (p + 243) as *mut u8, 17);
+    write_at(p + 392, program.user);
+    write_at(p + 420, program.user);
+    write_at(p + 560, program.parent);
     Some(bytes)
-}
-
-fn started(pid: i32) -> [u64; 2] {
-    let text = read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-    let t: u64 = text
-        .rsplit_once(") ")
-        .and_then(|x| x.1.split(' ').nth(19)?.parse().ok())
-        .unwrap_or(0);
-    [
-        table("/proc/stat").get("btime").copied().unwrap_or(0) + t / 100,
-        t % 100 * 10_000,
-    ]
 }
 
 unsafe fn words(list: &[u32], pointer: usize, c: *mut u32) -> c_int {
@@ -497,28 +314,27 @@ fn memory_counts() -> ([u32; 15], [u32; 38]) {
             return *v;
         }
     }
-    let (map, v) = (table("/proc/meminfo"), table("/proc/vmstat"));
-    let pg = |k: &str| (map.get(k).copied().unwrap_or(0) / sys::page_size() as u64) as u32;
-    let n = |k: &str| v.get(k).copied().unwrap_or(0);
-    let wired = pg("Unevictable") + pg("Slab") + pg("KernelStack") + pg("PageTables");
+    let (memory, work) = (sys::memory(), sys::memory_work());
+    let pg = |bytes: u64| (bytes / sys::page_size() as u64) as u32;
+    let wired = pg(memory.wired);
     let (z, i, o, f, r) = (
-        two(n("pgalloc_normal")),
-        two(n("pgpgin") / 4),
-        two(n("pgpgout") / 4),
-        two(n("pgfault")),
-        two(n("pgactivate")),
+        two(work.taken),
+        two(work.read),
+        two(work.written),
+        two(work.faults),
+        two(work.activated),
     );
     let (si, so, dz, cz) = (
-        two(n("pswpin")),
-        two(n("pswpout")),
-        two(n("zswpin")),
-        two(n("zswpout")),
+        two(work.swapped_in),
+        two(work.swapped_out),
+        two(work.unpacked),
+        two(work.packed),
     );
     let v = (
         [
-            pg("MemFree"),
-            pg("Active"),
-            pg("Inactive"),
+            pg(memory.free),
+            pg(memory.active),
+            pg(memory.inactive),
             wired,
             z[0],
             r[0],
@@ -533,9 +349,9 @@ fn memory_counts() -> ([u32; 15], [u32; 38]) {
             0,
         ],
         [
-            pg("MemFree"),
-            pg("Active"),
-            pg("Inactive"),
+            pg(memory.free),
+            pg(memory.active),
+            pg(memory.inactive),
             wired,
             z[0],
             z[1],
@@ -565,11 +381,11 @@ fn memory_counts() -> ([u32; 15], [u32; 38]) {
             si[1],
             so[0],
             so[1],
-            pg("Zswap"),
+            pg(memory.packed),
             0,
-            pg("Cached") + pg("Buffers"),
-            pg("AnonPages"),
-            pg("Zswapped"),
+            pg(memory.cached),
+            pg(memory.of_programs),
+            pg(memory.before_packing),
             0,
         ],
     );
@@ -619,7 +435,7 @@ crate::apis_c! {
             };
         }
         if let [1, 49, pid] = m {
-            let bytes = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+            let bytes = sys::words_of_program(*pid);
             if bytes.is_empty() {
                 return fail(22);
             }
@@ -675,7 +491,7 @@ crate::apis_c! {
         std::ptr::write_bytes(o as *mut u8, 0, 1280);
         for (i, text) in [
             "Darwin".to_string(),
-            host_name(),
+            sys::host_name(),
             KERNEL.into(),
             kernel(),
             NAME.into(),
@@ -754,7 +570,7 @@ crate::apis_c! {
                 let l = load();
                 words(&[l[0] as u32, l[1] as u32, l[2] as u32, 0, 0, 0], o, c)
             }
-            3 => words(&ticks().first().copied().unwrap_or_default(), o, c),
+            3 => words(&sys::processor_times().first().copied().unwrap_or_default(), o, c),
             2 | 4 => {
                 let (a, b) = memory_counts();
                 if k == 2 {
@@ -769,7 +585,7 @@ crate::apis_c! {
 
     fn host_processor_info(h: u32, k: c_int, n: *mut u32, o: *mut usize, c: *mut u32) -> c_int {
         let list: Vec<u32> = match k {
-            2 => ticks().into_iter().skip(1).flatten().collect(),
+            2 => sys::processor_times().into_iter().skip(1).flatten().collect(),
             1 => (0..cpu().logical)
                 .flat_map(|i| [7, 8, 1, i, (i == 0) as u32])
                 .collect(),
@@ -903,7 +719,7 @@ crate::apis_c! {
                 write_at(o, [0u32, 2, 0, pid as u32, read_at(i + 560), u, u, u, u, u, u]);
                 std::ptr::copy_nonoverlapping((i + 243) as *const u8, (o + 48) as *mut u8, 16);
                 std::ptr::copy_nonoverlapping((i + 243) as *const u8, (o + 64) as *mut u8, 17);
-                write_at(o + 120, started(pid));
+                write_at(o + 120, read_at::<[u64; 2]>(i));
                 if k == 2 {
                     return 136 + put_task(o + 136);
                 }
@@ -925,10 +741,7 @@ crate::apis_c! {
 
     fn proc_listallpids(list: *mut c_int, bytes: c_int) -> c_int {
         const ROOM_FOR_NEW_ONES: usize = 20;
-        let names = std::fs::read_dir("/proc").into_iter().flatten().flatten();
-        let mut all: Vec<c_int> = names
-            .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
-            .collect();
+        let mut all = sys::programs();
         if list.is_null() || bytes <= 0 {
             return (all.len() + ROOM_FOR_NEW_ONES) as c_int;
         }
@@ -942,13 +755,11 @@ crate::apis_c! {
         let path = if pid == sys::getpid() {
             images()[0].path.to_string_lossy().into_owned()
         } else {
-            match std::fs::read_link(format!("/proc/{pid}/exe")) {
-                Ok(p) => p.to_string_lossy().into_owned(),
-                Err(_) => {
-                    fail(3);
-                    return 0;
-                }
-            }
+            let Some(path) = sys::path_of_program(pid) else {
+                fail(3);
+                return 0;
+            };
+            path.to_string_lossy().into_owned()
         };
         if path.len() >= n as usize {
             fail(12);
@@ -967,10 +778,7 @@ crate::apis_c! {
                 .to_string_lossy()
                 .into_owned()
         } else {
-            read_to_string(format!("/proc/{pid}/comm"))
-                .unwrap_or_default()
-                .trim()
-                .into()
+            sys::program(pid).map_or(String::new(), |program| program.name)
         };
         let s = &text[..text.len().min(n as usize - 1)];
         put_ansi(s, o as *mut u8, n);

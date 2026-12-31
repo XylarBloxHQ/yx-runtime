@@ -6,18 +6,10 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use super::{mach, signal};
+use crate::mac::host::{self, End};
 use crate::mac::system::{fail, to_mac, uptime};
 use crate::sys::{self, Event};
 use crate::util::*;
-
-mod c {
-    use std::ffi::c_int;
-
-    extern "C" {
-        pub fn getsockopt(f: c_int, l: c_int, o: c_int, v: usize, n: *mut u32) -> c_int;
-        pub fn waitid(k: c_int, i: u32, o: usize, f: c_int) -> c_int;
-    }
-}
 
 const READ: i16 = -1;
 const WRITE: i16 = -2;
@@ -414,25 +406,14 @@ impl KernelQueue {
                 event.data = pointer as i64;
             }
             PROC => {
-                const BY_PROCESS_NUMBER: c_int = 1;
-                const HAS_ENDED: c_int = 4;
-                const DO_NOT_WAIT: c_int = 1;
-                const LEAVE_IT_FOR_THE_PROGRAM: c_int = 0x0100_0000;
-                let mut s = [0i32; 32];
-                c::waitid(
-                    BY_PROCESS_NUMBER,
-                    note.event.ident as u32,
-                    s.as_mut_ptr() as usize,
-                    HAS_ENDED | DO_NOT_WAIT | LEAVE_IT_FOR_THE_PROGRAM,
-                );
+                let end = host::end_of(note.event.ident as i32);
                 event.fflags = note.event.fflags & 0x8400_0000;
                 event.flags |= EOF | ONESHOT;
                 note.event.flags |= ONESHOT;
                 if note.event.fflags & 0x0400_0000 != 0 {
-                    event.data = if s[2] == 1 {
-                        (s[6] & 0xff) << 8
-                    } else {
-                        signal::from_linux(s[6])
+                    event.data = match end {
+                        End::WithCode(code) => (code & 0xff) << 8,
+                        End::BySignal(number) => signal::to_mac_number(number),
                     } as i64;
                 }
             }
