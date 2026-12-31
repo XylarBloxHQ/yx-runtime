@@ -26,6 +26,10 @@ XylarBlox team. Preserve the upstream copyright and MIT license.
   launch. These switches are not an OS-level security boundary, are Linux-only,
   and must be validated before advertising them as consumer privacy guarantees.
 - `YX_VIDEO_MEMORY_LIMIT_MIB`: optional budget cap, never raises detected memory.
+- `YX_RENDER_SCALE`: Wayland render resolution as a percentage of the native resolution.
+  Accepts 50 to 100 and defaults to 100. With `wp_viewporter`, yx scales the
+  guest display and pointer coordinates together and fits the entire buffer
+  to the compositor's window.
 - `YX_SYNC=on|off`: requests synchronized or unsynchronized presentation on Metal and OpenGL, with compositor/driver constraints.
 - Keep yx's own existing `YX_METAL`, `YX_FPS`, `YX_BOOST` and `YX_MENUS` settings;
   do not pass Rosemary-only variables or reuse its prefix as a yx home.

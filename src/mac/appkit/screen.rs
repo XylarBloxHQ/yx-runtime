@@ -24,7 +24,7 @@ pub fn sizes() -> Vec<String> {
 
 fn outputs() -> Vec<ui::Output> {
     if ui::start() {
-        ui::with(|u| u.outputs.clone())
+        ui::with(|u| u.guest_outputs().collect())
     } else {
         vec![]
     }

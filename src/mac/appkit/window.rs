@@ -268,7 +268,7 @@ unsafe fn apply(object: Id, new: Rect) {
 }
 
 fn screen_height() -> f64 {
-    ui::with(|u| u.outputs.first().map_or(1080.0, |o| o.h as f64))
+    ui::with(|u| u.guest_outputs().next().map_or(1080.0, |o| o.h as f64))
 }
 
 pub unsafe fn sync(object: Id) {
@@ -394,7 +394,7 @@ pub unsafe fn show(object: Id) {
     }) {
         let h = screen_height();
         ui::with(|ui| {
-            let outputs = ui.outputs.first().cloned().unwrap_or_default();
+            let outputs = ui.guest_outputs().next().unwrap_or_default();
             if let Some(w) = ui.win(object) {
                 if !w.full && !w.max {
                     w.x = (frame.x as i32)

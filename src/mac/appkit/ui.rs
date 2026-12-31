@@ -2,7 +2,7 @@ use crate::order::*;
 use std::collections::HashMap;
 use std::ffi::{c_void, CString};
 use std::sync::atomic::{AtomicBool, AtomicU32};
-use std::sync::{Arc, Mutex, Once};
+use std::sync::{Arc, Mutex, Once, OnceLock};
 
 use super::keys::{self, Keys};
 use super::wl::{self, *};
@@ -229,6 +229,8 @@ pub struct Win {
     pub w: i32,
     pub h: i32,
     exact: Option<(u32, u32)>,
+    host_size: Option<(i32, i32)>,
+    render_scale: RenderScale,
     pub x: i32,
     pub y: i32,
     next: (i32, i32, [bool; 4]),
@@ -696,11 +698,59 @@ unsafe fn on_buffer(id: usize, p: usize, _: u32, _: &[u64; 20]) {
     })
 }
 
+#[derive(Clone, Copy)]
+struct RenderScale(f64);
+
+impl RenderScale {
+    const NATIVE: Self = Self(1.0);
+
+    fn for_wayland(viewport: usize) -> Self {
+        if viewport == 0 {
+            return Self::NATIVE;
+        }
+        static SCALE: OnceLock<RenderScale> = OnceLock::new();
+        *SCALE.get_or_init(|| {
+            let percent = std::env::var("YX_RENDER_SCALE")
+                .ok()
+                .and_then(|value| value.parse::<u32>().ok())
+                .filter(|value| (50..=100).contains(value))
+                .unwrap_or(100);
+            Self(f64::from(percent) / 100.0)
+        })
+    }
+
+    fn to_guest(self, host: i32) -> i32 {
+        (f64::from(host) * self.0).round() as i32
+    }
+
+    fn to_host(self, guest: i32) -> i32 {
+        (f64::from(guest) / self.0).round() as i32
+    }
+
+    fn output(self, mut output: Output) -> Output {
+        output.x = self.to_guest(output.x);
+        output.y = self.to_guest(output.y);
+        output.w = self.to_guest(output.w);
+        output.h = self.to_guest(output.h);
+        output.pixel_width = self.to_guest(output.pixel_width);
+        output.pixel_height = self.to_guest(output.pixel_height);
+        output
+    }
+}
+
 fn pixels(points: i32, scale: u32) -> u32 {
     ((points as u32 * scale + 60) / 120).max(1)
 }
 
 impl Ui {
+    pub fn guest_outputs(&self) -> impl Iterator<Item = Output> + '_ {
+        let scale = RenderScale::for_wayland(self.globals.viewporter);
+        self.outputs
+            .iter()
+            .cloned()
+            .map(move |output| scale.output(output))
+    }
+
     pub fn win(&mut self, key: usize) -> Option<&mut Win> {
         self.wins.iter_mut().find(|w| w.key == key)
     }
@@ -733,7 +783,7 @@ impl Ui {
     }
 
     fn configure(&mut self, key: usize) {
-        let first = self.outputs.first().cloned().unwrap_or(Output {
+        let first = self.guest_outputs().next().unwrap_or(Output {
             w: 1920,
             h: 1080,
             ..Default::default()
@@ -742,8 +792,14 @@ impl Ui {
         let (nw, nh, [max, full, active, hidden]) = w.next;
         let mut raws = vec![];
         let free = !max && !full;
-        let (nw, nh) = if nw > 0 && nh > 0 {
-            (nw, nh)
+        let host_size = (nw > 0 && nh > 0).then_some((nw, nh));
+        let host_size_changed = w.host_size != host_size;
+        w.host_size = host_size;
+        let (nw, nh) = if let Some((width, height)) = host_size {
+            (
+                w.render_scale.to_guest(width).max(1),
+                w.render_scale.to_guest(height).max(1),
+            )
         } else if free {
             w.free
         } else {
@@ -769,7 +825,7 @@ impl Ui {
             });
         }
         let other = w.exact.is_some_and(|size| size != w.area.size());
-        if (nw, nh) != (w.w, w.h) || other || !w.ready {
+        if (nw, nh) != (w.w, w.h) || host_size_changed || other || !w.ready {
             (w.w, w.h) = (nw, nh);
             w.apply();
             if w.ready {
@@ -1022,6 +1078,8 @@ impl Win {
             w: wish.w,
             h: wish.h,
             exact: None,
+            host_size: None,
+            render_scale: RenderScale::NATIVE,
             x: output.x + ((output.w - wish.w) / 2).max(0),
             y: output.y + ((output.h - wish.h) / 2).max(0),
             next: (0, 0, [false; 4]),
@@ -1053,7 +1111,12 @@ impl Win {
             return;
         }
         if (parts.at.0, parts.at.1) != (at.0, at.1) {
-            wl_req!(parts.sub, wl_subsurface.set_position, at.0, at.1);
+            wl_req!(
+                parts.sub,
+                wl_subsurface.set_position,
+                self.render_scale.to_host(at.0),
+                self.render_scale.to_host(at.1)
+            );
             if !busy {
                 wl_req!(main, wl_surface.commit);
             }
@@ -1071,8 +1134,8 @@ impl Win {
             wl_req!(
                 parts.view,
                 wp_viewport.set_destination,
-                at.2.max(1),
-                at.3.max(1)
+                self.render_scale.to_host(at.2.max(1)),
+                self.render_scale.to_host(at.3.max(1))
             );
         }
     }
@@ -1085,7 +1148,11 @@ impl Win {
         area.h.store(h, Release);
         area.scale.store(self.scale, Relaxed);
         area.resizes.fetch_add(1, Release);
-        wl_req!(self.view, wp_viewport.set_destination, self.w, self.h);
+        let (width, height) = self.host_size.unwrap_or((
+            self.render_scale.to_host(self.w),
+            self.render_scale.to_host(self.h),
+        ));
+        wl_req!(self.view, wp_viewport.set_destination, width, height);
     }
 
     pub fn title(&self, text: &str) {
@@ -1103,8 +1170,19 @@ impl Win {
         if let Some(desk) = x11::on() {
             return desk.limits(self.area.surface, min, max);
         }
-        wl_req!(self.top, xdg_toplevel.set_min_size, min.0, min.1);
-        wl_req!(self.top, xdg_toplevel.set_max_size, max.0, max.1);
+        let scale = self.render_scale;
+        wl_req!(
+            self.top,
+            xdg_toplevel.set_min_size,
+            scale.to_host(min.0),
+            scale.to_host(min.1)
+        );
+        wl_req!(
+            self.top,
+            xdg_toplevel.set_max_size,
+            scale.to_host(max.0),
+            scale.to_host(max.1)
+        );
     }
 
     pub fn fullscreen(&self, on: bool) {
@@ -1156,6 +1234,7 @@ impl Win {
             return false;
         }
         (self.w, self.h) = (w, h);
+        self.host_size = None;
         if let Some(desk) = x11::on() {
             let size = (pixels(w, self.scale), pixels(h, self.scale));
             desk.resize(self.area.surface, size);
@@ -1379,8 +1458,10 @@ pub fn open(o: Wish) -> bool {
         } else {
             (outputs.factor() * 120.0).round() as u32
         };
+        let render_scale = RenderScale::for_wayland(view);
         let area = Area::new(surface, outputs.mhz as u32);
-        let mut w = Win::new(&o, area, &outputs, scale);
+        let mut w = Win::new(&o, area, &render_scale.output(outputs), scale);
+        w.render_scale = render_scale;
         (w.xdg, w.top, w.deco, w.view, w.frac) = (xdg, top, deco, view, frac);
         w.title(o.title);
         w.limits(o.min, o.max);
@@ -1505,16 +1586,21 @@ unsafe fn on_pointer(_: usize, _: usize, op: u32, a: &[u64; 20]) {
         if e(Event::enter) {
             ui.mouse.serial = a[0] as u32;
             let s = a[1] as usize;
-            let k = ui
+            let (key, scale) = ui
                 .wins
                 .iter()
                 .find(|w| w.area.surface == s)
-                .map_or(0, |w| w.key);
-            ui.enter(k, fixed(a[2]), fixed(a[3]), now());
+                .map_or((0, RenderScale::NATIVE), |w| (w.key, w.render_scale));
+            ui.enter(key, fixed(a[2]) * scale.0, fixed(a[3]) * scale.0, now());
         } else if e(Event::leave) {
             ui.leave(now());
         } else if e(Event::motion) {
-            ui.motion(fixed(a[1]), fixed(a[2]), stamp(a[0]));
+            let scale = ui
+                .wins
+                .iter()
+                .find(|w| w.key == ui.mouse.over)
+                .map_or(RenderScale::NATIVE, |w| w.render_scale);
+            ui.motion(fixed(a[1]) * scale.0, fixed(a[2]) * scale.0, stamp(a[0]));
         } else if e(Event::button) {
             ui.serial = a[0] as u32;
             ui.button(a[2] as u32, a[3] == 1, stamp(a[1]));
@@ -1865,11 +1951,12 @@ impl Ui {
             (mouse.lock, mouse.locked) = (0, false);
             return;
         }
+        let scale = window.map_or(RenderScale::NATIVE, |w| w.render_scale);
         wl_req!(
             mouse.lock,
             zwp_locked_pointer_v1.set_cursor_position_hint,
-            mouse.pos.0,
-            mouse.pos.1
+            mouse.pos.0 / scale.0,
+            mouse.pos.1 / scale.0
         );
         if let Some(w) = window.filter(|w| !w.taken()) {
             wl_req!(w.area.surface, wl_surface.commit);
@@ -1904,8 +1991,8 @@ impl Ui {
             wl_req!(
                 mouse.lock,
                 zwp_locked_pointer_v1.set_cursor_position_hint,
-                to.0,
-                to.1
+                to.0 / w.render_scale.0,
+                to.1 / w.render_scale.0
             );
         } else if self.globals.warp != 0 {
             wl_req!(
@@ -1913,8 +2000,8 @@ impl Ui {
                 wp_pointer_warp_v1.warp_pointer,
                 w.area.surface,
                 mouse.proxy,
-                to.0,
-                to.1,
+                to.0 / w.render_scale.0,
+                to.1 / w.render_scale.0,
                 mouse.serial
             );
             mouse.real = to;
@@ -2456,6 +2543,11 @@ unsafe fn on_ime(_: usize, p: usize, op: u32, a: &[u64; 20]) {
 
 impl Ui {
     pub fn text_entry(&mut self, on: bool, at: (i32, i32, i32, i32)) {
+        let scale = self
+            .wins
+            .iter()
+            .find(|w| w.key == self.focus)
+            .map_or(RenderScale::NATIVE, |w| w.render_scale);
         let ime = &mut self.ime;
         if ime.proxy == 0 || !on && !ime.on {
             return;
@@ -2477,10 +2569,10 @@ impl Ui {
             wl_req!(
                 ime.proxy,
                 zwp_text_input_v3.set_cursor_rectangle,
-                at.0,
-                at.1,
-                at.2,
-                at.3
+                scale.to_host(at.0),
+                scale.to_host(at.1),
+                scale.to_host(at.2),
+                scale.to_host(at.3)
             );
         }
         wl_req!(ime.proxy, zwp_text_input_v3.commit);
