@@ -232,7 +232,6 @@ pub fn get_up_to(
     patience: f64,
     most: usize,
 ) -> Result<(Response, Vec<u8>), Failure> {
-    let (sender, receiver) = channel();
     let request = Request {
         url: url.into(),
         method: "GET".into(),
@@ -241,6 +240,11 @@ pub fn get_up_to(
         idle: patience,
         total: patience,
     };
+    ask(request, most)
+}
+
+pub fn ask(request: Request, most: usize) -> Result<(Response, Vec<u8>), Failure> {
+    let (sender, receiver) = channel();
     let whole = Whole {
         head: Response::default(),
         body: vec![],

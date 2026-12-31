@@ -1,7 +1,7 @@
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::games::{self, Kind, Server};
@@ -10,6 +10,7 @@ use crate::mac::appkit::app;
 use crate::mac::dispatch::on_main;
 use crate::mac::foundation::{date::days, home};
 use crate::mac::misc::tell;
+use crate::mac::site::Service;
 
 const FAR: f64 = 60.0;
 const FARTHER_THAN_NEAREST: f64 = 25.0;
@@ -228,8 +229,10 @@ enum Others {
 
 fn others(join: &Join, nearest: f64) -> Others {
     let place = join.place;
-    let friends = std::thread::spawn(move || games::servers(place, Kind::Friends, &[]));
-    let others = games::servers(place, Kind::Public, &[]);
+    let service = Arc::new(Service::new(vec![]));
+    let asked = service.clone();
+    let friends = std::thread::spawn(move || games::servers(&asked, place, Kind::Friends));
+    let others = games::servers(&service, place, Kind::Public);
     let friends = friends.join().unwrap_or_else(|_| Err(String::new()));
     match friends {
         Ok(servers) if servers.iter().any(|server| server.id == join.server) => {

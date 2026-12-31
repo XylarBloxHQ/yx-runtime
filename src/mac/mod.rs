@@ -17,6 +17,7 @@ pub mod objc;
 pub mod opengl;
 mod pages;
 pub mod posix;
+pub mod site;
 pub mod system;
 pub mod trace;
 mod unwind;
@@ -573,6 +574,7 @@ fn boot() {
             iokit::register,
             media::register,
             misc::register,
+            site::register,
         ] {
             f();
         }

@@ -6,7 +6,7 @@ use super::*;
 use crate::mac::foundation::{array, error_with, items, mutable_array, url_text};
 use crate::mac::graphics::{Rect, Size};
 use crate::mac::net::cookies::{cookie_of, Cookie};
-use crate::mac::net::games::universe_of;
+use crate::mac::site::{self, Where};
 use crate::msg;
 
 const WHY: &str = "yx has no web view yet, so this page cannot be shown inside the app.";
@@ -102,7 +102,7 @@ unsafe fn close(me: Id) {
 pub unsafe fn finish(windows: &[Id]) {
     unsafe fn go(object: Id) {
         if msg!(object, "isKindOfClass:", (Class) -> i8, class("WKWebView")) != 0
-            && (get(object, "sent") != 0 || get(object, "servers") != 0)
+            && (get(object, "sent") != 0 || get(object, "own") != 0)
         {
             return close(object);
         }
@@ -279,17 +279,19 @@ unsafe fn tell_loaded(me: Id) {
 }
 
 unsafe fn load(me: Id, page: String) -> Id {
-    let Some(universe) = universe_of(&page) else {
+    let Some(to) = Where::read(&page) else {
         return fail(me, page);
     };
-    eprintln!("yx: the app wants its server list, which yx draws itself");
+    eprintln!("yx: the app wants a page that yx draws itself");
     objc_retain(me);
     on_main(move || {
-        if get(me, "servers") == 0 {
-            let list = super::servers::show(me, universe, &page);
-            set(me, "servers", list);
-            listen(me, list);
+        let before = get(me, "own");
+        if before != 0 {
+            msg!(before, "removeFromSuperview", () -> ());
         }
+        let own = site::show(me, to);
+        set(me, "own", own);
+        listen(me, own);
         tell_loaded(me);
         objc_release(me);
     });
@@ -649,10 +651,10 @@ crate::classes! {
             let up = method(class("__YXWebBase"), s).unwrap();
             std::mem::transmute::<usize, unsafe extern "C" fn(Id, Sel, Size)>(up)(me, s, z);
             place(me);
-            let list = get(me, "servers");
-            if list != 0 {
+            let own = get(me, "own");
+            if own != 0 {
                 let bounds = msg!(me, "bounds", () -> Rect);
-                msg!(list, "setFrame:", (Rect) -> (), bounds);
+                msg!(own, "setFrame:", (Rect) -> (), bounds);
             }
         }
 
