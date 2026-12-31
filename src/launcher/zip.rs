@@ -140,20 +140,20 @@ impl Entry {
 }
 
 pub fn unpack(zip: &Path, to: &Path, step: &(dyn Fn(u64, u64) + Sync)) -> Fallible<()> {
-    let bytes = Mapped::open(zip).map_err(|error| error.to_string())?;
+    let bytes = Mapped::open(zip).map_err(|error| super::explain(&error))?;
     let mut entries = list(&bytes).ok_or_else(bad)?;
     let make_folder = |path: &Path| {
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o755)
             .create(path)
-            .map_err(|error| format!("{}: {error}", path.display()))
+            .map_err(|error| super::explain(&error))
     };
     make_folder(to.parent().unwrap_or(to))?;
     std::fs::DirBuilder::new()
         .mode(0o755)
         .create(to)
-        .map_err(|error| format!("{}: {error}", to.display()))?;
+        .map_err(|error| super::explain(&error))?;
     let mut last = None;
     for entry in &entries {
         let path = to.join(&entry.name);
@@ -188,13 +188,13 @@ pub fn unpack(zip: &Path, to: &Path, step: &(dyn Fn(u64, u64) + Sync)) -> Fallib
                 0o644
             })
             .open(&path)
-            .map_err(|error| format!("{}: {error}", path.display()))?;
+            .map_err(|error| super::explain(&error))?;
         let whole = entry.read(&bytes, &mut |data| {
             if failure.lock().unwrap().is_some() {
                 return None;
             }
             if let Err(error) = file.write_all(data) {
-                reason = Some(format!("{}: {error}", path.display()));
+                reason = Some(super::explain(&error));
                 return None;
             }
             step(

@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Sender};
 
-use super::zip;
+use super::{explain, zip};
 use crate::files::data_dir;
 use crate::net::curl::{self, Body, Failure, Flow, Request, Response, Watch};
 
@@ -255,15 +255,15 @@ impl Place {
     }
 
     pub fn lock(&self) -> Fallible<File> {
-        let explain = |error: std::io::Error| format!("{}: {error}", self.0.display());
-        fs::create_dir_all(&self.0).map_err(explain)?;
+        let say_where = |error: std::io::Error| format!("{}: {error}", self.0.display());
+        fs::create_dir_all(&self.0).map_err(say_where)?;
         let file = File::options()
             .write(true)
             .create(true)
             .truncate(false)
             .open(self.0.join(".lock"))
-            .map_err(explain)?;
-        file.lock().map_err(explain)?;
+            .map_err(say_where)?;
+        file.lock().map_err(say_where)?;
         Ok(file)
     }
 
@@ -306,12 +306,8 @@ impl Place {
         new: &Path,
         old: &Path,
     ) -> Fallible<()> {
-        let explain = |error: std::io::Error| match error.raw_os_error() {
-            Some(28) => "There is not enough space on the disk.".into(),
-            _ => error.to_string(),
-        };
         tell(Step::Loading(0, 0));
-        let mut file = File::create(download).map_err(explain)?;
+        let mut file = File::create(download).map_err(|error| explain(&error))?;
 
         let (sender, news) = channel::<Fallible<(u64, u64)>>();
         let url = latest.archive.clone();
@@ -330,7 +326,7 @@ impl Place {
                         received += data.len() as u64;
                         let result = file.write_all(data).map(|_| (received, total));
                         let written = result.is_ok();
-                        sender.send(result.map_err(|error| error.to_string())).ok();
+                        sender.send(result.map_err(|error| explain(&error))).ok();
                         written
                     }),
                 );
@@ -372,13 +368,13 @@ impl Place {
         super::system::write_to_the_disk(new);
         let replaces = self.app().exists();
         if replaces {
-            fs::rename(self.app(), old).map_err(explain)?;
+            fs::rename(self.app(), old).map_err(|error| explain(&error))?;
         }
         if let Err(error) = fs::rename(&app, self.app()) {
             if replaces {
                 fs::rename(old, self.app()).ok();
             }
-            return Err(explain(error));
+            return Err(explain(&error));
         }
         Ok(())
     }

@@ -43,6 +43,14 @@ pub enum Running {
     Old,
 }
 
+fn explain(error: &std::io::Error) -> String {
+    const NO_SPACE: i32 = 28;
+    if error.raw_os_error() == Some(NO_SPACE) {
+        return "There is not enough space on the disk.".into();
+    }
+    system::explain(error).unwrap_or_else(|| error.to_string())
+}
+
 const CLEAR_LINE: &str = "\r\x1b[K";
 const WORDS: [&str; 7] = [
     "launcher", "play", "update", "setup", "check", "card", "report",

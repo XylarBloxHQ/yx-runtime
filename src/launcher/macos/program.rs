@@ -32,7 +32,7 @@ fn unpack(files: &[Packed], folder: &Path) -> Result<()> {
 }
 
 pub fn replace(bundle: &Path, packed: &[Packed], version: &str) -> Fallible<()> {
-    let explain = |error: Error| error.to_string();
+    let explain = |error: Error| crate::launcher::explain(&error);
     let (new, old) = (beside(bundle, "new"), beside(bundle, "old"));
     let swap = || {
         unpack(packed, &new).map_err(explain)?;

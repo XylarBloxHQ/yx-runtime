@@ -4,7 +4,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use crate::launcher::renew::{beside, starts, Packed};
-use crate::launcher::Fallible;
+use crate::launcher::{explain, Fallible};
 
 pub const ARCHIVE: &str = if cfg!(target_arch = "aarch64") {
     "yx-linux-aarch64.tar.gz"
@@ -27,9 +27,9 @@ pub fn replace(file: &Path, packed: &[Packed], version: &str) -> Fallible<()> {
         .open(&new)
         .and_then(|mut out| out.write_all(program.content).and_then(|_| out.sync_data()));
     let result = match written {
-        Err(error) => Err(error.to_string()),
+        Err(error) => Err(explain(&error)),
         Ok(()) if !starts(&new, version) => Err("The new yx does not start here.".into()),
-        Ok(()) => fs::rename(&new, file).map_err(|error| error.to_string()),
+        Ok(()) => fs::rename(&new, file).map_err(|error| explain(&error)),
     };
     if result.is_err() {
         fs::remove_file(&new).ok();

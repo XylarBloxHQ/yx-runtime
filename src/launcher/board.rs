@@ -12,7 +12,7 @@ use super::roblox::{latest, megabytes, Place, Server, Step};
 use super::settings::{roblox_files, Rate, Settings, Start};
 use super::system::{self, desk, player};
 use super::tune::{Mode, Places, Tuning};
-use super::{Fallible, Running};
+use super::{explain, Fallible, Running};
 use crate::files::data_dir;
 use crate::net::game::Game;
 
@@ -497,7 +497,7 @@ impl Board {
     fn launch(&self) -> Fallible<()> {
         let settings = self.settings();
         if let Err(error) = self.tune(&settings) {
-            let reason = system::explain(&error).unwrap_or(error.to_string());
+            let reason = explain(&error);
             eprintln!("yx: Roblox's graphics settings could not be changed: {reason}");
             self.note(reason);
         }

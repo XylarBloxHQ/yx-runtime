@@ -33,8 +33,8 @@ pub fn vr_software() -> Option<String> {
 
 pub fn explain(error: &std::io::Error) -> Option<String> {
     (error.raw_os_error() == Some(NOT_ALLOWED)).then(|| {
-        "macOS does not let yx change its copy of Roblox. Allow yx in System Settings, Privacy & \
-         Security, App Management."
+        "macOS does not let yx change apps. Allow it in System Settings, Privacy & Security, App \
+         Management."
             .into()
     })
 }
