@@ -35,7 +35,7 @@ pub struct Latest {
     pub archive: String,
 }
 
-fn numbers(version: &str) -> Vec<u64> {
+pub fn numbers(version: &str) -> Vec<u64> {
     version
         .split('.')
         .map(|part| part.parse().unwrap_or(0))

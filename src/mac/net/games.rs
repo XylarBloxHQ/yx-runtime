@@ -39,6 +39,12 @@ pub struct Server {
     pub signal: Option<Signal>,
 }
 
+impl Game {
+    pub fn link(&self) -> String {
+        format!("roblox://placeId={}", self.place)
+    }
+}
+
 impl Server {
     fn read(json: &Json) -> Server {
         let name_of = |person: &Json| {
@@ -89,8 +95,12 @@ fn site() -> String {
 
 fn ask(path: &str, more: &[Cookie]) -> Result<Json, String> {
     let url = site() + path;
-    let mut known = unsafe { cookies::jar(cookies::shared()) }.matching(&url);
-    for cookie in more.iter().filter(|cookie| cookie.fits(&url)) {
+    let known = unsafe { cookies::jar(cookies::shared()) }.matching(&url);
+    ask_with(&url, known, more)
+}
+
+fn ask_with(url: &str, mut known: Vec<Cookie>, more: &[Cookie]) -> Result<Json, String> {
+    for cookie in more.iter().filter(|cookie| cookie.fits(url)) {
         if known.iter().all(|other| other.name != cookie.name) {
             known.push(cookie.clone());
         }
@@ -102,7 +112,7 @@ fn ask(path: &str, more: &[Cookie]) -> Result<Json, String> {
     if !known.is_empty() {
         headers.push(("Cookie".into(), cookies::header(&known)));
     }
-    let (head, body) = curl::get(&url, headers, PATIENCE).map_err(|failure| match failure {
+    let (head, body) = curl::get(url, headers, PATIENCE).map_err(|failure| match failure {
         Failure::Timeout => "Roblox did not answer in time.".to_string(),
         _ => "Roblox cannot be reached.".to_string(),
     })?;
@@ -118,7 +128,8 @@ fn ask(path: &str, more: &[Cookie]) -> Result<Json, String> {
 }
 
 pub fn game(universe: u64) -> Result<Game, String> {
-    let answer = ask(&format!("/v1/games?universeIds={universe}"), &[])?;
+    let url = format!("{}/v1/games?universeIds={universe}", site());
+    let answer = ask_with(&url, vec![], &[])?;
     match answer.get("data").list().first() {
         Some(game) if game.get("rootPlaceId").number() > 0.0 => Ok(Game {
             place: game.get("rootPlaceId").number() as u64,

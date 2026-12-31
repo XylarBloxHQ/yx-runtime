@@ -22,13 +22,20 @@ mod wayland;
 use std::path::Path;
 
 const USAGE: &str = "\
-Usage: yx                    opens the launcher
+Usage: yx                    opens what you chose: the launcher, Roblox or both
+       yx launcher           opens the launcher
        yx play [link]        starts Roblox, after an update if there is one
-       yx update | setup     only updates Roblox | puts yx into the menu
+       yx update             only updates yx and Roblox
+       yx setup              puts yx into the menu
        yx check              says what this PC lacks for Roblox
+       yx report             prints what helps to find a problem
        yx program.exe|program.app [arguments]
        yx --check program    lists the functions it needs that are missing
        yx --version";
+
+pub fn build_name() -> &'static str {
+    option_env!("YX_BUILD").unwrap_or("own build")
+}
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -40,8 +47,7 @@ fn main() {
     }
 
     if args.first().is_some_and(|a| a == "--version") {
-        let build = option_env!("YX_BUILD").unwrap_or("own build");
-        println!("yx {} ({build})", env!("CARGO_PKG_VERSION"));
+        println!("yx {} ({})", env!("CARGO_PKG_VERSION"), build_name());
         return;
     }
     if args.is_empty() || args[0].starts_with("--") {

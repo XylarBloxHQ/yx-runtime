@@ -3,8 +3,12 @@ mod board;
 mod check;
 mod desk;
 mod hardware;
+mod last;
+mod renew;
+mod report;
 mod roblox;
 mod settings;
+mod sha256;
 mod tune;
 mod wall;
 mod window;
@@ -17,16 +21,21 @@ use std::time::{Duration, Instant};
 
 pub use art::logo;
 use board::{Act, Board, View, LOOKING, STARTING};
+use renew::News;
 use roblox::Step;
+use settings::Start;
 
 type Fallible<T> = Result<T, String>;
 
 const CLEAR_LINE: &str = "\r\x1b[K";
+const WORDS: [&str; 7] = [
+    "launcher", "play", "update", "setup", "check", "card", "report",
+];
 
 pub fn wanted(args: &[String]) -> bool {
-    match args.first().map(|arg| arg.as_str()) {
-        None | Some("play" | "update" | "setup" | "check" | "card") => true,
-        Some(arg) => is_link(arg),
+    match args.first() {
+        Some(arg) => WORDS.contains(&arg.as_str()) || is_link(arg),
+        None => true,
     }
 }
 
@@ -43,24 +52,69 @@ pub fn run(args: &[String]) -> ! {
             hardware::print_card();
             exit(0)
         }
+        Some("update") if args.get(2).is_some_and(|arg| arg == "quietly") => renew::look_quietly(),
         _ => {}
     }
     let link = args.iter().find(|arg| is_link(arg)).cloned();
     let board = Board::new(link);
     match args.first().map(|arg| arg.as_str()) {
         None => open(board),
+        Some("launcher") => open_launcher(board, false),
         Some("setup") => setup(board),
-        Some("update") => update(board),
+        Some("update") => {
+            let yx_works = update_yx();
+            if args.get(1).is_none_or(|arg| arg != "yx") {
+                update(board);
+            }
+            exit(!yx_works as i32)
+        }
+        Some("report") => report::run(board),
         Some(_) => play(board),
     }
 }
 
 fn open(board: &'static Board) -> ! {
-    std::thread::spawn(|| {
+    match board.settings().start {
+        Start::Launcher => open_launcher(board, false),
+        Start::Both => open_launcher(board, board.installed()),
+        Start::Roblox => {
+            board.settle_in();
+            play(board)
+        }
+    }
+}
+
+fn open_launcher(board: &'static Board, with_roblox: bool) -> ! {
+    board.may_stay();
+    if with_roblox {
+        board.act(Act::Play);
+    }
+    std::thread::spawn(move || {
         board.settle_in();
-        board.keep_up_to_date();
+        if !with_roblox {
+            board.keep_up_to_date();
+        }
+    });
+    std::thread::spawn(|| {
+        board.look_back();
+        board.renew();
     });
     show_window(board)
+}
+
+fn update_yx() -> bool {
+    match renew::look(true) {
+        Ok(None) => println!("yx {} is up to date.", env!("CARGO_PKG_VERSION")),
+        Ok(Some(News::Renewed(version))) => println!("yx {version} is installed."),
+        Ok(Some(News::Elsewhere(version))) => {
+            println!("yx {version} is out. Update it the way you installed it.")
+        }
+        Err(error) => {
+            eprintln!("yx: {error}");
+            return false;
+        }
+    }
+    true
 }
 
 fn play(board: &'static Board) -> ! {
@@ -90,7 +144,7 @@ fn setup(board: &Board) -> ! {
     exit(0)
 }
 
-fn update(board: &Board) -> ! {
+fn update(board: &Board) {
     if board.running() {
         fail("Roblox is running; close it first");
     }
@@ -123,7 +177,6 @@ fn update(board: &Board) -> ! {
     }
     let version = board.version().unwrap_or_default();
     println!("Roblox {version} is up to date.");
-    exit(0)
 }
 
 fn show_window(board: &'static Board) -> ! {
@@ -157,6 +210,7 @@ mod tests {
         };
         assert!(ours(&[]));
         assert!(ours(&["play"]));
+        assert!(ours(&["launcher"]));
         assert!(ours(&["roblox-player:1+launchmode:play"]));
         assert!(ours(&["Roblox://x"]));
         assert!(!ours(&["game.exe"]));

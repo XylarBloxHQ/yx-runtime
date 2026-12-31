@@ -36,15 +36,49 @@ impl fmt::Display for Rate {
     }
 }
 
-#[derive(Clone, Default, PartialEq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub enum Start {
+    #[default]
+    Launcher,
+    Roblox,
+    Both,
+}
+
+impl Start {
+    fn read(text: &str) -> Start {
+        match text.to_lowercase().as_str() {
+            "roblox" => Start::Roblox,
+            "both" => Start::Both,
+            _ => Start::Launcher,
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Start::Launcher => "launcher",
+            Start::Roblox => "roblox",
+            Start::Both => "both",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
 pub struct Settings {
     pub mode: Option<Mode>,
     pub far_view: bool,
     pub opengl: bool,
     pub rate: Rate,
     pub near_servers: bool,
+    pub start: Start,
+    pub own_updates: bool,
     pub links: bool,
     pub links_before: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings::read("")
+    }
 }
 
 impl Settings {
@@ -70,16 +104,19 @@ impl Settings {
             near_servers: is("servers", "near"),
             opengl: is("graphics", "opengl"),
             rate: get("fps").map_or(Rate::Unlimited, |value| Rate::read(&value)),
+            start: get("start").map_or(Start::Launcher, |word| Start::read(&word)),
+            own_updates: !is("yx-updates", "off"),
             links: is("links", "on"),
             links_before: get("links-before").filter(|value| !value.is_empty()),
         }
     }
 
-    fn text(&self) -> String {
+    pub fn text(&self) -> String {
         let mode = self.mode.map_or("own", Mode::word);
         let view = if self.far_view { "far" } else { "short" };
         let graphics = if self.opengl { "opengl" } else { "metal" };
         let servers = if self.near_servers { "near" } else { "any" };
+        let own_updates = if self.own_updates { "on" } else { "off" };
         let links = if self.links { "on" } else { "off" };
         [
             "# quality, balanced, fps, or own: what you set in Roblox's menu".into(),
@@ -93,6 +130,10 @@ impl Settings {
             "# near: when Roblox picks a server far away, yx asks it for closer ones; or any"
                 .into(),
             format!("servers = {servers}"),
+            "# what yx opens: launcher, roblox, or both, and then the launcher stays open".into(),
+            format!("start = {}", self.start.word()),
+            "# on: yx brings its own updates, too".into(),
+            format!("yx-updates = {own_updates}"),
             "# on: yx opens the Play links of Roblox's website".into(),
             format!("links = {links}"),
             format!(
@@ -149,6 +190,8 @@ mod tests {
             near_servers: true,
             opengl: true,
             rate: Rate::Most(144),
+            start: Start::Both,
+            own_updates: false,
             links: true,
             links_before: Some("x.desktop".into()),
         };
@@ -164,6 +207,19 @@ mod tests {
                 ..Settings::default()
             }
         );
+    }
+
+    #[test]
+    fn starts() {
+        assert_eq!(Settings::default().start, Start::Launcher);
+        assert!(Settings::default().own_updates);
+        for (text, start) in [
+            ("Roblox", Start::Roblox),
+            ("both", Start::Both),
+            ("x", Start::Launcher),
+        ] {
+            assert_eq!(Settings::read(&format!("start = {text}")).start, start);
+        }
     }
 
     #[test]

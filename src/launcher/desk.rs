@@ -48,6 +48,8 @@ fn program() -> String {
     found.unwrap_or(this).to_string_lossy().into_owned()
 }
 
+const MORE: [(&str, &str); 2] = [("launcher", "Open the launcher"), ("play", "Play Roblox")];
+
 fn entry(program: &str, links: bool) -> String {
     let quoted: String = program
         .chars()
@@ -67,10 +69,15 @@ fn entry(program: &str, links: bool) -> String {
         String::new()
     };
     let tried = program.replace('\\', "\\\\");
+    let names = MORE.map(|(word, _)| format!("{word};")).concat();
+    let more = MORE.map(|(word, name)| {
+        format!("\n[Desktop Action {word}]\nName={name}\nExec=\"{quoted}\" {word}\nIcon=yx\n")
+    });
     format!(
         "[Desktop Entry]\nType=Application\nName=yx\nGenericName=Roblox\nComment=Play Roblox\n\
          TryExec={tried}\nExec=\"{quoted}\" %u\nIcon=yx\nTerminal=false\nCategories=Game;\n\
-         Keywords=roblox;\nStartupWMClass=yx\nStartupNotify=true\n{kinds}"
+         Keywords=roblox;\nStartupWMClass=yx\nStartupNotify=true\nActions={names}\n{kinds}{}",
+        more.concat()
     )
 }
 
@@ -220,6 +227,9 @@ mod tests {
     fn entries() {
         assert!(entry("/a b/y$x", true).contains("Exec=\"/a b/y\\\\$x\" %u\n"));
         assert!(!entry("/x", false).contains("MimeType"));
+        assert!(entry("/x", true).contains("Actions=launcher;play;\nMimeType="));
+        assert!(entry("/x", true)
+            .ends_with("\n\n[Desktop Action play]\nName=Play Roblox\nExec=\"/x\" play\nIcon=yx\n"));
         let text = "[Added Associations]\nx-scheme-handler/roblox=no.desktop;\n\n[Default \
                  Applications]\ntext/plain=ed.desktop\nx-scheme-handler/roblox=old.desktop;\n\n\
                  [Other]\nx=y\n";

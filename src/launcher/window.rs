@@ -5,7 +5,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 
 use super::board::{Act, Board, View};
-use super::settings::{Rate, Settings};
+use super::settings::{Rate, Settings, Start};
 use super::tune::Mode;
 use super::wall::{Mood, Wall, STEP};
 use crate::mac::appkit::ui::{self, Cursor, Raw, Wish};
@@ -19,11 +19,14 @@ mod pictures;
 
 const WINDOW: usize = 1;
 const WIDTH: f64 = 720.0;
-const HEIGHT: f64 = 580.0;
+const HEIGHT: f64 = 660.0;
 const PANEL_X: f64 = 410.0;
 const PANEL_WIDTH: f64 = 270.0;
+const LAST_GAME: f64 = 44.0;
 const SECOND_BAR: f64 = 44.0;
-const TEXT_BELOW_THE_BLOCKS: f64 = 484.0;
+const ROW: f64 = 40.0;
+const BLOCKS: (f64, f64) = (40.0, 54.0);
+const TEXT_BELOW_THE_BLOCKS: f64 = 514.0;
 
 const SECONDS_UNTIL_REST: f64 = 20.0;
 const FRAME_TIME: f64 = 0.0075;
@@ -59,6 +62,7 @@ extern "C" {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Spot {
     Play,
+    LastGame,
     Quality,
     Balanced,
     Fps,
@@ -70,25 +74,42 @@ enum Spot {
     Limited,
     AnyServer,
     NearServer,
+    OpensLauncher,
+    OpensRoblox,
+    OpensBoth,
     Links,
     Close,
 }
 
 const MODES: [Spot; 3] = [Spot::Quality, Spot::Balanced, Spot::Fps];
 const VIEWS: [Spot; 2] = [Spot::FarView, Spot::ShortView];
-const ROWS: [(&str, [Spot; 2]); 3] = [
-    ("Graphics", [Spot::Metal, Spot::OpenGl]),
-    ("Frame rate", [Spot::Unlimited, Spot::Limited]),
-    ("Servers", [Spot::AnyServer, Spot::NearServer]),
+const OPENS: [Spot; 3] = [Spot::OpensLauncher, Spot::OpensRoblox, Spot::OpensBoth];
+const ROWS: [(&str, &[Spot]); 4] = [
+    ("Graphics", &[Spot::Metal, Spot::OpenGl]),
+    ("Frame rate", &[Spot::Unlimited, Spot::Limited]),
+    ("Servers", &[Spot::AnyServer, Spot::NearServer]),
+    ("yx opens", &OPENS),
 ];
-const GROUPS: [&[Spot]; 7] = [
+const GROUPS: [&[Spot]; 9] = [
     &[Spot::Play],
+    &[Spot::LastGame],
     &MODES,
     &VIEWS,
-    &ROWS[0].1,
-    &ROWS[1].1,
-    &ROWS[2].1,
+    ROWS[0].1,
+    ROWS[1].1,
+    ROWS[2].1,
+    ROWS[3].1,
     &[Spot::Links],
+];
+const LIMITS: [Rate; 8] = [
+    Rate::Screen,
+    Rate::Most(60),
+    Rate::Most(90),
+    Rate::Most(120),
+    Rate::Most(144),
+    Rate::Most(165),
+    Rate::Most(240),
+    Rate::Most(360),
 ];
 
 fn mode_of(spot: Spot) -> Option<Mode> {
@@ -98,6 +119,19 @@ fn mode_of(spot: Spot) -> Option<Mode> {
         Spot::Fps => Some(Mode::Fps),
         _ => None,
     }
+}
+
+fn start_of(spot: Spot) -> Start {
+    match spot {
+        Spot::OpensRoblox => Start::Roblox,
+        Spot::OpensBoth => Start::Both,
+        _ => Start::Launcher,
+    }
+}
+
+fn limit_after(rate: Rate) -> Rate {
+    let index = LIMITS.iter().position(|limit| *limit == rate);
+    LIMITS[index.map_or(0, |index| (index + 1) % LIMITS.len())]
 }
 
 fn chosen(spot: Spot, settings: &Settings) -> bool {
@@ -111,8 +145,11 @@ fn chosen(spot: Spot, settings: &Settings) -> bool {
         Spot::Limited => settings.rate != Rate::Unlimited,
         Spot::AnyServer => !settings.near_servers,
         Spot::NearServer => settings.near_servers,
+        Spot::OpensLauncher | Spot::OpensRoblox | Spot::OpensBoth => {
+            settings.start == start_of(spot)
+        }
         Spot::Links => settings.links,
-        Spot::Play | Spot::Close => false,
+        Spot::Play | Spot::LastGame | Spot::Close => false,
     }
 }
 
@@ -136,11 +173,12 @@ struct Layout {
     x: f64,
     y: f64,
     right: f64,
+    last_game: f64,
     open: f64,
 }
 
 impl Layout {
-    fn new(width: f64, height: f64, open: f64) -> Layout {
+    fn new(width: f64, height: f64, bars: &Bars) -> Layout {
         let on_grid = |v: f64| (v / STEP).floor() * STEP;
         let x = if width < WIDTH {
             width - WIDTH
@@ -152,7 +190,8 @@ impl Layout {
             x: on_grid(x),
             y: on_grid(y),
             right: width,
-            open,
+            last_game: bars.last_game,
+            open: bars.open,
         }
     }
 
@@ -160,17 +199,21 @@ impl Layout {
         self.x + PANEL_X
     }
 
+    fn below_the_buttons(&self, y: f64) -> f64 {
+        self.y + y + LAST_GAME * self.last_game
+    }
+
     fn below_the_bars(&self, y: f64) -> f64 {
-        self.y + y + SECOND_BAR * self.open
+        self.below_the_buttons(y) + SECOND_BAR * self.open
     }
 
     fn row(&self, index: usize) -> f64 {
-        self.below_the_bars(326.0 + 42.0 * index as f64)
+        self.below_the_bars(326.0 + ROW * index as f64)
     }
 
     fn bar(&self, spots: &[Spot]) -> Rect {
         let y = if spots == VIEWS { 284.0 } else { 240.0 };
-        rect(self.panel(), self.y + y, PANEL_WIDTH, 36.0)
+        rect(self.panel(), self.below_the_buttons(y), PANEL_WIDTH, 36.0)
     }
 
     fn part(&self, spots: &[Spot], index: f64) -> Rect {
@@ -194,20 +237,23 @@ impl Layout {
         }
         for (row, (_, options)) in ROWS.iter().enumerate() {
             if let Some(column) = index(options) {
-                let left = x + PANEL_WIDTH - 80.0 * (2 - column) as f64;
-                return rect(left, self.row(row) + 6.0, 80.0, 30.0);
+                let wide = if options.len() > 2 { 66.0 } else { 80.0 };
+                let left = x + PANEL_WIDTH - wide * (options.len() - column) as f64;
+                return rect(left, self.row(row) + 5.0, wide, 30.0);
             }
         }
         match spot {
             Spot::Play => rect(x, self.y + 170.0, PANEL_WIDTH, 52.0),
+            Spot::LastGame if self.last_game < 0.9 => rect(x, self.y, 0.0, 0.0),
+            Spot::LastGame => rect(x, self.y + 233.0, PANEL_WIDTH, 36.0),
             Spot::Close => rect(self.right - 44.0, 12.0, 32.0, 32.0),
-            _ => rect(x, self.row(ROWS.len()), PANEL_WIDTH, 42.0),
+            _ => rect(x, self.row(ROWS.len()), PANEL_WIDTH, ROW),
         }
     }
 
     fn switch(&self) -> Rect {
         let row = self.place(Spot::Links);
-        rect(row.x + row.w - 44.0, row.y + 9.0, 44.0, 24.0)
+        rect(row.x + row.w - 44.0, row.y + 8.0, 44.0, 24.0)
     }
 
     fn spot(&self, x: f64, y: f64) -> Option<Spot> {
@@ -226,10 +272,12 @@ struct Bars {
     mode: f64,
     open: f64,
     view: f64,
+    last_game: f64,
 }
 
 impl Bars {
-    fn goal(settings: &Settings, now: &Bars) -> Bars {
+    fn goal(board: &Board, now: &Bars) -> Bars {
+        let settings = &board.settings();
         let index = |spots: &[Spot]| spots.iter().position(|spot| chosen(*spot, settings));
         let mode = index(&MODES).map(|index| index as f64);
         Bars {
@@ -237,15 +285,17 @@ impl Bars {
             mode: mode.unwrap_or(now.mode),
             open: (settings.mode == Some(Mode::Fps)) as u32 as f64,
             view: index(&VIEWS).unwrap_or(0) as f64,
+            last_game: board.past().game.is_some() as u32 as f64,
         }
     }
 
-    fn values(&mut self) -> [&mut f64; 4] {
+    fn values(&mut self) -> [&mut f64; 5] {
         [
             &mut self.lit,
             &mut self.mode,
             &mut self.open,
             &mut self.view,
+            &mut self.last_game,
         ]
     }
 }
@@ -276,7 +326,7 @@ struct Window {
 impl Window {
     fn new(board: &'static Board) -> Window {
         let now = ui::now();
-        let bars = Bars::goal(&board.settings(), &Bars::default());
+        let bars = Bars::goal(board, &Bars::default());
         Window {
             board,
             hovered: None,
@@ -304,20 +354,26 @@ impl Window {
     }
 
     fn usable(&self, spot: Spot) -> bool {
-        spot != Spot::Play || !self.busy()
+        !matches!(spot, Spot::Play | Spot::LastGame) || !self.busy()
+    }
+
+    fn awake(&self) -> bool {
+        let quiet = ui::now() - self.last_input;
+        let playing = self.board.look().0 == View::Playing;
+        self.busy() || !playing && quiet < SECONDS_UNTIL_REST
     }
 
     fn moves(&self) -> bool {
         let quiet = ui::now() - self.last_input;
-        !self.still && (quiet < SECONDS_UNTIL_REST + 2.0 || self.busy())
+        !self.still && (self.awake() || self.pace > 0.004 || quiet < 2.0)
     }
 
     fn layout(&self, width: f64, height: f64) -> Layout {
-        Layout::new(width, height, self.bars.open)
+        Layout::new(width, height, &self.bars)
     }
 
     fn slide(&mut self, passed: f64) {
-        let mut goal = Bars::goal(&self.board.settings(), &self.bars);
+        let mut goal = Bars::goal(self.board, &self.bars);
         if self.bars.lit < 0.01 {
             self.bars.mode = goal.mode;
         }
@@ -347,8 +403,7 @@ impl Window {
             *value += (goal - *value) * (1.0 - (-passed * speed).exp());
         };
 
-        let busy = self.busy();
-        let awake = busy || now - self.last_input < SECONDS_UNTIL_REST;
+        let (busy, awake) = (self.busy(), self.awake());
         let mood = &mut self.mood;
         approach(&mut self.pace, if awake { 1.0 } else { 0.0 }, 3.0);
         mood.time += passed * self.pace;
@@ -424,7 +479,7 @@ impl Window {
     fn draw_wall(&mut self, pixels: &mut [u32], size: (usize, usize), scale: f64, layout: &Layout) {
         let (left, top) = ((layout.x / STEP) as i32, (layout.y / STEP) as i32);
         let columns = self.wall.width;
-        let heap = (left as f64 + 40.0, top as f64 + 48.0);
+        let heap = (left as f64 + BLOCKS.0, top as f64 + BLOCKS.1);
         self.wall.draw(&self.mood, heap, 13.0);
 
         let share: Vec<f64> = (0..columns)
@@ -477,6 +532,7 @@ impl Window {
         let (view, note) = self.board.look();
         self.draw_note(&mut pen, layout, &view, &note);
         self.draw_button(&mut pen, layout.place(Spot::Play), &view);
+        self.draw_last_game(&mut pen, layout);
         self.draw_modes(&mut pen, layout);
         self.draw_options(&mut pen, layout);
         self.draw_hardware(&mut pen, layout);
@@ -489,7 +545,10 @@ impl Window {
             View::Failed(reason) => (reason.as_str(), TEXT),
             _ => (note, SOFT),
         };
-        let lines = pen.wrapped(13.0, text, PANEL_WIDTH);
+        let mut lines = pen.wrapped(13.0, text, PANEL_WIDTH);
+        if let Some(news) = self.board.news() {
+            lines.extend(pen.wrapped(13.0, &news, PANEL_WIDTH));
+        }
         for (i, line) in lines.iter().take(3).enumerate() {
             let y = layout.y + 126.0 + i as f64 * 17.0;
             pen.text(layout.panel(), y, 0.0, 13.0, false, line, color);
@@ -524,7 +583,9 @@ impl Window {
             }
         }
         let failed = matches!(view, View::Failed(_));
-        let label = if failed && self.board.stuck() {
+        let label = if *view == View::Playing {
+            "Show Roblox"
+        } else if failed && self.board.stuck() {
             "Restart Roblox"
         } else if failed {
             "Try again"
@@ -534,6 +595,37 @@ impl Window {
             "Install and play"
         };
         pen.text(x, y, 0.5, 17.0, true, label, BACK);
+    }
+
+    fn draw_last_game(&self, pen: &mut Pen, layout: &Layout) {
+        let share = layout.last_game;
+        let Some(game) = self.board.past().game.filter(|_| share > 0.0) else {
+            return;
+        };
+        let place = rect(layout.panel(), layout.y + 233.0, PANEL_WIDTH, 36.0);
+        let state = pen.state.clone();
+        pen.clip(&Path::rect(rect(
+            place.x - 1.0,
+            place.y - 1.0,
+            place.w + 2.0,
+            (place.h + 2.0) * share,
+        )));
+        let hovered = self.hovered == Some(Spot::LastGame) && !self.busy();
+        if hovered {
+            pen.fill(place, 18.0, DARK);
+        }
+        pen.ring(grown(place, -0.5), 17.5, 1.0, LINE);
+        let color = if self.busy() { SOFT } else { TEXT };
+        let label = pen.fitted(
+            13.0,
+            false,
+            &format!("Back to {}", game.name),
+            place.w - 32.0,
+        );
+        let color = if hovered { FULL } else { color };
+        let middle = place.x + place.w / 2.0;
+        pen.text(middle, place.y + 23.0, 0.5, 13.0, false, &label, color);
+        pen.state = state;
     }
 
     fn draw_bar(&self, pen: &mut Pen, layout: &Layout, spots: &[Spot], at: f64, lit: f64) {
@@ -598,16 +690,19 @@ impl Window {
         {
             let y = layout.row(i);
             pen.fill(rect(x, y, PANEL_WIDTH, 1.0), 0.0, LINE);
-            pen.text(x, y + 26.0, 0.0, 14.0, false, label, TEXT);
+            pen.text(x, y + 25.0, 0.0, 14.0, false, label, TEXT);
         }
-        for spot in ROWS.iter().flat_map(|(_, options)| *options) {
+        for spot in ROWS.iter().flat_map(|(_, options)| *options).copied() {
             let label = match spot {
                 Spot::Metal => "Metal",
                 Spot::OpenGl => "OpenGL",
                 Spot::Unlimited => "Unlimited",
                 Spot::Limited => &limit,
                 Spot::AnyServer => "Any",
-                _ => "Near",
+                Spot::NearServer => "Near",
+                Spot::OpensLauncher => "Launcher",
+                Spot::OpensRoblox => "Roblox",
+                _ => "Both",
             };
             let place = layout.place(spot);
             let chosen = chosen(spot, &settings);
@@ -626,7 +721,7 @@ impl Window {
             "Independent. Not made or endorsed by Roblox.",
             "Made by yx and no one else",
         ];
-        for (notice, y) in notices.into_iter().zip([553.0, 568.0]) {
+        for (notice, y) in notices.into_iter().zip([633.0, 648.0]) {
             pen.text(x, layout.y + y, 0.0, 11.0, false, notice, color);
         }
     }
@@ -636,7 +731,11 @@ impl Window {
             return;
         };
         let x = layout.x + 200.0;
-        for (i, line) in hardware.lines().iter().enumerate() {
+        let last_time = self.board.past().session.map(|session| {
+            let (minutes, pictures) = (session.minutes, session.pictures);
+            format!("Last time: {minutes:.0} minutes at {pictures:.0} fps")
+        });
+        for (i, line) in hardware.lines().iter().chain(&last_time).enumerate() {
             let y = layout.y + TEXT_BELOW_THE_BLOCKS + 24.0 + 19.0 * i as f64;
             let first = i == 0;
             let color = if first { TEXT } else { SOFT };
@@ -813,8 +912,12 @@ impl Window {
                 Some(i) if back => (i + count - 1) % count,
                 Some(i) => (i + 1) % count,
             });
-            let hidden = self.board.settings().mode != Some(Mode::Fps);
-            if !(hidden && next.is_some_and(|group| GROUPS[group] == VIEWS)) {
+            let there = match next.map(|group| GROUPS[group][0]) {
+                Some(Spot::FarView) => self.board.settings().mode == Some(Mode::Fps),
+                Some(Spot::LastGame) => self.board.past().game.is_some(),
+                _ => true,
+            };
+            if there {
                 break;
             }
         }
@@ -829,6 +932,7 @@ impl Window {
         let settings = self.board.settings();
         let act = match spot {
             Spot::Play => Act::Play,
+            Spot::LastGame => Act::LastGame,
             Spot::Quality | Spot::Balanced | Spot::Fps => {
                 let mode = mode_of(spot);
                 Act::Mode(mode.filter(|_| settings.mode != mode))
@@ -838,10 +942,10 @@ impl Window {
             Spot::Metal => Act::OpenGl(false),
             Spot::OpenGl => Act::OpenGl(true),
             Spot::Unlimited => Act::Rate(Rate::Unlimited),
-            Spot::Limited if settings.rate == Rate::Unlimited => Act::Rate(Rate::Screen),
-            Spot::Limited => return,
+            Spot::Limited => Act::Rate(limit_after(settings.rate)),
             Spot::AnyServer => Act::NearServers(false),
             Spot::NearServer => Act::NearServers(true),
+            Spot::OpensLauncher | Spot::OpensRoblox | Spot::OpensBoth => Act::Start(start_of(spot)),
             Spot::Links => Act::Links(!settings.links),
             Spot::Close => std::process::exit(0),
         };

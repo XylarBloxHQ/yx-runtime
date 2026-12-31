@@ -1,6 +1,6 @@
 use std::fs::{self, DirBuilder, File};
 use std::io::{PipeReader, PipeWriter, Read, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -11,19 +11,23 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::hardware::{cores_with_most_cache, Hardware};
+use super::last::{self, Session};
+use super::renew::{self, News};
 use super::roblox::{id_of, latest, megabytes, Place, Server, Step};
-use super::settings::{roblox_files, Rate, Settings};
+use super::settings::{roblox_files, Rate, Settings, Start};
 use super::tune::{lift_frame_limit, Mode, Places, Tuning};
 use super::window::{poll, PollFd, POLLIN};
 use super::{desk, Fallible};
 use crate::mac::appkit::door::{self, State};
 use crate::mac::net::data_dir;
+use crate::mac::net::games::Game;
 
 pub const LOOKING: &str = "Looking for updates";
 pub const STARTING: &str = "Starting Roblox";
 const CLOSING: &str = "Closing the last Roblox";
 
 const F_SETFD: i32 = 2;
+const PIDFD_OPEN: i64 = 434;
 const SIGKILL: i32 = 9;
 const SIGTERM: i32 = 15;
 
@@ -31,24 +35,50 @@ extern "C" {
     fn fcntl(fd: i32, op: i32, ...) -> i32;
     fn kill(pid: i32, signal: i32) -> i32;
     fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32;
+    fn syscall(number: i64, ...) -> i64;
+}
+
+fn wait_for_the_end_of(pid: i32) {
+    let file = unsafe { syscall(PIDFD_OPEN, pid, 0) };
+    if file < 0 {
+        return std::thread::sleep(Duration::from_secs(1));
+    }
+    let file = unsafe { OwnedFd::from_raw_fd(file as i32) };
+    let mut event = PollFd {
+        fd: file.as_raw_fd(),
+        want: POLLIN,
+        got: 0,
+    };
+    unsafe {
+        poll(&mut event, 1, -1);
+    }
 }
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum View {
     Ready,
     Busy(String, Option<f64>),
+    Playing,
     Failed(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
     Play,
+    LastGame,
     Mode(Option<Mode>),
     FarView(bool),
     OpenGl(bool),
     Rate(Rate),
     NearServers(bool),
+    Start(Start),
     Links(bool),
+}
+
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Past {
+    pub game: Option<Game>,
+    pub session: Option<Session>,
 }
 
 pub struct Board {
@@ -58,10 +88,14 @@ pub struct Board {
     changed: AtomicBool,
     stuck: AtomicBool,
     pressed: AtomicBool,
+    may_stay: AtomicBool,
+    beside: AtomicBool,
     checked: Mutex<Option<Instant>>,
+    past: Mutex<Past>,
+    news: Mutex<Option<String>>,
     ring: PipeWriter,
     pub bell: PipeReader,
-    link: Option<String>,
+    link: Mutex<Option<String>>,
     place: Place,
 }
 
@@ -80,10 +114,14 @@ impl Board {
             changed: AtomicBool::new(false),
             stuck: AtomicBool::new(false),
             pressed: AtomicBool::new(false),
+            may_stay: AtomicBool::new(false),
+            beside: AtomicBool::new(false),
             checked: Mutex::new(None),
+            past: Mutex::new(Past::default()),
+            news: Mutex::new(None),
             ring,
             bell,
-            link,
+            link: Mutex::new(link),
             place,
         }))
     }
@@ -94,6 +132,45 @@ impl Board {
 
     pub fn settings(&self) -> Settings {
         self.settings.lock().unwrap().clone()
+    }
+
+    pub fn past(&self) -> Past {
+        self.past.lock().unwrap().clone()
+    }
+
+    pub fn news(&self) -> Option<String> {
+        self.news.lock().unwrap().clone()
+    }
+
+    pub fn may_stay(&self) {
+        self.may_stay.store(true, Release);
+    }
+
+    fn stays(&self) -> bool {
+        self.may_stay.load(Acquire) && self.settings().start == Start::Both
+    }
+
+    pub fn look_back(&self) {
+        let past = Past {
+            session: last::session(),
+            game: last::game(),
+        };
+        *self.past.lock().unwrap() = past;
+        self.ring();
+    }
+
+    pub fn renew(&self) {
+        if !self.settings().own_updates {
+            return;
+        }
+        let news = renew::look_in_a_process_of_its_own().map(|news| match news {
+            News::Renewed(version) => format!("yx {version} is here and starts next time."),
+            News::Elsewhere(version) => format!("yx {version} is out."),
+        });
+        if news.is_some() {
+            *self.news.lock().unwrap() = news;
+            self.ring();
+        }
     }
 
     pub fn hardware(&self) -> Option<&Hardware> {
@@ -170,23 +247,58 @@ impl Board {
         self.ring();
     }
 
+    fn begin(&'static self) {
+        self.pressed.store(true, Release);
+        self.show_busy(LOOKING);
+        if self.settings().mode.is_some() {
+            std::thread::spawn(|| self.read_hardware());
+        }
+        std::thread::spawn(|| match self.play() {
+            Ok(()) if self.stays() => self.stay_beside(),
+            Ok(()) => {
+                if self.settings().own_updates {
+                    renew::leave_a_process_looking();
+                }
+                exit(0)
+            }
+            Err(reason) => {
+                eprintln!("yx: {reason}");
+                self.pressed.store(false, Release);
+                self.show(View::Failed(reason));
+            }
+        });
+    }
+
+    fn stay_beside(&self) {
+        *self.link.lock().unwrap() = None;
+        self.pressed.store(false, Release);
+        self.show(View::Playing);
+        if self.beside.swap(true, AcqRel) {
+            return;
+        }
+        if let Some(id) = id_of(&self.place.app()) {
+            while let Some(pid) = door::pid(&id) {
+                wait_for_the_end_of(pid);
+                std::thread::sleep(Duration::from_millis(300));
+            }
+        }
+        self.beside.store(false, Release);
+        if self.look().0 == View::Playing {
+            self.show(View::Ready);
+        }
+        self.look_back();
+    }
+
     pub fn act(&'static self, act: Act) {
         match act {
-            Act::Play => {
-                self.pressed.store(true, Release);
-                self.show_busy(LOOKING);
-                if self.settings().mode.is_some() {
-                    std::thread::spawn(|| self.read_hardware());
+            Act::Play => self.begin(),
+            Act::LastGame => {
+                if let Some(game) = self.past().game {
+                    *self.link.lock().unwrap() = Some(game.link());
+                    self.begin();
                 }
-                std::thread::spawn(|| match self.play() {
-                    Ok(()) => exit(0),
-                    Err(reason) => {
-                        eprintln!("yx: {reason}");
-                        self.pressed.store(false, Release);
-                        self.show(View::Failed(reason));
-                    }
-                });
             }
+            Act::Start(start) => self.change(|settings| settings.start = start),
             Act::Mode(mode) => self.change(|settings| {
                 settings.mode = mode;
                 if mode == Some(Mode::Fps) {
@@ -358,7 +470,8 @@ impl Board {
             Err(reason.to_string())
         };
 
-        let mut state = door::knock(&id, self.link.as_deref().unwrap_or(""));
+        let link = self.link.lock().unwrap().clone();
+        let mut state = door::knock(&id, link.as_deref().unwrap_or(""));
         let begun = Instant::now();
         while state == State::Hidden && begun.elapsed().as_secs() < 3 {
             std::thread::sleep(Duration::from_millis(100));
@@ -367,7 +480,7 @@ impl Board {
         match state {
             State::Gone => Ok(false),
             State::Open => {
-                if self.link.is_none() {
+                if link.is_none() && !self.stays() {
                     self.show_busy("Roblox is already open");
                     std::thread::sleep(Duration::from_millis(1500));
                 }
@@ -443,10 +556,9 @@ impl Board {
 
     fn launch(&self) -> Fallible<()> {
         let explain = |error: std::io::Error| error.to_string();
-        let logs = data_dir().join("logs");
-        fs::create_dir_all(&logs).map_err(explain)?;
-        let log = logs.join("roblox.log");
-        fs::rename(&log, logs.join("roblox.old.log")).ok();
+        let log = last::log_file();
+        fs::create_dir_all(log.parent().unwrap()).map_err(explain)?;
+        fs::rename(&log, log.with_file_name("roblox.old.log")).ok();
         let errors = File::create(&log).map_err(explain)?;
 
         let settings = self.settings();
@@ -463,6 +575,7 @@ impl Board {
         drop(signal);
         if self.window_opens(ready) {
             self.place.opened();
+            std::thread::spawn(move || child.wait());
             return Ok(());
         }
 
@@ -500,7 +613,7 @@ impl Board {
         let mut command = Command::new(this);
         command
             .arg(self.place.app())
-            .args(&self.link)
+            .args(&*self.link.lock().unwrap())
             .env("YX_READY", fd.to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::null())

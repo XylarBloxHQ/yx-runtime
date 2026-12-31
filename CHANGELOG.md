@@ -2,6 +2,22 @@
 
 ## Next version
 
+**New**
+
+- **You choose what yx opens:** the launcher, Roblox, or both. With both, the launcher stays open beside Roblox. A right-click on yx in your menu always offers the launcher, and so does `yx launcher`.
+- **Back to your last game** with one click. yx reads which one it was from Roblox's own log on your PC.
+- **yx updates itself.** It takes the newest version from GitHub, checks it, and starts it the next time. Packages and builds of your own stay as they are; there yx only says that a new version is out.
+- **The frame limit is 9999** instead of 1000, and a click on the limit goes through 60, 90, 120, 144, 165, 240 and 360.
+- **Older graphics drivers.** Metal, the fast way, now needs Vulkan 1.3 instead of 1.4, so NVIDIA 550 and Mesa 24.0 are enough.
+- `yx report` prints what helps to find a problem, without names, addresses and links.
+
+**Lighter**
+
+- With Max FPS, yx asks Linux for large memory pages. Starting Roblox takes 10 to 12 percent less processor time that way, and about 90 MB more memory.
+
+**Fixed**
+
+- With OpenGL on X11, the picture sometimes stayed black after the window was hidden.
 - On an X11 desktop with a graphics driver that was made without X11, yx says so instead of crashing.
 
 ## 0.1.2 (31 December 2026)

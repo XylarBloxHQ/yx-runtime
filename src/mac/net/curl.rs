@@ -193,6 +193,7 @@ pub fn start(id: u64, request: Request, w: Box<dyn Watch>) {
 struct Whole {
     head: Response,
     body: Vec<u8>,
+    most: usize,
     sender: Sender<Result<(Response, Vec<u8>), Failure>>,
 }
 
@@ -203,7 +204,7 @@ impl Watch for Whole {
     }
 
     fn data(&mut self, bytes: &[u8]) -> Flow {
-        if self.body.len() + bytes.len() > MOST_AT_ONCE {
+        if self.body.len() + bytes.len() > self.most {
             return Flow::Stop;
         }
         self.body.extend_from_slice(bytes);
@@ -211,7 +212,9 @@ impl Watch for Whole {
     }
 
     fn done(self: Box<Self>, result: Result<(), Failure>) {
-        let Whole { head, body, sender } = *self;
+        let Whole {
+            head, body, sender, ..
+        } = *self;
         sender.send(result.map(|()| (head, body))).ok();
     }
 }
@@ -220,6 +223,15 @@ pub fn get(
     url: &str,
     headers: Vec<(String, String)>,
     patience: f64,
+) -> Result<(Response, Vec<u8>), Failure> {
+    get_up_to(url, headers, patience, MOST_AT_ONCE)
+}
+
+pub fn get_up_to(
+    url: &str,
+    headers: Vec<(String, String)>,
+    patience: f64,
+    most: usize,
 ) -> Result<(Response, Vec<u8>), Failure> {
     let (sender, receiver) = channel();
     let request = Request {
@@ -233,6 +245,7 @@ pub fn get(
     let whole = Whole {
         head: Response::default(),
         body: vec![],
+        most,
         sender,
     };
     start(new_id(), request, Box::new(whole));
