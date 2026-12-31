@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 use super::encode::Cmd;
 use super::format::{Format, COLOR};
@@ -551,6 +551,36 @@ unsafe fn gone(trash: Trash) {
     }
 }
 
+#[derive(Default)]
+struct Uploads(HashMap<(Handle, u32, u32), Vec<[i32; 6]>>);
+
+impl Uploads {
+    const MOST: usize = 64;
+
+    fn covers_an_earlier_one(&mut self, image: Handle, copy: &vk::BufferImageCopy) -> bool {
+        let (at, size) = (&copy.at, &copy.extent);
+        let place = [
+            at.x,
+            at.y,
+            at.z,
+            at.x + size.w as i32,
+            at.y + size.h as i32,
+            at.z + size.d as i32,
+        ];
+        let part = (image, copy.sub.level, copy.sub.layer);
+        let earlier = self.0.entry(part).or_default();
+        let covers = |other: &[i32; 6]| {
+            (0..3).all(|axis| place[axis] < other[axis + 3] && other[axis] < place[axis + 3])
+        };
+        let covered = earlier.len() == Uploads::MOST || earlier.iter().any(covers);
+        if covered {
+            self.0.clear();
+        }
+        self.0.entry(part).or_default().push(place);
+        covered
+    }
+}
+
 enum Fresh {
     Image(Handle, Format, vk::ImageCreateInfo),
     Buffer(Alloc),
@@ -693,16 +723,15 @@ pub unsafe fn now(track: *mut Track, f: impl FnOnce(usize)) {
     }
     let (s, number) = (TIMELINE.load(Relaxed), *v);
     drop(v);
-    vk::WaitSemaphores(
-        gpu().dev,
-        &vk::SemaphoreWaitInfo {
-            count: 1,
-            semaphores: &s,
-            values: &number,
-            ..Default::default()
-        },
-        !0,
-    );
+    const NOT_YET: i32 = 2;
+    const A_MOMENT: u64 = 250_000_000;
+    let wait = vk::SemaphoreWaitInfo {
+        count: 1,
+        semaphores: &s,
+        values: &number,
+        ..Default::default()
+    };
+    while !LOST.load(Acquire) && vk::WaitSemaphores(gpu().dev, &wait, A_MOMENT) == NOT_YET {}
     drop(Box::from_raw(w as *const _ as *mut (Mutex<u64>, Condvar)));
     died(seq);
 }
@@ -1066,9 +1095,13 @@ impl State {
         }
         if up {
             barrier(c, V | F | A | C | T, T);
+            let mut uploads = Uploads::default();
             for fresh in &freshes {
                 match fresh {
                     Fresh::Upload(image, track, alloc, buffer_image_copy) => {
+                        if uploads.covers_an_earlier_one(*image, buffer_image_copy) {
+                            barrier(c, T, T);
+                        }
                         if !track.is_null() {
                             (**track).change(c, GENERAL, STAGE[4], STAGE[4]);
                         }

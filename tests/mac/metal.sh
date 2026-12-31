@@ -24,8 +24,27 @@ if [ "$name" = metalwin ]; then
 fi
 
 run() {
-    nice -n 19 timeout "$1" "$yx" "$work/$name"
+    local limit=$1
+    shift
+    nice -n 19 timeout "$limit" "$yx" "$work/$name" "$@"
 }
+
+if [ "$name" = tape ]; then
+    run 60 "${SECONDS_EACH:-6}"
+    for moment in 4 25 60 110 180 260; do
+        status=0
+        run 20 9 $moment > "$work/log" 2>&1 || status=$?
+        if [ $status != 7 ]; then
+            cat "$work/log"
+            echo "FAIL: leaving after $moment ms ended with $status"
+            exit 1
+        fi
+    done
+    export WLR_RENDERER="${WLR_RENDERER:-vulkan}"
+    start_screen
+    WINDOWS=1 run 60 "${SECONDS_EACH:-6}"
+    exit
+fi
 
 if [ "$name" = metalwin ]; then
     status=0

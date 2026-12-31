@@ -494,7 +494,6 @@ pub struct Disk(Mutex<DiskState>);
 struct DiskState {
     map: HashMap<u128, (u64, u32)>,
     files: Option<(std::fs::File, std::fs::File)>,
-    end: u64,
 }
 
 impl DiskState {
@@ -563,23 +562,18 @@ impl Disk {
         Some(DiskState {
             map,
             files: Some((i, data)),
-            end,
         })
     }
 
     pub fn get(&self, k: u128) -> Option<Vec<u8>> {
         use std::os::unix::fs::FileExt;
-        let disk_state = self.0.lock().unwrap();
+        let mut disk_state = self.0.lock().unwrap();
         let (at_, number) = *disk_state.map.get(&k)?;
         let mut bytes = vec![0; number as usize + 8];
-        disk_state
-            .files
-            .as_ref()?
-            .1
-            .read_exact_at(&mut bytes, at_)
-            .ok()?;
+        let read = disk_state.files.as_ref()?.1.read_exact_at(&mut bytes, at_);
         let sum = Hash::new().bytes(&bytes[8..]).end() as u64;
-        if bytes[..8] != sum.to_le_bytes() {
+        if read.is_err() || bytes[..8] != sum.to_le_bytes() {
+            disk_state.map.remove(&k);
             return None;
         }
         bytes.drain(..8);
@@ -587,12 +581,11 @@ impl Disk {
     }
 
     pub fn put(&self, k: u128, bytes: Vec<u8>) {
-        use std::io::Write;
+        use std::io::{Seek, Write};
         let mut disk_state = self.0.lock().unwrap();
         if disk_state.map.contains_key(&k) {
             return;
         }
-        let at_ = disk_state.end;
         let number = bytes.len() as u32;
         let Some((_, file)) = &mut disk_state.files else {
             return;
@@ -601,12 +594,11 @@ impl Disk {
             .to_le_bytes()
             .to_vec();
         end.extend(bytes);
-        if file.write_all(&end).is_err() {
-            disk_state.files = None;
-            return;
+        let written = file.write_all(&end).and_then(|_| file.stream_position());
+        match written {
+            Ok(position) => disk_state.enter(k, (position - end.len() as u64, number)),
+            Err(_) => disk_state.files = None,
         }
-        disk_state.end += end.len() as u64;
-        disk_state.enter(k, (at_, number));
     }
 
     fn also(&self, k: u128, of: u128) {
