@@ -7,10 +7,12 @@ struct Tally {
     process: u32,
     from: f64,
     last: f64,
+    hidden: f64,
     pictures: u32,
     card: f64,
     waited: u32,
     cpu: f64,
+    threads: Vec<Thread>,
     steps: [u32; 96],
 }
 
@@ -18,12 +20,41 @@ static TALLY: Mutex<Tally> = Mutex::new(Tally {
     process: 0,
     from: 0.0,
     last: 0.0,
+    hidden: 0.0,
     pictures: 0,
     card: 0.0,
     waited: 0,
     cpu: 0.0,
+    threads: vec![],
     steps: [0; 96],
 });
+
+struct Thread {
+    id: u32,
+    name: String,
+    own: u64,
+    system: u64,
+    faults: u64,
+}
+
+fn threads() -> Vec<Thread> {
+    let folder = std::fs::read_dir("/proc/self/task");
+    let ids = folder.into_iter().flatten().flatten();
+    ids.filter_map(|entry| {
+        let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
+        let (start, rest) = stat.rsplit_once(") ")?;
+        let (id, name) = start.split_once(" (")?;
+        let mut numbers = rest.split(' ').map(|word| word.parse().unwrap_or(0));
+        Some(Thread {
+            id: id.parse().ok()?,
+            name: name.into(),
+            faults: numbers.nth(7)?,
+            own: numbers.nth(3)?,
+            system: numbers.next()?,
+        })
+    })
+    .collect()
+}
 
 fn every() -> f64 {
     static E: OnceLock<f64> = OnceLock::new();
@@ -55,12 +86,16 @@ pub fn picture(start: f64, time: f64, waited: bool) {
     }
     let step = time - tally.last;
     tally.last = time;
+    if HIDDEN.load(Relaxed) {
+        tally.hidden += step;
+        return;
+    }
     tally.pictures += 1;
     tally.card += time - start;
     tally.waited += waited as u32;
     let k = ((step / 0.00025).log2() * 8.0).clamp(0.0, 95.0);
     tally.steps[k as usize] += 1;
-    if time - tally.from > every() {
+    if tally.watched() > every() {
         tally.say();
         tally.start(time);
         WANTED.store(true, Release);
@@ -73,12 +108,18 @@ impl Tally {
             process: std::process::id(),
             from: time,
             last: time,
+            hidden: 0.0,
             pictures: 0,
             card: 0.0,
             waited: 0,
             cpu: used(),
+            threads: threads(),
             steps: [0; 96],
         };
+    }
+
+    fn watched(&self) -> f64 {
+        self.last - self.from - self.hidden
     }
 
     fn slow(&self) -> f64 {
@@ -93,7 +134,7 @@ impl Tally {
     }
 
     fn say(&self) {
-        let (time, n) = (self.last - self.from, self.pictures.max(1) as f64);
+        let (time, n) = (self.watched(), self.pictures.max(1) as f64);
         let pages = std::fs::read_to_string("/proc/self/statm")
             .ok()
             .and_then(|s| s.split(' ').nth(1)?.parse::<f64>().ok())
@@ -107,15 +148,52 @@ impl Tally {
             self.slow(),
             self.card / n * 1e3,
             self.waited as f64 / n * 100.0,
-            (used() - self.cpu) / time,
+            (used() - self.cpu) / (time + self.hidden),
             pages * 4096.0 / 1e6
+        );
+        self.say_where();
+    }
+
+    fn say_where(&self) {
+        let seconds = self.last - self.from;
+        let (mut system, mut faults) = (0, 0);
+        let mut busy: Vec<_> = threads()
+            .into_iter()
+            .map(|now| {
+                let before = self.threads.iter().find(|before| before.id == now.id);
+                let since =
+                    |now: u64, get: fn(&Thread) -> u64| now - before.map_or(0, get).min(now);
+                let in_system = since(now.system, |thread| thread.system);
+                system += in_system;
+                faults += since(now.faults, |thread| thread.faults);
+                (since(now.own, |thread| thread.own) + in_system, now.name)
+            })
+            .collect();
+        busy.sort_by(|a, b| b.cmp(a));
+        let share = |ticks: u64| ticks as f64 / seconds;
+        let mut text = String::new();
+        for (ticks, name) in busy.iter().take(6) {
+            let _ = write!(text, "{name} {:.0} %, ", share(*ticks));
+        }
+        eprintln!(
+            "yx: busiest threads: {text}{:.0} % of a processor in Linux itself, {:.0} new pages a \
+             second. For the card: {} MB",
+            share(system),
+            faults as f64 / seconds,
+            memory::used() >> 20
         );
     }
 }
 
+static HIDDEN: AtomicBool = AtomicBool::new(false);
+
+pub fn hidden(is: bool) {
+    HIDDEN.store(is, Relaxed);
+}
+
 pub fn end() {
     if let Ok(tally) = TALLY.try_lock() {
-        if tally.process == std::process::id() && tally.last - tally.from > every() / 30.0 {
+        if tally.process == std::process::id() && tally.watched() > every() / 30.0 {
             tally.say();
         }
     }

@@ -503,7 +503,9 @@ unsafe fn next(me: Id) -> Id {
             return 0;
         };
 
-        if c.want.mode == 0 && c.surf.unseen.load(Relaxed) {
+        let hidden = c.surf.unseen.load(Relaxed);
+        stats::hidden(hidden);
+        if c.want.mode == 0 && hidden {
             let time = now();
             let at = {
                 let mut state = c.state.lock().unwrap();
@@ -708,6 +710,12 @@ pub unsafe fn image(w: usize) -> Handle {
     picture.drawn_on.map_or(picture.image, |(own, _)| own)
 }
 
+static SHOWN: AtomicU64 = AtomicU64::new(0);
+
+pub fn shown() -> u64 {
+    SHOWN.load(Relaxed)
+}
+
 pub unsafe fn show(object: Id, at_: f64, after: f64) {
     let x = &*data_of::<Drawable>(object);
     let chain = x.chain.as_ref().unwrap();
@@ -771,6 +779,7 @@ pub unsafe fn show(object: Id, at_: f64, after: f64) {
             once!("showing a picture failed ({result})");
         }
     } else {
+        SHOWN.fetch_add(1, Relaxed);
         crate::mac::appkit::door::shown();
     }
     state.last = now();

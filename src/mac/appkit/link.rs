@@ -1,8 +1,11 @@
 use super::base::*;
 use super::layer::Rates;
 use super::ui;
-use crate::mac::foundation;
+use crate::mac::{foundation, metal};
 use crate::sys::*;
+
+const USUAL_MOST: f64 = 1000.0;
+const SECONDS_BETWEEN_LOOKS: f64 = 0.25;
 
 pub struct Link {
     target: Own,
@@ -12,6 +15,8 @@ pub struct Link {
     id: Cell<u64>,
     last: Cell<f64>,
     every: Cell<f64>,
+    looked: Cell<(f64, u64)>,
+    most: Cell<f64>,
     off: Cell<bool>,
     on: Cell<bool>,
     wish: Cell<Rates>,
@@ -27,6 +32,8 @@ impl Default for Link {
             id: Cell::new(0),
             last: Cell::new(0.0),
             every: Cell::new(1.0 / 60.0),
+            looked: Cell::new((0.0, 0)),
+            most: Cell::new(USUAL_MOST),
             off: Cell::new(false),
             on: Cell::new(false),
             wish: Cell::new(Rates {
@@ -65,6 +72,7 @@ fn period(object: Id) -> f64 {
     } else {
         60.0
     };
+    let hz = hz.min(link_of(object).most.get());
     let rates = link_of(object).wish.get();
     let want = if rates.best > 0.0 {
         rates.best as f64
@@ -74,6 +82,18 @@ fn period(object: Id) -> f64 {
         hz
     };
     (hz / want).round().max(1.0) / hz
+}
+
+fn keep_up_with_the_pictures(link: &Link) {
+    let ((before, shown_before), now) = (link.looked.get(), ui::now());
+    let passed = now - before;
+    if passed < SECONDS_BETWEEN_LOOKS {
+        return;
+    }
+    let shown = metal::shown();
+    let pictures = (shown - shown_before) as f64 / passed;
+    link.most.set(USUAL_MOST.max(2.0 * pictures));
+    link.looked.set((now, shown));
 }
 
 unsafe fn arm(object: Id) {
@@ -97,6 +117,7 @@ unsafe fn tick(object: Id) {
         return;
     }
     link.last.set(ui::now());
+    keep_up_with_the_pictures(link);
     let p = period(object);
     if (p - link.every.get()).abs() > 1e-7 {
         link.every.set(p);

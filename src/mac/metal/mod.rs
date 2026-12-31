@@ -26,6 +26,7 @@ mod stats;
 mod sync;
 
 pub use device::{card, card_name, Card};
+pub use layer::shown;
 
 pub fn list(v: &mut HashMap<&'static str, usize>) {
     device::list(v);

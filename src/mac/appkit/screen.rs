@@ -12,6 +12,16 @@ thread_local! {
     static LIST: RefCell<Vec<(u32, Id)>> = const { RefCell::new(vec![]) };
 }
 
+pub fn sizes() -> Vec<String> {
+    outputs()
+        .iter()
+        .map(|screen| {
+            let (wide, high) = (screen.pixel_width, screen.pixel_height);
+            format!("{wide}x{high} at {:.0} Hz", screen.mhz as f64 / 1000.0)
+        })
+        .collect()
+}
+
 fn outputs() -> Vec<ui::Output> {
     if ui::start() {
         ui::with(|u| u.outputs.clone())
@@ -79,15 +89,17 @@ unsafe fn mode(output: &ui::Output) -> Id {
     m
 }
 
+const MOST_PICTURES: f64 = 9999.0;
+
 pub fn wish() -> f64 {
     static F: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
     *F.get_or_init(|| match std::env::var("YX_FPS").as_deref() {
-        Ok("unlimited") => 1000.0,
+        Ok("unlimited") => MOST_PICTURES,
         Ok(name) => name
             .parse()
             .ok()
             .filter(|n| *n > 0.0)
-            .map_or(0.0, |n: f64| n.clamp(10.0, 1000.0)),
+            .map_or(0.0, |n: f64| n.clamp(10.0, MOST_PICTURES)),
         _ => 0.0,
     })
 }
