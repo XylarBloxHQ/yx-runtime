@@ -235,7 +235,7 @@ Roblox does not explain its flags. What they do, and that the view stays far, co
 1. **Choose Auto** under Graphics, and play for a few minutes. The next start is better.
 2. **Look at the tips** under Speed. yx looks for what holds a PC back: an old or slow driver, a screen that runs below its best rate, a PC set to save power, too little free memory, or whether your graphics card or your processor is the slow part in your games.
 3. **Press Shift+F8** in the game. A small counter shows the fps, the 1 % low (how bad the slow moments are) and how busy the graphics card is. Near 100 %, a lower sharpness or graphics level helps. Far below, it is the processor, and closing other programs helps more.
-4. **Ask for help:** type `yx report` into a terminal and put what it prints into an [issue](https://github.com/usbstarzz-ux/yx/issues). It contains your hardware, your settings, the tips, how your last games ran and the end of the log, but no names, addresses or links.
+4. **Ask for help:** type `yx report` into a terminal and put what it prints into an [issue](https://github.com/usbstarzz-ux/yx/issues). It contains your hardware, your settings, what yx picked, the tips and the end of the log, but no names, addresses or links.
 
 `yx measure` tests your graphics card and processor again and says how fast they are, next to the PC yx is made on.
 
