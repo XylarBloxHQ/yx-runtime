@@ -5,6 +5,7 @@ use crate::mac::appkit::ui::x11;
 use crate::mac::appkit::wl;
 use crate::mac::media::decode;
 use crate::mac::metal;
+use crate::sys;
 
 const NEEDED: [(&str, &str); 6] = [
     ("libcurl.so.4", "network"),
@@ -15,13 +16,16 @@ const NEEDED: [(&str, &str); 6] = [
     ("libvulkan.so.1", "graphics"),
 ];
 
-const USEFUL: [(&str, &str); 6] = [
+const USEFUL: [(&str, &str); 4] = [
     ("libturbojpeg.so.0", "JPEG pictures"),
     ("libwebp.so.7", "WebP pictures"),
-    ("libpipewire-0.3.so.0", "sound"),
-    ("libasound.so.2", "sound without PipeWire"),
     ("libEGL.so.1", "graphics on older cards"),
     ("libOpenGL.so.0", "graphics on older cards"),
+];
+
+const SOUND: [(&str, &str); 2] = [
+    ("libasound.so.2", "sound without PipeWire"),
+    ("libpipewire-0.3.so.0", "sound"),
 ];
 
 const WAYLAND: [(&str, &str); 2] = [
@@ -85,7 +89,12 @@ pub fn run(for_every_desktop: bool) -> ! {
     } else {
         all_there(&NEEDED) & all_there(libraries)
     };
-    let useful = all_there(&USEFUL);
+    let sound = if sys::freebsd().is_some() {
+        &SOUND[..1]
+    } else {
+        &SOUND
+    };
+    let useful = all_there(&USEFUL) & all_there(sound);
     let video = say(decode::plays_video(), "libavcodec.so.59 to 63", "video");
 
     let desktop = say(desktop.is_some(), name, "windows");

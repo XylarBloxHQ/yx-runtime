@@ -317,7 +317,8 @@ pub unsafe fn mask(how: i32, new: Option<u32>) -> Result<u32, i32> {
     if new.is_some() && !(1..=3).contains(&how) {
         return Err(22);
     }
-    let result = c::pthread_sigmask(how - 1, n.as_ref().map_or(std::ptr::null(), |n| n), &mut o);
+    let how = if new.is_some() { how - 1 } else { 0 };
+    let result = c::pthread_sigmask(how, n.as_ref().map_or(std::ptr::null(), |n| n), &mut o);
     if result != 0 {
         Err(to_mac(result))
     } else {

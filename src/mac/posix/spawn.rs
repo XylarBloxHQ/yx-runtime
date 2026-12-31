@@ -144,15 +144,9 @@ unsafe fn start(
                 _ => vec![],
             })
             .collect();
-        for entry in std::fs::read_dir("/proc/self/fd")
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            if let Ok(file_name) = entry.file_name().to_string_lossy().parse::<i32>() {
-                if !used.contains(&file_name) && crate::mac::ext::fcntl(file_name, 1) & 1 == 0 {
-                    c::posix_spawn_file_actions_addclose(fa, file_name);
-                }
+        for handle in sys::open_handles() {
+            if !used.contains(&handle) && crate::mac::ext::fcntl(handle, 1) & 1 == 0 {
+                c::posix_spawn_file_actions_addclose(fa, handle);
             }
         }
     }

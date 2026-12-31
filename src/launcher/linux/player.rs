@@ -1,9 +1,8 @@
-use std::fs::{self, DirBuilder, File};
+use std::fs::{self, File};
 use std::io::{PipeReader, PipeWriter, Read};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -214,13 +213,7 @@ fn restarts(app: &Path, child: u32) -> bool {
 }
 
 pub fn start_lock() -> Option<File> {
-    let folder = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("yx");
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&folder)
-        .ok();
-    let lock = File::create(folder.join("start.lock")).ok()?;
+    let lock = File::create(crate::files::run_folder("")?.join("start.lock")).ok()?;
     lock.lock().ok()?;
     Some(lock)
 }

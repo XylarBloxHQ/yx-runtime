@@ -373,8 +373,10 @@ pub fn make(p: usize, op: u32, iface: usize, arguments: &[Argument]) -> usize {
     }
 }
 
-pub fn bind(reg: usize, name: u32, iface: usize, n: &str, ver: u32) -> usize {
+pub fn bind(reg: usize, name: u32, iface: usize, n: &str, offered: u32) -> usize {
     let n = CString::new(n).unwrap();
+    let known = unsafe { (*(iface as *const Iface)).version } as u32;
+    let ver = offered.min(known);
     send(
         reg,
         wl_registry::Request::bind as u32,

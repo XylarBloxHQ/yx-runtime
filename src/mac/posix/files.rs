@@ -328,7 +328,7 @@ unsafe extern "C" fn mac_fstatfs(f: c_int, o: usize) -> c_int {
     let mut list = [0; 15];
     let result = c::fstatfs(f, &mut list);
     if result == 0 {
-        put_statfs(&list, &format!("/proc/self/fd/{f}"), o);
+        put_statfs(&list, &sys::path_of(f), o);
     }
     result
 }

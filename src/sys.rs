@@ -1,8 +1,11 @@
 #![allow(non_camel_case_types)]
 
 use std::ffi::{c_char, c_int, c_long, c_void};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::fs::File;
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use crate::order::*;
@@ -220,6 +223,56 @@ fn state_of(process: i32) -> Option<u8> {
     let line = std::fs::read(format!("/proc/{process}/stat")).ok()?;
     let end_of_the_name = line.iter().rposition(|byte| *byte == b')')?;
     line.get(end_of_the_name + 2).copied()
+}
+
+pub fn freebsd() -> Option<&'static str> {
+    extern "C" {
+        fn uname(names: *mut [[u8; 65]; 6]) -> c_int;
+    }
+    static VERSION: OnceLock<Option<String>> = OnceLock::new();
+    let version = VERSION.get_or_init(|| {
+        let mut names = [[0; 65]; 6];
+        unsafe { uname(&mut names) };
+        let text = String::from_utf8_lossy(&names[3]);
+        let mut words = text.split([' ', '\0']);
+        (words.next()? == "FreeBSD").then(|| format!("FreeBSD {}", words.next().unwrap_or("")))
+    });
+    version.as_deref()
+}
+
+fn folder_of_handles() -> &'static str {
+    const FOLDERS: [&str; 2] = ["/proc/self/fd", "/dev/fd"];
+    static FOLDER: OnceLock<&str> = OnceLock::new();
+    FOLDER.get_or_init(|| {
+        let example = File::open("/").map_or(0, IntoRawFd::into_raw_fd);
+        let works = |folder: &&str| std::fs::read_link(format!("{folder}/{example}")).is_ok();
+        let found = FOLDERS.into_iter().find(works).unwrap_or(FOLDERS[0]);
+        unsafe { close(example) };
+        found
+    })
+}
+
+pub fn path_of(handle: c_int) -> String {
+    format!("{}/{handle}", folder_of_handles())
+}
+
+pub fn name_of(handle: c_int) -> std::io::Result<PathBuf> {
+    std::fs::read_link(path_of(handle))
+}
+
+pub fn open_handles() -> Vec<c_int> {
+    numbers_in(folder_of_handles())
+}
+
+pub fn threads() -> Vec<u32> {
+    numbers_in("/proc/self/task")
+}
+
+fn numbers_in<T: std::str::FromStr>(folder: &str) -> Vec<T> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+        .collect()
 }
 
 pub unsafe fn read_carefully(from: usize, size: usize, to: usize) -> bool {

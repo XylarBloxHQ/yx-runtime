@@ -213,7 +213,7 @@ unsafe fn send(c: Id, n: Id) {
         deliver(c, n);
         objc_release(n);
     });
-    let Ok(entries) = std::fs::read_dir(folder()) else {
+    let Some(Ok(entries)) = folder().map(std::fs::read_dir) else {
         return;
     };
     let Ok(unix_datagram) = std::os::unix::net::UnixDatagram::unbound() else {
@@ -231,19 +231,16 @@ unsafe fn send(c: Id, n: Id) {
     }
 }
 
-fn folder() -> std::path::PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map_or_else(std::env::temp_dir, Into::into)
-        .join("yx-notify")
+fn folder() -> Option<std::path::PathBuf> {
+    crate::files::run_folder("notes")
 }
 
 fn mailbox() {
     static O: std::sync::Once = std::sync::Once::new();
     O.call_once(|| {
-        let path = folder();
-        let _ = std::fs::create_dir(&path);
-        let _ =
-            std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o700));
+        let Some(path) = folder() else {
+            return;
+        };
         let p = path.join(unsafe { sys::getpid() }.to_string());
         let _ = std::fs::remove_file(&p);
         let Ok(bind) = std::os::unix::net::UnixDatagram::bind(&p) else {

@@ -338,6 +338,47 @@ impl Stream {
     }
 }
 
+unsafe fn open_alsa(alsa: usize, name: &str, spec: &Spec, time: u32) -> Option<usize> {
+    const TO_PLAY: i32 = 0;
+    const TAKES_TURNS: i32 = 3;
+    let format = match spec.kind {
+        Kind::U8 => 1,
+        Kind::S16 => 2,
+        Kind::S24 => 32,
+        Kind::S32 => 10,
+        Kind::F32 => 14,
+        Kind::F64 => 16,
+    };
+    let (mut pcm, name) = (0usize, CString::new(name).unwrap());
+    let opened = c!(
+        symbol(alsa, "snd_pcm_open"),
+        (*mut usize, *const c_char, i32, i32) -> i32,
+        &mut pcm,
+        name.as_ptr(),
+        TO_PLAY,
+        0
+    );
+    if opened < 0 {
+        return None;
+    }
+    let ready = c!(
+        symbol(alsa, "snd_pcm_set_params"),
+        (usize, i32, i32, u32, u32, i32, u32) -> i32,
+        pcm,
+        format,
+        TAKES_TURNS,
+        spec.channels,
+        spec.rate,
+        1,
+        time
+    );
+    if ready < 0 {
+        c!(symbol(alsa, "snd_pcm_close"), (usize) -> i32, pcm);
+        return None;
+    }
+    Some(pcm)
+}
+
 unsafe fn sink(stream: &Arc<Stream>, quit: &AtomicBool, dev: &str) {
     let spec = stream.spec;
     let count = spec.block as usize;
@@ -389,39 +430,17 @@ unsafe fn sink(stream: &Arc<Stream>, quit: &AtomicBool, dev: &str) {
         return;
     }
     let l = library("libasound.so.2");
-    let (mut pcm, name) = (0usize, CString::new(dev).unwrap());
-    let fmt = match spec.kind {
-        Kind::U8 => 1,
-        Kind::S16 => 2,
-        Kind::S24 => 32,
-        Kind::S32 => 10,
-        Kind::F32 => 14,
-        Kind::F64 => 16,
-    };
-    if l == 0
-        || c!(
-            symbol(l, "snd_pcm_open"),
-            (*mut usize, *const c_char, i32, i32) -> i32,
-            &mut pcm,
-            name.as_ptr(),
-            0,
-            0
-        ) < 0
-        || c!(
-            symbol(l, "snd_pcm_set_params"),
-            (usize, i32, i32, u32, u32, i32, u32) -> i32,
-            pcm,
-            fmt,
-            3,
-            spec.channels,
-            spec.rate,
-            1,
-            (ns / 500) as u32
-        ) < 0
-    {
+    let without_a_default = dev == "default" && sys::freebsd().is_some();
+    let other = without_a_default.then_some("oss");
+    let names = [Some(dev), other].into_iter().flatten();
+    let time = (ns / 500) as u32;
+    let Some(pcm) = names
+        .filter(|_| l != 0)
+        .find_map(|name| open_alsa(l, name, &spec, time))
+    else {
         eprintln!("yx: no sound device, playing silently");
         return sink(stream, quit, "null");
-    }
+    };
     let (put, fix, delay) = (
         symbol(l, "snd_pcm_writei"),
         symbol(l, "snd_pcm_recover"),

@@ -296,6 +296,8 @@ static void files(void) {
     } lk = {0, 0, 0, 3, 0};
 
     OK(fcntl(f, 8, &lk) == 0);
+    lk.type = 2;
+    OK(fcntl(f, 8, &lk) == 0);
     OK(flock(f, 2) == 0 && flock(f, 8) == 0);
     struct sfs sf;
     memset(&sf, 0xff, sizeof sf);

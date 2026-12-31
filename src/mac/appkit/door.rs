@@ -1,7 +1,6 @@
 use crate::order::*;
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32};
@@ -17,11 +16,10 @@ const TIME_TO_ANSWER: Duration = Duration::from_secs(10);
 const TIME_TO_END: Duration = Duration::from_secs(3);
 
 fn place(id: &str) -> Option<PathBuf> {
-    let text = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty())?;
     if id.is_empty() || id.contains('/') {
         return None;
     }
-    Some(PathBuf::from(text).join("yx").join(id))
+    Some(crate::files::run_folder("")?.join(id))
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -133,12 +131,6 @@ pub unsafe fn open() {
     let Some(path) = place(&text(app::info("CFBundleIdentifier"))) else {
         return;
     };
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(path.parent().unwrap())
-        .ok();
-
     if path.exists() {
         if UnixStream::connect(&path).is_ok() {
             return;

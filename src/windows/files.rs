@@ -278,7 +278,7 @@ fn path_of(h: usize) -> Option<PathBuf> {
 
 fn meta(h: usize) -> Option<fs::Metadata> {
     let (fd, _k) = fd_of(h)?;
-    fs::metadata(format!("/proc/self/fd/{fd}")).ok()
+    fs::metadata(crate::sys::path_of(fd)).ok()
 }
 
 fn names(path: &Path) -> std::io::Result<std::vec::IntoIter<String>> {

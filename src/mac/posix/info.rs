@@ -148,6 +148,10 @@ pub fn cpu() -> &'static Cpu {
                 _ => {}
             }
         }
+        if cpu.l1d == 0 {
+            let ask = |what| unsafe { crate::mac::ext::sysconf(what) }.max(0) as u64;
+            [cpu.l1i, cpu.l1d, cpu.l2, cpu.l3] = [185, 188, 191, 194].map(ask);
+        }
         facts::complete(&mut cpu, &text);
         cpu
     })
@@ -858,18 +862,13 @@ crate::apis_c! {
         let need = |k: c_int| count < k;
         match k {
             1 if me => {
-                let list: Vec<i32> = std::fs::read_dir("/proc/self/fd")
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .filter_map(|e| e.file_name().to_string_lossy().parse().ok())
-                    .collect();
+                let list = sys::open_handles();
                 if o == 0 {
                     return (list.len() as c_int + 16) * 8;
                 }
                 let m = list.len().min(count as usize / 8);
                 for (i, f) in list.iter().take(m).enumerate() {
-                    let link = std::fs::read_link(format!("/proc/self/fd/{f}"))
+                    let link = sys::name_of(*f)
                         .map(|p| p.to_string_lossy().into_owned())
                         .unwrap_or_default();
                     write_at(
@@ -1025,7 +1024,7 @@ unsafe fn put_task(pointer: usize) -> c_int {
     let ((u, s), m) = (own_times(), own());
     std::ptr::write_bytes(pointer as *mut u8, 0, 96);
     write_at(pointer, [m[0], m[1], u * 1000, s * 1000]);
-    let n = std::fs::read_dir("/proc/self/task").map_or(1, |d| d.count()) as i32;
+    let n = crate::mac::system::all_threads().len() as i32;
     write_at(pointer + 48, 1i32);
     write_at(pointer + 84, [n, 1, 31]);
     96

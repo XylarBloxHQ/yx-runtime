@@ -135,16 +135,26 @@ unsafe fn registers(t: u32) -> bool {
 }
 
 fn thread_times(t: u32) -> Option<(u64, u64, char, String)> {
-    let text = std::fs::read_to_string(format!("/proc/self/task/{t}/stat")).ok()?;
+    let name = system::thread_name(t);
+    let Ok(text) = std::fs::read_to_string(format!("/proc/self/task/{t}/stat")) else {
+        let time = time_used_by(t)? / 1000;
+        return Some((time, 0, 'R', name.unwrap_or_default()));
+    };
     let (a, b) = text.rsplit_once(") ")?;
     let list: Vec<&str> = b.split(' ').collect();
     let n = |i: usize| list.get(i).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0) * 10_000;
-    Some((
-        n(11),
-        n(12),
-        list[0].chars().next()?,
-        a.split_once('(')?.1.into(),
-    ))
+    let state = list[0].chars().next()?;
+    let short_name = || a.split_once('(').map(|(_, name)| name.to_string());
+    Some((n(11), n(12), state, name.or_else(short_name)?))
+}
+
+fn time_used_by(thread: u32) -> Option<u64> {
+    const ONE_THREAD: i32 = 4;
+    const ALL_TIME: i32 = 2;
+    let clock = !(thread as i32) << 3 | ONE_THREAD | ALL_TIME;
+    let mut time = [0; 2];
+    let known = unsafe { crate::mac::ext::clock_gettime(clock, &mut time) == 0 };
+    known.then(|| time[0] as u64 * 1_000_000_000 + time[1] as u64)
 }
 
 unsafe fn region(a: usize) -> Option<(usize, usize, i32, usize, bool)> {
@@ -969,12 +979,7 @@ crate::apis_c! {
         if t != TASK {
             return 4;
         }
-        let list: Vec<u32> = std::fs::read_dir("/proc/self/task")
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|e| e.file_name().to_string_lossy().parse().ok())
-            .collect();
+        let list = system::all_threads();
         let error = vm_allocate(TASK, o, list.len() * 4, 1);
         if error != 0 {
             return error;

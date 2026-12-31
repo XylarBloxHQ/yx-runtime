@@ -14,11 +14,14 @@ check() {
     local name=$1
     local wanted_status=$2
     local wanted_output=$3
+    : > "$work/diff"
     if [ "$status" = "$wanted_status" ] && diff "$work/output" "$wanted_output" > "$work/diff"; then
         echo "ok   mac/cxx $name"
     else
         echo "FAIL mac/cxx $name (exit $status)"
-        head -n 20 "$work/diff" "$work/errors"
+        [ ! -s "$work/diff" ] || head -n 20 "$work/diff"
+        tail -n 5 "$work/output"
+        head -n 20 "$work/errors"
         bad=1
     fi
 }

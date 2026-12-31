@@ -58,14 +58,14 @@ const SAME: &str = "abort abs access acos acosf acosh acoshf asin asinf asinh as
                     random read readlink realloc remainderf remove remquof rename rint rintf \
                     rmdir round roundf roundl sched_yield scalbn scalbnf setenv sin sinf sinh \
                     sinhf snprintf sprintf sqrt sqrtf srand srandom sscanf stpcpy stpncpy \
-                    strcasecmp strcat strchr strcmp strcpy strcspn strftime strlcat strlcpy \
-                    strlen strncasecmp strncat strncmp strncpy strnlen strpbrk strrchr strsep \
+                    strcasecmp strcat strchr strcmp strcpy strcspn strftime strlen \
+                    strncasecmp strncat strncmp strncpy strnlen strpbrk strrchr strsep \
                     strspn strstr strtod strtof strtok strtok_r strtol strtold strtoll strtoul \
                     strtoull symlink system tan tanf tanh tanhf tgamma time tolower toupper trunc \
                     truncate truncf umask unlink unsetenv usleep vprintf vsnprintf vsprintf \
                     vsscanf wcscmp wcscpy wcslen wcsncpy wmemchr wmemcmp wmemcpy wmemmove wmemset \
                     write writev readv __divti3 __udivti3 __modti3 __umodti3 __mulsc3 \
-                    __muldc3 __floattidf pthread_getname_np asctime asctime_r ctime ctime_r \
+                    __muldc3 __floattidf asctime asctime_r ctime ctime_r \
                     timegm tzset getpgid getpgrp setpgid getlogin_r sync nice";
 
 const ALIAS: &[(&str, &str)] = &[
@@ -105,7 +105,7 @@ pub unsafe fn thread_start() {
         THREADS
             .lock()
             .unwrap()
-            .retain(|x| x.0 != ext::pthread_self());
+            .retain(|thread| thread.handle != ext::pthread_self());
         for i in 0..images().len().min(0x400) {
             let p: usize = read_at(pointer + TLV + i * 8);
             if p != 0 {
@@ -126,10 +126,35 @@ pub unsafe fn thread_start() {
         k
     });
     ext::pthread_setspecific(key, t);
-    THREADS.lock().unwrap().push((ext::pthread_self(), tid()));
+    THREADS.lock().unwrap().push(Thread {
+        handle: ext::pthread_self(),
+        number: tid(),
+        name: String::new(),
+    });
 }
 
-static THREADS: std::sync::Mutex<Vec<(usize, u32)>> = std::sync::Mutex::new(Vec::new());
+struct Thread {
+    handle: usize,
+    number: u32,
+    name: String,
+}
+
+static THREADS: std::sync::Mutex<Vec<Thread>> = std::sync::Mutex::new(Vec::new());
+
+pub fn all_threads() -> Vec<u32> {
+    let mut numbers = sys::threads();
+    if numbers.is_empty() {
+        let known = THREADS.lock().unwrap();
+        numbers = known.iter().map(|thread| thread.number).collect();
+    }
+    numbers
+}
+
+pub fn thread_name(number: u32) -> Option<String> {
+    let known = THREADS.lock().unwrap();
+    let thread = known.iter().find(|thread| thread.number == number)?;
+    (!thread.name.is_empty()).then(|| thread.name.clone())
+}
 
 pub fn thread_number(t: usize) -> u32 {
     if t == 0 || t == unsafe { ext::pthread_self() } {
@@ -139,8 +164,8 @@ pub fn thread_number(t: usize) -> u32 {
         .lock()
         .unwrap()
         .iter()
-        .find(|x| x.0 == t)
-        .map_or(0, |x| x.1)
+        .find(|thread| thread.handle == t)
+        .map_or(0, |thread| thread.number)
 }
 
 pub fn thread_handle(count: u32) -> usize {
@@ -148,8 +173,8 @@ pub fn thread_handle(count: u32) -> usize {
         .lock()
         .unwrap()
         .iter()
-        .find(|x| x.1 == count)
-        .map_or(0, |x| x.0)
+        .find(|thread| thread.number == count)
+        .map_or(0, |thread| thread.handle)
 }
 
 pub unsafe extern "C" fn tlv_new(id: usize) -> usize {
@@ -782,7 +807,7 @@ apis_c! {
             4 => ext::fcntl(fd, 4, open_flags(a as i32)),
             51 => sys::fsync(fd),
             67 => ext::fcntl(fd, 1030, a),
-            50 => match std::fs::read_link(format!("/proc/self/fd/{fd}")) {
+            50 => match sys::name_of(fd) {
                 Ok(link) => {
                     put_ansi(&link.to_string_lossy(), a as *mut u8, 1024);
                     0
@@ -911,6 +936,10 @@ apis_c! {
 
     fn pthread_setname_np(n: *const c_char) -> c_int {
         let text = astr(n as *const u8);
+        let own = tid();
+        if let Some(thread) = THREADS.lock().unwrap().iter_mut().find(|t| t.number == own) {
+            thread.name = text.chars().take(63).collect();
+        }
         let s = CString::new(
             text.chars()
                 .take(15)
@@ -919,6 +948,16 @@ apis_c! {
         )
         .unwrap();
         ext::pthread_setname_np(ext::pthread_self(), s.as_ptr())
+    }
+
+    fn pthread_getname_np(thread: usize, to: *mut u8, room: usize) -> c_int {
+        let number = thread_number(thread);
+        if number == 0 {
+            return 3;
+        }
+        let name = thread_name(number).unwrap_or_default();
+        put_ansi(&name, to, room as u32);
+        0
     }
 
     fn pthread_threadid_np(t: usize, o: *mut u64) -> c_int {

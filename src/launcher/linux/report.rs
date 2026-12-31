@@ -3,6 +3,7 @@ use std::fs;
 
 use crate::mac::appkit::ui::x11;
 use crate::mac::appkit::{screen, wl};
+use crate::sys;
 
 extern "C" {
     fn gnu_get_libc_version() -> *const c_char;
@@ -17,8 +18,12 @@ pub fn system() -> String {
         .trim_matches(['"', '\'']);
     let kernel = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
     let libc = unsafe { CStr::from_ptr(gnu_get_libc_version()) }.to_string_lossy();
+    let below = match sys::freebsd() {
+        Some(version) => format!("{version} with Linux programs from "),
+        None => String::new(),
+    };
     format!(
-        "{name}, Linux {}, glibc {libc}, {}",
+        "{below}{name}, Linux {}, glibc {libc}, {}",
         kernel.trim(),
         std::env::consts::ARCH
     )

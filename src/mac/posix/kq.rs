@@ -297,8 +297,7 @@ impl KernelQueue {
                         }
                         VNODE => {
                             let f = c::inotify_init1(0x80800);
-                            let link = std::fs::read_link(format!("/proc/self/fd/{id}"))
-                                .unwrap_or_default();
+                            let link = sys::name_of(id).unwrap_or_default();
                             let m = [
                                 (1, 0x400u32),
                                 (2, 2),

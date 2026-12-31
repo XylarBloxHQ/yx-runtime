@@ -505,31 +505,33 @@ crate::apis_c! {
         d
     }
 
-    fn __strlcpy_chk(d: *mut u8, s: *const u8, n: usize, m: usize) -> usize {
-        if n > m {
-            too_long("strlcpy")
+    fn strlcpy(to: *mut u8, from: *const u8, room: usize) -> usize {
+        let size = slen(from);
+        if room > 0 {
+            let count = size.min(room - 1);
+            std::ptr::copy_nonoverlapping(from, to, count);
+            *to.add(count) = 0;
         }
-        let l = slen(s);
-        if n > 0 {
-            let k = l.min(n - 1);
-            std::ptr::copy_nonoverlapping(s, d, k);
-            *d.add(k) = 0;
-        }
-        l
+        size
     }
 
-    fn __strlcat_chk(d: *mut u8, s: *const u8, n: usize, m: usize) -> usize {
-        if n > m {
+    fn strlcat(to: *mut u8, from: *const u8, room: usize) -> usize {
+        let start = (0..room).position(|i| *to.add(i) == 0).unwrap_or(room);
+        start + strlcpy(to.add(start), from, room - start)
+    }
+
+    fn __strlcpy_chk(to: *mut u8, from: *const u8, room: usize, real_room: usize) -> usize {
+        if room > real_room {
+            too_long("strlcpy")
+        }
+        strlcpy(to, from, room)
+    }
+
+    fn __strlcat_chk(to: *mut u8, from: *const u8, room: usize, real_room: usize) -> usize {
+        if room > real_room {
             too_long("strlcat")
         }
-        let k = (0..n).position(|i| *d.add(i) == 0).unwrap_or(n);
-        let l = slen(s);
-        if k < n {
-            let c = l.min(n - k - 1);
-            std::ptr::copy_nonoverlapping(s, d.add(k), c);
-            *d.add(k + c) = 0;
-        }
-        k + l
+        strlcat(to, from, room)
     }
 
     fn strnstr(s: *const u8, f: *const u8, n: usize) -> *const u8 {

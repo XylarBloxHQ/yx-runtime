@@ -1,7 +1,7 @@
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::Write;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -49,6 +49,33 @@ pub fn home() -> String {
         home
     })
     .clone()
+}
+
+#[cfg(target_os = "linux")]
+pub fn run_folder(part: &str) -> Option<PathBuf> {
+    extern "C" {
+        fn getuid() -> u32;
+    }
+    static FOLDER: OnceLock<Option<PathBuf>> = OnceLock::new();
+    let user = unsafe { getuid() };
+    let private = |folder: PathBuf| {
+        DirBuilder::new().mode(0o700).create(&folder).ok();
+        let found = fs::symlink_metadata(&folder).ok()?;
+        let ours = found.is_dir() && found.uid() == user && found.mode() & 0o077 == 0;
+        ours.then_some(folder)
+    };
+    let folder = FOLDER.get_or_init(|| {
+        let given = std::env::var_os("XDG_RUNTIME_DIR").filter(|value| !value.is_empty());
+        private(match given {
+            Some(folder) => PathBuf::from(folder).join("yx"),
+            None => format!("/tmp/yx-{user}").into(),
+        })
+    });
+    if part.is_empty() {
+        folder.clone()
+    } else {
+        private(folder.as_ref()?.join(part))
+    }
 }
 
 pub fn write_private(path: &Path, bytes: &[u8], sync: bool) -> std::io::Result<()> {

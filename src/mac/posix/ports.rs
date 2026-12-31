@@ -1,8 +1,11 @@
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_int;
+use std::io::{Read, Seek};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::FileExt;
-use std::sync::{Arc, Condvar, Mutex};
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::Duration;
 
 use super::mach::{BOOTSTRAP, CALENDAR, CLOCK, HOST, TASK};
 use crate::sys::{self, EpollEvent};
@@ -176,17 +179,91 @@ fn hash(name: &str) -> [u64; 2] {
     })
 }
 
-fn address(name: &str) -> ([u8; 110], u32) {
-    let mut bytes = format!("\0yx/{}/{name}", unsafe { c::getuid() }).into_bytes();
-    if bytes.len() > 108 {
+struct Address {
+    bytes: [u8; 110],
+    size: u32,
+    file: Option<PathBuf>,
+}
+
+impl Address {
+    fn of(name: &str) -> Address {
         let [a, b] = hash(name);
-        bytes.truncate(75);
-        bytes.extend(format!("{a:016x}{b:016x}").bytes());
+        if let Some(folder) = folder_for_names() {
+            let file = folder.join(format!("{a:016x}{b:016x}"));
+            return Address::new(file.as_os_str().as_encoded_bytes(), Some(file.clone()));
+        }
+        let mut bytes = format!("\0yx/{}/{name}", unsafe { c::getuid() }).into_bytes();
+        if bytes.len() > 108 {
+            bytes.truncate(75);
+            bytes.extend(format!("{a:016x}{b:016x}").bytes());
+        }
+        Address::new(&bytes, None)
     }
-    let mut o = [0u8; 110];
-    o[0] = 1;
-    o[2..2 + bytes.len()].copy_from_slice(&bytes);
-    (o, bytes.len() as u32 + 2)
+
+    fn new(text: &[u8], file: Option<PathBuf>) -> Address {
+        let mut bytes = [0u8; 110];
+        let count = text.len().min(108);
+        bytes[0] = 1;
+        bytes[2..2 + count].copy_from_slice(&text[..count]);
+        Address {
+            bytes,
+            size: count as u32 + 2,
+            file,
+        }
+    }
+
+    fn take(&self, socket: &OwnedFd) -> bool {
+        const TAKEN: i32 = 98;
+        let bind = || unsafe {
+            let at = self.bytes.as_ptr() as usize;
+            c::bind(socket.as_raw_fd(), at, self.size) == 0
+        };
+        bind() || sys::errno() == TAKEN && self.remove_if_left_over(Duration::ZERO) && bind()
+    }
+
+    fn reach(&self, socket: &OwnedFd) -> bool {
+        let at = self.bytes.as_ptr() as usize;
+        unsafe { c::connect(socket.as_raw_fd(), at, self.size) == 0 }
+    }
+
+    fn remove_if_left_over(&self, age: Duration) -> bool {
+        const NOBODY_LISTENS: i32 = 111;
+        let Some(file) = &self.file else {
+            return false;
+        };
+        let changed = std::fs::symlink_metadata(file).and_then(|found| found.modified());
+        let old = changed.is_ok_and(|time| time.elapsed().is_ok_and(|passed| passed >= age));
+        old && new_socket().is_some_and(|socket| {
+            !self.reach(&socket)
+                && sys::errno() == NOBODY_LISTENS
+                && std::fs::remove_file(file).is_ok()
+        })
+    }
+}
+
+fn new_socket() -> Option<OwnedFd> {
+    own(unsafe { c::socket(1, 0x80805, 0) })
+}
+
+fn folder_for_names() -> Option<&'static PathBuf> {
+    const SURELY_LEFT_OVER: Duration = Duration::from_secs(60);
+    static FOLDER: OnceLock<Option<PathBuf>> = OnceLock::new();
+    FOLDER
+        .get_or_init(|| {
+            let example = format!("\0yx/example/{}", unsafe { sys::getpid() });
+            let nameless = Address::new(example.as_bytes(), None);
+            if new_socket().is_none_or(|socket| nameless.take(&socket)) {
+                return None;
+            }
+            let folder = crate::files::run_folder("ports")?;
+            for entry in std::fs::read_dir(&folder).ok()?.flatten() {
+                let file = entry.path();
+                Address::new(file.as_os_str().as_encoded_bytes(), Some(file.clone()))
+                    .remove_if_left_over(SURELY_LEFT_OVER);
+            }
+            Some(folder)
+        })
+        .as_ref()
 }
 
 unsafe fn parts(bytes: &[u8]) -> (Vec<(usize, u32)>, Vec<Piece>) {
@@ -407,12 +484,12 @@ unsafe fn receive(f: &End) -> Got {
     if magic >> 32 != 0 {
         let Some(fd) = fds.pop() else { return bad };
         let Ok(m) = fd.try_clone() else { return bad };
-        let file = std::fs::File::from(m);
+        let mut file = std::fs::File::from(m);
         if file.metadata().map_or(0, |x| x.len()) != len {
             return bad;
         }
         bytes = vec![0; len as usize];
-        if file.read_exact_at(&mut bytes, 0).is_err() {
+        if file.rewind().is_err() || file.read_exact(&mut bytes).is_err() {
             return bad;
         }
     } else {
@@ -1128,15 +1205,12 @@ impl Ports {
 
     pub fn offer(&mut self, name: &str, p: u32) -> i32 {
         unsafe {
-            let Some(fd) = own(c::socket(1, 0x80805, 0)) else {
+            let Some(fd) = new_socket() else {
                 return 1100;
             };
             let f = Arc::new(fd);
             pass_creds(&f);
-            let (a, l) = address(name);
-            if c::bind(f.as_raw_fd(), a.as_ptr() as usize, l) != 0
-                || c::listen(f.as_raw_fd(), 128) != 0
-            {
+            if !Address::of(name).take(&f) || c::listen(f.as_raw_fd(), 128) != 0 {
                 return 1103;
             }
             let Some(x) = self
@@ -1161,6 +1235,9 @@ impl Ports {
             if let Some(l) = self.map().get_mut(&p).and_then(|x| x.listen.take()) {
                 self.trash.push(l);
             }
+            if let Some(file) = Address::of(name).file {
+                std::fs::remove_file(file).ok();
+            }
             self.refresh();
         }
     }
@@ -1180,11 +1257,8 @@ impl Ports {
                 x.1.sends += 1;
                 return Some(*x.0);
             }
-            let fd = Arc::new(own(c::socket(1, 0x80805, 0))?);
-            let (a, l) = address(name);
-            if c::connect(fd.as_raw_fd(), a.as_ptr() as usize, l) != 0
-                || creds(&fd)[1] != c::getuid()
-            {
+            let fd = Arc::new(new_socket()?);
+            if !Address::of(name).reach(&fd) || creds(&fd)[1] != c::getuid() {
                 return None;
             }
             crate::mac::ext::fcntl(fd.as_raw_fd(), 4, 0);
@@ -1220,5 +1294,11 @@ pub fn waiting_port(p: u32) -> Option<u32> {
     if ports.remote {
         ports.pull(p);
     }
-    ports.pick(p)
+    let found = ports.pick(p);
+    if found.is_none() {
+        if let Some(wait) = ports.map().get(&p).and_then(|port| port.wait.clone()) {
+            sleep(&wait, 0);
+        }
+    }
+    found
 }
