@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::hardware::cores_with_most_cache;
+use super::facts::cores_with_most_cache;
 use super::wait_for;
 use crate::files::own_temporary;
 use crate::launcher::picked::{Picked, Way};
@@ -223,7 +223,7 @@ fn command(
     }
 
     let fast = matches!(settings.mode, Mode::Auto | Mode::Fps);
-    let cores = fast.then(|| cores_with_most_cache(Path::new("/sys/devices/system/cpu")));
+    let cores = fast.then(cores_with_most_cache);
     let mut mask = [0u64; 16];
     for core in cores.flatten().unwrap_or_default() {
         if let Some(word) = mask.get_mut(core / 64) {
