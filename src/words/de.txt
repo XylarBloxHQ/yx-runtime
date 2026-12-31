@@ -1,0 +1,260 @@
+Etwa 170 MB, direkt von den Servern von Roblox.
+yx {} ist da und startet beim nächsten Mal.
+yx {} ist erschienen.
+yx findet keine VR-Software. Richte zuerst SteamVR, Monado oder WiVRn ein.
+Die Einstellungen des Desktops lassen sich nicht ändern: {}
+Roblox {} ist aktuell.
+Ein Update ist bereit. Es kommt mit dem nächsten Start.
+Auf Roblox {} aktualisiert.
+Das Update hat nicht geklappt. „Spielen“ versucht es noch einmal.
+Roblox wird aktualisiert
+Roblox wird aktualisiert: {} von {} MB
+Roblox wird aktualisiert: entpacken, {} %
+Lädt herunter
+Lädt herunter: {} von {} MB
+Entpacken
+Roblox ist schon offen
+Roblox läuft, antwortet aber nicht.
+Roblox läuft noch von vor dem letzten Update von yx. Wenn du das Fenster nicht siehst, starte es neu.
+Letztes Roblox wird beendet
+Das neue Roblox ging nicht auf.
+Versuche Roblox {}
+Versuche OpenGL
+{} mit {} GB
+{}, teilt sich den RAM
+Keine, die Vulkan 1.3 kann
+{}, {} Kerne, {} Threads
+{}, {} Kerne
+{} GB
+Das hast du gewählt.
+Der schnellste Weg für deine Grafikkarte.
+VR-Brillen brauchen Vulkan.
+yx hat keine Grafikkarte mit einem Treiber für Vulkan 1.3 gefunden.
+Vulkan braucht einen neueren Treiber: NVIDIA 550, Mesa 24.0 oder neuer.
+Roblox ist hier mit Vulkan nicht gestartet, also nimmt yx OpenGL.
+Du hast die Grafik im Roblox-Menü auf Automatik gestellt, und das gilt.
+Du hast im Roblox-Menü Grafik {} eingestellt, und das gilt.
+Es gilt, was du im Roblox-Menü einstellst.
+Dieser PC hat Kraft übrig.
+Mehr wäre zu viel für die Grafikkarte.
+Mehr wäre zu viel für den Prozessor.
+Für mehr bräuchte es mehr Speicher.
+Nicht höher, weil du im Roblox-Menü einmal Grafik {} eingestellt hast. Wähle noch mal Auto, um das aufzuheben.
+Aus deinen letzten Spielen gelernt.
+Eine erste Schätzung. yx lernt aus jedem Spiel.
+Der NVIDIA-Treiber hat Version {}. Ab 550 kann yx Vulkan nutzen, und das ist schneller.
+Mit einem neueren Grafiktreiber könnte yx Vulkan nutzen, und das ist schneller.
+Deine NVIDIA-Karte läuft mit dem freien Treiber. Der Treiber von NVIDIA selbst ist in Spielen schneller.
+Dein Bildschirm läuft mit {} Hz, kann aber bis zu {}. Stell ihn in den Anzeige-Einstellungen höher.
+Dein PC ist auf Stromsparen gestellt. Wähle in den Energie-Einstellungen „Ausgeglichen“ oder „Leistung“.
+Der Prozessor wird auf dem niedrigsten Takt gehalten (Governor powersave). Schedutil oder performance ist besser für Spiele.
+Nur {} GB Speicher sind frei. Schließ andere Programme wie den Browser, bevor du spielst.
+Dieser PC hat wenig Speicher, also schließ beim Spielen den Browser.
+Der Laptop läuft auf Akku, darum reichen yx 60 fps. Steck ihn für volles Tempo an.
+In deinen Spielen bremst die Grafikkarte. Am meisten hilft Schärfe auf Auto.
+In deinen Spielen bremst die Grafikkarte.
+In deinen Spielen bremst der Prozessor. Weniger Programme neben dem Spiel helfen mehr als weniger Schärfe.
+Deine letzten Spiele
+Nach deinem nächsten Spiel siehst du hier, wie schnell es lief.
+Ein Spiel
+{} fps im Schnitt, 1% low {}, {} Min.
+Schnitt
+1% low
+Spielen
+Grafik
+Tempo
+Online
+System
+Roblox zeigen
+Roblox neu starten
+Noch einmal
+Installieren und spielen
+Einen Moment
+Roblox ist offen
+Das hat nicht geklappt
+Bereit zum Spielen
+Roblox ist noch nicht da
+Zurück zu {}
+Auto
+Qualität
+Ausgewogen
+Max. FPS
+Roblox-Menü
+Für diesen PC gewählt
+Schaue mir deine Hardware an
+Grafik {} von 10
+Automatische Grafik von Roblox
+Grafik aus dem Roblox-Menü
+Modus
+Zeichnet mit
+Schärfe
+Ziel
+Wie Roblox aussieht, und was das kostet.
+Was ist dir wichtig?
+Für die meisten das Beste. yx misst deinen PC und lernt aus deinen Spielen: erst flüssig, dann so schön wie möglich.
+So schön, wie dein PC es mit 60 fps schafft. Für ruhige, schöne Spiele und starke Grafikkarten.
+Sieht gut aus und lässt Luft nach oben. Leiser, kühler und stabil, auch wenn viel los ist.
+So wenig Effekte wie möglich. Für Shooter, für schnelle Bildschirme und für schwache PCs.
+yx ändert nichts. Es gilt die Grafik aus dem Roblox-Menü, und yx fügt nichts hinzu.
+Wie weit willst du sehen?
+Nur, was nah ist
+Die meisten fps. Weit entfernte Dinge siehst du nicht.
+So weit dein PC kann
+Du siehst Gegner schon von Weitem. Kostet ein paar fps.
+Womit soll yx zeichnen?
+Auto: hier Vulkan
+Auto: hier OpenGL
+yx schaut sich deine Grafikkarte und ihren Treiber an und nimmt, was am besten läuft. Startet Vulkan nicht, geht es mit OpenGL weiter.
+Am schnellsten. Für Grafikkarten ab etwa 2015, mit NVIDIA-Treiber ab 550 oder Mesa ab 24.0.
+Für ältere Grafikkarten und falls mit Vulkan etwas falsch aussieht. Auf den meisten PCs langsamer.
+Jetzt: {}. {}
+Unter 100 % zeichnet das Spiel ein kleineres Bild, das yx vergrößert und schärft. Das hilft schwachen Grafikkarten und 4K-Bildschirmen am meisten. Auto macht das nur, solange deine Grafikkarte nicht mitkommt.
+Wie schnell Roblox läuft, und was es bremst.
+Tipps für diesen PC
+Dieser PC
+Grafikkarte
+Prozessor
+Speicher
+Bildschirm
+Treiber
+Gemessen
+Grafikkarte {}, Prozessor {} (1.00 ist eine RTX 5050 mit einem Ryzen 7 7800X3D)
+Prozessor {} (1.00 ist ein Ryzen 7 7800X3D)
+Messung läuft
+PC messen
+Unbegrenzt
+Wie der Bildschirm
+Bildrate
+Unbegrenzt reagiert am schnellsten. Ein Limit macht den PC leiser und kühler, und ein Laptop bleibt in langen Spielen so oft schneller.
+Bildrate im Spiel anzeigen
+Fps, 1% low und wie stark die Grafikkarte ausgelastet ist. Geht auch mit Shift+F8.
+Akku schonen
+60 fps, solange der Laptop auf Akku läuft, und volles Tempo am Netzteil.
+Server, Voicechat und Links von der Website.
+Welche Server?
+In meiner Nähe
+yx sucht vor dem Verbinden einen Server in deiner Region, für besseren Ping. Freunde, private Server und Links zu einem bestimmten Server bleiben, wie sie sind.
+Roblox entscheidet
+yx sucht keinen anderen Server. Roblox entscheidet allein.
+Mikrofon für den Voicechat
+Voicechat geht nur, wenn er in deinem Roblox-Konto eingeschaltet ist. „Fragen“ heißt: yx fragt dich einmal, wenn Roblox zum ersten Mal zuhören will.
+Fragen
+Erlauben
+Nie
+„Spielen“-Links der Website öffnen
+Wenn du auf roblox.com auf „Spielen“ drückst, öffnet sich das Spiel in yx.
+Wie yx startet, seine Sprache und seine Updates.
+Was soll yx öffnen?
+Den Launcher
+Dieses Fenster. Es schließt sich, wenn Roblox aufgeht.
+Roblox
+Direkt zu Roblox. „yx launcher“ bringt dieses Fenster zurück.
+Beides
+Roblox geht auf, und dieses Fenster bleibt daneben.
+Wo willst du spielen?
+Im Fenster
+Auf deinem Bildschirm, wie immer.
+In der VR-Brille
+Auf einer großen Leinwand vor dir und auf dem Desktop. Braucht SteamVR, Monado oder WiVRn.
+Wie das System
+Sprache
+Die Sprache von yx. Roblox selbst richtet sich nach deinem System und deinem Konto.
+yx aktuell halten
+yx sucht nach eigenen neuen Versionen und übernimmt sie. Roblox bleibt immer aktuell.
+Über yx
+noch nicht installiert
+Gemacht von
+yx und sonst niemandem
+Unabhängig
+Nicht von Roblox gemacht oder unterstützt.
+Suche nach Updates
+Roblox startet
+Darf Roblox dein Mikrofon benutzen?
+Es ist für den Voicechat: Andere Spieler können dich hören. Du kannst das in yx unter „Online“ ändern.
+Nicht erlauben
+Zum Bestätigen noch mal klicken
+Namen eingeben und Enter drücken
+Mehr zeigen
+Roblox kennt dieses Spiel nicht.
+Server
+Shop
+Aktiv: {}
+aktiv
+Besuche
+mögen es
+Entwickler
+von {}
+Bis zu {} Spieler  ·  aktualisiert {}
+Pässe
+{}-mal erhalten
+Abzeichen
+Verlassen
+Beitreten
+Besitzer
+Forum
+Mitglieder
+Spiele
+Mitglieder: {}
+Rollen
+Deine Communitys
+Hier ist noch nichts.
+Freunde
+Follower
+Folge ich
+Anfragen
+Noch niemand.
+Keine Freundschaftsanfragen.
+Ablehnen
+Annehmen
+Leute finden
+Namen haben mindestens drei Buchstaben.
+Niemand heißt so.
+Private Server
+Du hast in diesem Spiel noch keinen. Öffne es im Browser, um einen zu erstellen.
+Server mit deinen Freunden
+Öffentliche Server
+Gerade spielt das niemand.
+leer
+{} von {} Spielern
+gute Verbindung
+mittlere Verbindung
+schwache Verbindung
+{} ms Ping im Schnitt
+Roblox hat nicht rechtzeitig geantwortet.
+Roblox ist nicht erreichbar.
+Roblox hat eine unverständliche Antwort gegeben.
+Das zeigt Roblox nur, wenn du angemeldet bist.
+Roblox will zuerst eine Sicherheitsprüfung. Mach sie bitte im Browser.
+Roblox erlaubt das nicht.
+Roblox kennt diese Seite nicht.
+Roblox braucht vor dem nächsten Versuch eine kurze Pause.
+Roblox hat mit Fehler {} geantwortet.
+Besuche: {}
+Dieser Spieler hält sein Inventar privat.
+Gehört dir
+{} Robux
+Dieses Spiel verkauft keine Pässe.
+Pässe kaufst du auf der Seite von Roblox, in deinem Browser.
+Profil
+Inventar
+Favoriten
+Alle zeigen
+Spielt {}
+In einem Spiel
+In Studio
+Freund entfernen
+Freund hinzufügen
+Nicht mehr folgen
+Folgen
+Freunde
+Follower
+folgt
+Mitspielen
+@{}  ·  seit {}
+Dieses Konto ist gesperrt.
+Freunde ({})
+Communitys
+Lädt…
+Im Browser öffnen
+Neu laden
+Zurück

@@ -21,7 +21,19 @@ macro_rules! languages {
     };
 }
 
-languages!("en" "English");
+languages!(
+    "en" "English",
+    "de" "Deutsch",
+    "es" "Español",
+    "fr" "Français",
+    "it" "Italiano",
+    "nl" "Nederlands",
+    "pl" "Polski",
+    "pt-BR" "Português (Brasil)",
+    "ru" "Русский",
+    "tr" "Türkçe",
+    "uk" "Українська",
+);
 
 #[derive(Clone, Copy)]
 pub struct Language(&'static Words);

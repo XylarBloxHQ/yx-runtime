@@ -1,0 +1,260 @@
+Około 170 MB, prosto z serwerów Roblox.
+yx {} już jest i ruszy przy następnym uruchomieniu.
+Wyszło yx {}.
+yx nie znajduje programu do VR. Najpierw zainstaluj SteamVR, Monado lub WiVRn.
+Nie można zmienić ustawień pulpitu: {}
+Roblox {} jest aktualny.
+Aktualizacja jest gotowa. Wejdzie przy następnym uruchomieniu.
+Zaktualizowano do Roblox {}.
+Aktualizacja się nie udała. „Graj” spróbuje ponownie.
+Aktualizowanie Roblox
+Aktualizowanie Roblox: {} z {} MB
+Aktualizowanie Roblox: rozpakowywanie, {} %
+Pobieranie
+Pobieranie: {} z {} MB
+Rozpakowywanie
+Roblox jest już otwarty
+Roblox działa, ale nie odpowiada.
+Roblox działa jeszcze sprzed ostatniej aktualizacji yx. Jeśli nie widzisz jego okna, uruchom go ponownie.
+Zamykanie poprzedniego Roblox
+Nowy Roblox się nie otworzył.
+Próba z Roblox {}
+Próba z OpenGL
+{}, {} GB
+{}, korzysta z RAM-u
+Żadna nie obsługuje Vulkan 1.3
+{}, rdzenie: {}, wątki: {}
+{}, rdzenie: {}
+{} GB
+To twój wybór.
+Najszybszy sposób dla twojej karty graficznej.
+Gogle VR wymagają Vulkan.
+yx nie znalazł karty graficznej ze sterownikiem dla Vulkan 1.3.
+Vulkan wymaga nowszego sterownika: NVIDIA 550, Mesa 24.0 lub nowszego.
+Roblox nie ruszył tu z Vulkan, więc yx używa OpenGL.
+Grafika w menu Roblox jest ustawiona na automatyczną i to się liczy.
+W menu Roblox jest ustawiona grafika {} i to się liczy.
+Liczy się to, co ustawisz w menu Roblox.
+Ten PC ma zapas mocy.
+Więcej byłoby za dużo dla karty graficznej.
+Więcej byłoby za dużo dla procesora.
+Na więcej potrzeba więcej pamięci.
+Nie wyżej, bo w menu Roblox była kiedyś ustawiona grafika {}. Wybierz Auto jeszcze raz, aby to cofnąć.
+Wyciągnięte z twoich ostatnich gier.
+Pierwsze przypuszczenie. yx uczy się z każdej gry.
+Sterownik NVIDIA ma wersję {}. Od 550 yx może używać Vulkan, a to szybsze.
+Z nowszym sterownikiem grafiki yx mógłby używać Vulkan, a to szybsze.
+Twoja karta NVIDIA działa na wolnym sterowniku. Sterownik samej NVIDIA jest w grach szybszy.
+Twój ekran działa z {} Hz, a może do {}. Zwiększ to w ustawieniach ekranu.
+Twój PC oszczędza energię. Wybierz tryb zrównoważony lub wydajny w ustawieniach zasilania.
+Procesor jest trzymany na najniższej prędkości (governor powersave). Do gier lepszy jest schedutil lub performance.
+Wolne są tylko {} GB pamięci. Przed grą zamknij inne programy, na przykład przeglądarkę.
+Ten PC ma mało pamięci, więc zamknij przeglądarkę na czas gry.
+Laptop działa na baterii, więc yx wystarczy 60 fps. Podłącz go, aby mieć pełną prędkość.
+W twoich grach hamuje karta graficzna. Najbardziej pomaga ostrość na Auto.
+W twoich grach hamuje karta graficzna.
+W twoich grach hamuje procesor. Mniej programów obok gry pomaga bardziej niż niższa ostrość.
+Twoje ostatnie gry
+Po następnej grze zobaczysz tu, jak szybko działała.
+Gra
+średnio {} fps, 1% low {}, {} min
+średnia
+1% low
+Graj
+Grafika
+Szybkość
+Online
+System
+Pokaż Roblox
+Uruchom ponownie
+Spróbuj ponownie
+Zainstaluj i graj
+Chwileczkę
+Roblox jest otwarty
+Nie udało się
+Gotowe do gry
+Jeszcze nie ma tu Roblox
+Wróć do {}
+Auto
+Jakość
+Równowaga
+Maks. FPS
+Menu Roblox
+Wybrane dla tego PC
+Sprawdzam twój sprzęt
+Grafika {} z 10
+Automatyczna grafika Roblox
+Grafika z menu Roblox
+Tryb
+Rysuje przez
+Ostrość
+Cel
+Jak wygląda Roblox i ile to kosztuje.
+Co jest dla ciebie ważne?
+Najlepszy wybór dla większości. yx mierzy twój PC i uczy się z twoich gier: najpierw płynnie, potem jak najładniej.
+Tak ładnie, jak twój PC potrafi przy 60 fps. Do spokojnych, pięknych gier i mocnych kart graficznych.
+Ładny obraz z zapasem mocy. Ciszej, chłodniej i stabilnie w zatłoczonych grach.
+Jak najmniej efektów. Do strzelanek, szybkich ekranów i słabych PC.
+yx niczego nie zmienia. Liczy się grafika z menu Roblox, a yx nic do niej nie dodaje.
+Jak daleko chcesz widzieć?
+Tylko to, co blisko
+Najwięcej fps. Dalekich rzeczy nie widać.
+Tak daleko, jak może twój PC
+Widzisz przeciwników z daleka. Kosztuje trochę fps.
+Czym ma rysować yx?
+Auto: tutaj Vulkan
+Auto: tutaj OpenGL
+yx sprawdza twoją kartę graficzną i sterownik i bierze to, co działa najlepiej. Jeśli Vulkan nie ruszy, przechodzi na OpenGL.
+Najszybszy. Do kart graficznych od około 2015 roku, ze sterownikiem NVIDIA od 550 lub Mesa od 24.0.
+Do starszych kart graficznych i gdy z Vulkan coś źle wygląda. Na większości PC wolniejszy.
+Teraz: {}. {}
+Poniżej 100 % gra rysuje mniejszy obraz, a yx go powiększa i wyostrza. Najbardziej pomaga to słabym kartom graficznym i ekranom 4K. Auto robi to tylko wtedy, gdy karta graficzna nie nadąża.
+Jak szybko działa Roblox i co go hamuje.
+Wskazówki dla tego PC
+Ten PC
+Karta graficzna
+Procesor
+Pamięć
+Ekran
+Sterownik
+Pomiar
+karta graficzna {}, procesor {} (1.00 to RTX 5050 z Ryzen 7 7800X3D)
+procesor {} (1.00 to Ryzen 7 7800X3D)
+Mierzę
+Zmierz mój PC
+Bez limitu
+Jak ekran
+Liczba klatek
+Bez limitu reaguje najszybciej. Limit sprawia, że PC jest cichszy i chłodniejszy, a laptop może dzięki temu dłużej działać szybko.
+Pokazuj liczbę klatek w grze
+Fps, 1% low i obciążenie karty graficznej. Działa też Shift+F8.
+Oszczędzaj baterię
+60 fps, gdy laptop działa na baterii, i pełna szybkość po podłączeniu.
+Serwery, czat głosowy i linki ze strony.
+Które serwery?
+Blisko mnie
+yx szuka serwera w twoim regionie, zanim gra się połączy, żeby ping był lepszy. Znajomi, serwery prywatne i linki do konkretnego serwera zostają bez zmian.
+Co wybierze Roblox
+yx nie szuka innego serwera. Decyduje sam Roblox.
+Mikrofon do czatu głosowego
+Czat głosowy działa tylko, gdy jest włączony na twoim koncie Roblox. „Pytaj” oznacza, że yx zapyta raz, gdy Roblox po raz pierwszy zechce słuchać.
+Pytaj
+Zezwalaj
+Nigdy
+Otwieraj linki „Graj” ze strony
+Gdy klikniesz „Graj” na roblox.com, gra otworzy się w yx.
+Jak uruchamia się yx, jego język i aktualizacje.
+Co ma otwierać yx?
+Launcher
+To okno. Zamyka się, gdy otworzy się Roblox.
+Roblox
+Od razu Roblox. „yx launcher” przywraca to okno.
+Oba
+Roblox się otwiera, a to okno zostaje obok.
+Gdzie chcesz grać?
+W oknie
+Na ekranie, jak zwykle.
+W goglach VR
+Na dużym ekranie przed tobą i na pulpicie. Wymaga SteamVR, Monado lub WiVRn.
+Jak system
+Język
+Język yx. Sam Roblox kieruje się systemem i twoim kontem.
+Aktualizuj yx
+yx szuka swoich nowych wersji i je instaluje. Roblox jest zawsze aktualny.
+O yx
+jeszcze nie zainstalowano
+Zrobione przez
+yx i nikogo innego
+Niezależne
+Nie stworzone ani wspierane przez Roblox.
+Szukam aktualizacji
+Uruchamianie Roblox
+Czy Roblox może używać twojego mikrofonu?
+To do czatu głosowego: inni gracze mogą cię słyszeć. Odpowiedź zmienisz w yx, w zakładce „Online”.
+Nie zezwalaj
+Kliknij jeszcze raz, aby potwierdzić
+Wpisz nazwę i naciśnij Enter
+Pokaż więcej
+Roblox nie zna tej gry.
+Serwery
+Sklep
+W grze: {}
+w grze
+wizyty
+lubi to
+Twórca
+od {}
+Maks. liczba graczy: {}  ·  aktualizacja {}
+Karnety
+zdobyto: {}
+Odznaki
+Opuść
+Dołącz
+Właściciel
+Forum
+członkowie
+Gry
+Członkowie: {}
+Role
+Twoje społeczności
+Nic tu jeszcze nie ma.
+Znajomi
+Obserwujący
+Obserwowani
+Zaproszenia
+Jeszcze nikogo.
+Brak zaproszeń do znajomych.
+Odrzuć
+Akceptuj
+Szukaj ludzi
+Nazwy mają co najmniej trzy litery.
+Nikt się tak nie nazywa.
+Serwery prywatne
+Nie masz jeszcze żadnego w tej grze. Otwórz ją w przeglądarce, aby go utworzyć.
+Serwery ze znajomymi
+Serwery publiczne
+W tej chwili nikt w to nie gra.
+pusty
+Gracze: {} z {}
+dobre połączenie
+średnie połączenie
+słabe połączenie
+średni ping {} ms
+Roblox nie odpowiedział na czas.
+Nie można połączyć się z Roblox.
+Roblox dał niezrozumiałą odpowiedź.
+Roblox pokazuje to tylko po zalogowaniu.
+Roblox chce najpierw sprawdzić bezpieczeństwo. Zrób to w przeglądarce.
+Roblox na to nie pozwala.
+Roblox nie zna tej strony.
+Roblox chce krótkiej przerwy przed kolejną próbą.
+Roblox odpowiedział błędem {}.
+Wizyty: {}
+Ten gracz ma prywatny ekwipunek.
+Masz to
+{} Robux
+Ta gra nie sprzedaje karnetów.
+Karnety kupuje się na stronie Roblox, w przeglądarce.
+Profil
+Ekwipunek
+Ulubione
+Pokaż wszystko
+Gra w {}
+W grze
+W Studio
+Usuń znajomego
+Dodaj znajomego
+Nie obserwuj
+Obserwuj
+znajomi
+obserwujący
+obserwowani
+Dołącz do gry
+@{}  ·  od {}
+To konto jest zablokowane.
+Znajomi ({})
+Społeczności
+Wczytywanie…
+Otwórz w przeglądarce
+Odśwież
+Wróć
