@@ -314,7 +314,7 @@ Measured on one PC: Ryzen 7 7800X3D, RTX 5050, 16 GB of RAM, 1920×1080 at 200 H
 
 | | Processor | RAM | Graphics card | Fps |
 |---|---|---|---|---|
-| Launcher 0.1.3, while its picture moves | 10 % of a core | 29 MB | not used | |
+| Launcher 0.1.4, while its picture moves, 60 Hz | 6 % of a core | 24 MB | not used | |
 | Roblox, sign-in page | 0.3 cores | 0.7 GB | 0.2 ms per picture | 400 |
 | Roblox, in games | 1.0 to 2.6 cores | 1.1 to 2.2 GB | 0.3 to 1.0 ms per picture | 440 to 980 |
 
