@@ -2,6 +2,7 @@ use std::sync::OnceLock;
 
 use super::base::*;
 use super::{door, ui};
+use crate::files::own_temporary;
 use crate::mac::foundation;
 
 #[derive(Default)]
@@ -104,11 +105,11 @@ pub fn open(what: &str) -> bool {
     if what.starts_with('-') || what.is_empty() {
         return false;
     }
-    match std::process::Command::new("xdg-open")
-        .arg(what)
-        .stdin(std::process::Stdio::null())
-        .spawn()
-    {
+    let mut command = std::process::Command::new("xdg-open");
+    if std::env::var_os("TMPDIR").is_some_and(|folder| folder == own_temporary()) {
+        command.env_remove("TMPDIR");
+    }
+    match command.arg(what).stdin(std::process::Stdio::null()).spawn() {
         Ok(mut child) => {
             std::thread::spawn(move || {
                 let _ = child.wait();

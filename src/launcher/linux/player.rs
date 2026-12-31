@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::hardware::cores_with_most_cache;
 use super::wait_for;
+use crate::files::own_temporary;
 use crate::launcher::last;
 use crate::launcher::roblox::id_of;
 use crate::launcher::settings::{Rate, Settings};
@@ -107,12 +108,20 @@ pub fn limit_frames(rate: Rate, roblox_settings: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+fn remove_empty_folders_of_earlier_starts() {
+    let folders = fs::read_dir(own_temporary().join("Roblox"));
+    for entry in folders.into_iter().flatten().flatten() {
+        fs::remove_dir(entry.path()).ok();
+    }
+}
+
 pub fn launch(app: &Path, link: Option<&str>, settings: &Settings) -> Fallible<bool> {
     let explain = |error: std::io::Error| error.to_string();
     let log = last::log_file();
     fs::create_dir_all(log.parent().unwrap()).map_err(explain)?;
     fs::rename(&log, log.with_file_name("roblox.old.log")).ok();
     let errors = File::create(&log).map_err(explain)?;
+    remove_empty_folders_of_earlier_starts();
 
     let (ready, signal) = std::io::pipe().map_err(explain)?;
     let mut child = command(app, link, settings, &signal)
@@ -161,6 +170,7 @@ fn command(app: &Path, link: Option<&str>, settings: &Settings, signal: &PipeWri
     for (name, value) in [
         ("YX_METAL", metal),
         ("YX_FPS", &rate),
+        ("YX_MENUS", "calm"),
         ("YX_SERVERS", servers),
         ("YX_VR", if settings.vr { "on" } else { "off" }),
         ("YX_BOOST", if fast { "1" } else { "0" }),

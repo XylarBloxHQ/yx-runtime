@@ -24,6 +24,7 @@ prepare_home() {
     local contents=$data/roblox/official/Roblox.app/Contents
     local logs=$data/home/Library/Logs/Roblox
     mkdir -p "$contents/MacOS" "$logs" "$work/$1/.config/yx"
+    mkdir -p "$data/tmp/Roblox/ContentProvider_1" "$data/tmp/Roblox/rbx-storage/00"
     cp "$work/program" "$contents/MacOS/start"
     write_plist "$contents/Info.plist" \
         CFBundleShortVersionString 999.0 \
@@ -48,6 +49,7 @@ in_own_home() (
     trap stop_everything EXIT
     start_screen
     export HOME="$work/$name" XDG_CONFIG_HOME= XDG_DATA_HOME= XDG_CACHE_HOME= YX_STILL=1
+    unset TMPDIR
     log=$HOME/.local/share/yx/logs/roblox.log
     mkfifo "$work/$name.input"
     exec 9<> "$work/$name.input"
@@ -125,6 +127,9 @@ only_roblox() {
     check wait_until 200 launcher_ends
     check app_says begun
     check app_says link
+    local folder=$HOME/.local/share/yx/tmp/
+    app_says "temporary files in $folder and $folder" && echo "temporary files lie on the disk"
+    ls "$folder/Roblox"
 }
 
 only_the_launcher() {
@@ -204,7 +209,9 @@ launcher_runs: yes
 wait_until 100 launcher_ends: yes"
 expect roblox "wait_until 200 launcher_ends: yes
 app_says begun: yes
-app_says link: no"
+app_says link: no
+temporary files lie on the disk
+rbx-storage"
 expect launcher "app_says begun: no
 graphics = opengl
 vr = off

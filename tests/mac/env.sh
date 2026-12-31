@@ -14,6 +14,7 @@ NO_SESSION_BUS=unix:path=/nonexistent
 SCREEN=
 SCREEN_PID=
 export YX_TOOLS CLANG LLD
+export TMPDIR="${TMPDIR:-/tmp}"
 
 link_mac() {
     "$LLD/ld64.lld" $LINK_FLAGS "$@"
@@ -62,7 +63,11 @@ fake_xdg_open() {
     local folder=$1
     local list=$2
     mkdir -p "$folder"
-    printf '#!/bin/sh\necho "$1" >> "%s"\n' "$list" > "$folder/xdg-open"
+    cat > "$folder/xdg-open" <<END
+#!/bin/sh
+echo "\$1" >> "$list"
+echo "\${TMPDIR-none}" >> "$list.folder"
+END
     chmod +x "$folder/xdg-open"
     export PATH="$folder:$PATH"
 }

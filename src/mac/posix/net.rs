@@ -532,7 +532,11 @@ crate::apis_c! {
     }
 
     fn recv(f: c_int, p: usize, n: usize, g: c_int) -> isize {
-        c::recvfrom(f, p, n, msg_in(g), 0, std::ptr::null_mut())
+        let result = c::recvfrom(f, p, n, msg_in(g), 0, std::ptr::null_mut());
+        if result > 0 {
+            far::heard(f);
+        }
+        result
     }
 
     fn recvfrom(f: c_int, p: usize, n: usize, g: c_int, a: usize, l: *mut u32) -> isize {
@@ -617,6 +621,8 @@ crate::apis_c! {
         if name != 0 && h.namelen > 0 && result > 0 {
             let (d, n) = first(m);
             far::got(b.as_ptr() as usize, d, n.min(result as usize));
+        } else if result > 0 {
+            far::heard(f);
         }
         if name != 0 {
             addr_out(&b, h.namelen, name, (m + 8) as *mut u32);

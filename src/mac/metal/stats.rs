@@ -7,11 +7,12 @@ struct Tally {
     process: u32,
     from: f64,
     last: f64,
-    hidden: f64,
+    aside: f64,
     pictures: u32,
     card: f64,
     waited: u32,
     cpu: f64,
+    cpu_before: Option<f64>,
     threads: Vec<Thread>,
     steps: [u32; 96],
 }
@@ -20,11 +21,12 @@ static TALLY: Mutex<Tally> = Mutex::new(Tally {
     process: 0,
     from: 0.0,
     last: 0.0,
-    hidden: 0.0,
+    aside: 0.0,
     pictures: 0,
     card: 0.0,
     waited: 0,
     cpu: 0.0,
+    cpu_before: None,
     threads: vec![],
     steps: [0; 96],
 });
@@ -86,8 +88,13 @@ pub fn picture(start: f64, time: f64, waited: bool) {
     }
     let step = time - tally.last;
     tally.last = time;
-    if HIDDEN.load(Relaxed) {
-        tally.hidden += step;
+    if ASIDE.load(Relaxed) {
+        tally.aside += step;
+        tally.cpu_before.get_or_insert_with(used);
+        return;
+    }
+    if tally.goes_on() && tally.pictures == 0 {
+        tally.start(time);
         return;
     }
     tally.pictures += 1;
@@ -108,18 +115,25 @@ impl Tally {
             process: std::process::id(),
             from: time,
             last: time,
-            hidden: 0.0,
+            aside: 0.0,
             pictures: 0,
             card: 0.0,
             waited: 0,
             cpu: used(),
+            cpu_before: None,
             threads: threads(),
             steps: [0; 96],
         };
     }
 
+    fn goes_on(&mut self) -> bool {
+        let before = self.cpu_before.take();
+        self.cpu += before.map_or(0.0, |before| used() - before);
+        before.is_some()
+    }
+
     fn watched(&self) -> f64 {
-        self.last - self.from - self.hidden
+        self.last - self.from - self.aside
     }
 
     fn slow(&self) -> f64 {
@@ -148,7 +162,7 @@ impl Tally {
             self.slow(),
             self.card / n * 1e3,
             self.waited as f64 / n * 100.0,
-            (used() - self.cpu) / (time + self.hidden),
+            (self.cpu_before.unwrap_or_else(used) - self.cpu) / time,
             pages * crate::sys::page_size() as f64 / 1e6
         );
         self.say_where();
@@ -185,10 +199,10 @@ impl Tally {
     }
 }
 
-static HIDDEN: AtomicBool = AtomicBool::new(false);
+static ASIDE: AtomicBool = AtomicBool::new(false);
 
-pub fn hidden(is: bool) {
-    HIDDEN.store(is, Relaxed);
+pub fn aside(is: bool) {
+    ASIDE.store(is, Relaxed);
 }
 
 pub fn end() {

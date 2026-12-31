@@ -81,6 +81,26 @@ pub fn run_folder(part: &str) -> Option<PathBuf> {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub fn own_temporary() -> PathBuf {
+    data_dir().join("tmp/")
+}
+
+#[cfg(target_os = "linux")]
+pub fn use_own_temporary() {
+    if std::env::var_os("TMPDIR").is_some() {
+        return;
+    }
+    let folder = own_temporary();
+    let made = DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&folder);
+    if made.is_ok() {
+        std::env::set_var("TMPDIR", folder);
+    }
+}
+
 pub fn write_private(path: &Path, bytes: &[u8], sync: bool) -> std::io::Result<()> {
     let parent = path.parent().unwrap();
     if !parent.is_dir() {

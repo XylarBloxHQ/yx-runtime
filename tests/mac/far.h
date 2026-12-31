@@ -9,7 +9,6 @@ int connect(int, const void *, u32);
 int close(int);
 int atoi(const char *);
 int printf(const char *, ...);
-unsigned usleep(unsigned);
 void *memcpy(void *, const void *, size_t);
 ssize_t sendto(int, const void *, size_t, int, const void *, u32);
 ssize_t recvfrom(int, void *, size_t, int, void *, u32 *);

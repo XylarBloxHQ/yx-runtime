@@ -281,8 +281,8 @@ int main(void) {
                 bytesPerImage:16];
 
         if (getenv("HEADSET_MISSING")) {
-            draw_for(.5);
-            OK(pictures > 20 && worn() == nil);
+            UNTIL(pictures > 20);
+            OK(worn() == nil);
             _exit(bad != 0);
         }
 
@@ -295,7 +295,7 @@ int main(void) {
         WAIT("picture 800x450 red green blue white");
         NSRect whole_window = [view bounds];
         layer.drawableSize = (NSSize){whole_window.w, whole_window.h};
-        draw_for(.6);
+        WAIT("picture 1920x1080 red green blue white");
 
         mark("another room");
         give_orders("controllers 1\nhead 1.5708\nrooms 1\n");
@@ -310,8 +310,7 @@ int main(void) {
         give_orders("rooms 1\npause 1\n");
         WAIT("state stopping");
         int before = pictures;
-        draw_for(.3);
-        OK(pictures > before + 10);
+        UNTIL(pictures > before + 10);
         mark("back");
         give_orders("rooms 1\ncontrollers 1\n");
         WAIT("state focused");
@@ -322,8 +321,7 @@ int main(void) {
         UNTIL(worn() == nil);
         WAIT("session closed");
         before = pictures;
-        draw_for(.3);
-        OK(pictures > before + 10);
+        UNTIL(pictures > before + 10);
     }
     printf(bad ? "headset: %d problems\n" : "headset ok\n", bad);
     _exit(bad ? 1 : 0);

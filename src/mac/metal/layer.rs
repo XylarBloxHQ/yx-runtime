@@ -7,6 +7,7 @@ use super::*;
 use crate::mac::appkit;
 use crate::mac::appkit::ui::{now, x11};
 use crate::mac::appkit::wl::Eye;
+use crate::mac::net::far;
 use crate::mac::vr;
 
 struct Surf {
@@ -38,7 +39,20 @@ pub fn driver_knows_this_desktop() -> bool {
     })
 }
 
+const WHEN_NOBODY_LOOKS: f64 = 30.0;
+const LEAST_IN_MENUS: f64 = 120.0;
+
 impl Surf {
+    fn enough_pictures(&self) -> Option<f64> {
+        if vr::shows() {
+            None
+        } else if self.unseen.load(Relaxed) {
+            Some(WHEN_NOBODY_LOOKS)
+        } else {
+            far::only_menus().then(|| (2.0 * self.area.refresh()).max(LEAST_IN_MENUS))
+        }
+    }
+
     unsafe fn new(area: appkit::Surface) -> Result<Surf, i32> {
         if !driver_knows_this_desktop() {
             return Err(NO_SUCH_EXTENSION);
@@ -508,14 +522,14 @@ unsafe fn next(me: Id) -> Id {
             return 0;
         };
 
-        let hidden = c.surf.unseen.load(Relaxed) && !vr::shows();
-        stats::hidden(hidden);
-        if c.want.mode == 0 && hidden {
+        let enough = c.surf.enough_pictures();
+        stats::aside(enough.is_some());
+        if let (0, Some(enough)) = (c.want.mode, enough) {
             let time = now();
             let at = {
                 let mut state = c.state.lock().unwrap();
                 let at = state.due.max(time);
-                state.due = at + 1.0 / 30.0;
+                state.due = at + 1.0 / enough;
                 at
             };
             std::thread::sleep(std::time::Duration::from_secs_f64((at - time).min(0.1)));

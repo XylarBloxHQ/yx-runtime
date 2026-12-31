@@ -1152,6 +1152,7 @@ fn run_here(args: &[String]) -> ! {
         ));
     }
     let path = program(Path::new(&args[0])).unwrap_or_else(|e| fail(e));
+    crate::files::use_own_temporary();
     unsafe {
         appkit::door::prepare();
         metal::drivers::only_for_these_cards();

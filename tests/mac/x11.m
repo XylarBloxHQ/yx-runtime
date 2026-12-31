@@ -34,9 +34,11 @@ static void hold(BOOL on) {
 @end
 
 @implementation Page
+
 - (BOOL)acceptsFirstResponder {
     return YES;
 }
+
 - (void)mouseMoved:(NSEvent *)event {
     if (held) {
         turned_x += [event deltaX];
@@ -44,29 +46,37 @@ static void hold(BOOL on) {
     } else
         say(event, "moved");
 }
+
 - (void)mouseDown:(NSEvent *)event {
     say(event, "left down");
 }
+
 - (void)mouseUp:(NSEvent *)event {
     say(event, "left up");
 }
+
 - (void)rightMouseDown:(NSEvent *)event {
     say(event, "right down");
 }
+
 - (void)rightMouseUp:(NSEvent *)event {
     say(event, "right up");
 }
+
 - (void)otherMouseDown:(NSEvent *)event {
     say(event, "middle down");
 }
+
 - (void)scrollWheel:(NSEvent *)event {
     printf("wheel %g %g\n", [event scrollingDeltaX], [event scrollingDeltaY]);
     fflush(0);
 }
+
 - (void)flagsChanged:(NSEvent *)event {
     printf("flags %lx\n", [event modifierFlags] >> 16 & 31);
     fflush(0);
 }
+
 - (void)keyDown:(NSEvent *)event {
     const char *text = [[event characters] UTF8String];
     printf("key %s%s\n", text, [event isARepeat] ? " again" : "");
@@ -86,38 +96,44 @@ static void hold(BOOL on) {
     }
     if (!strcmp(text, "v")) {
         NSString *text = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
-        printf("pasted %lu %s\n", [text length],
-               [text length] < 99 ? [text UTF8String] : "(long)");
+        printf("pasted %lu %s\n", [text length], [text length] < 99 ? [text UTF8String] : "(long)");
     }
     fflush(0);
 }
+
 - (void)keyUp:(NSEvent *)event {
 }
+
 @end
 
 @interface Owner : NSObject
 @end
 
 @implementation Owner
+
 - (void)windowDidResize:(NSNotification *)note {
     NSWindow *window = [note object];
     NSRect inside = [[window contentView] bounds];
     printf("size %gx%g\n", inside.size.width, inside.size.height);
     fflush(0);
 }
+
 - (void)windowDidBecomeKey:(NSNotification *)note {
     printf("focus\n");
     fflush(0);
 }
+
 - (void)windowDidResignKey:(NSNotification *)note {
     printf("no focus\n");
     fflush(0);
 }
+
 - (BOOL)windowShouldClose:(id)window {
     printf("asked to close\n");
     fflush(0);
     exit(0);
 }
+
 @end
 
 int main(void) {

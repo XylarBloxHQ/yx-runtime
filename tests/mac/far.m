@@ -1,5 +1,7 @@
 #include "far.h"
 
+unsigned usleep(unsigned);
+
 int main(int c, char **v) {
     for (int k = 0; k < 3; k++)
         ask(3478, 1);

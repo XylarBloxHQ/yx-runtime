@@ -1,6 +1,8 @@
 #include "appkit.h"
 
 void NSLog(NSString *, ...);
+NSString *NSTemporaryDirectory(void);
+unsigned long confstr(int, char *, unsigned long);
 
 @interface NSURL : NSObject
 - (NSString *)absoluteString;
@@ -22,6 +24,9 @@ void NSLog(NSString *, ...);
                                                 backing:2
                                                   defer:NO];
     [w makeKeyAndOrderFront:nil];
+    char folder[1024] = "";
+    confstr(65537, folder, sizeof folder);
+    NSLog(@"temporary files in %@ and %s", NSTemporaryDirectory(), folder);
     NSLog(@"begun");
 }
 

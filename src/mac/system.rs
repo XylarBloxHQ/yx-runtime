@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::cpu::caller::madvise;
 use super::cpu::{block, clock, linux, signals};
+use super::foundation::temporary;
 use super::{image_at, images, native, pages};
 use crate::sys::{self, futex_wait, futex_wake, gettid};
 use crate::util::*;
@@ -842,12 +843,11 @@ apis_c! {
 
     fn confstr(n: c_int, b: *mut u8, len: usize) -> usize {
         let text = match n {
-            65537 | 65538 => "/tmp/",
-            65536 => "/tmp/",
+            65536..=65538 => temporary(),
             _ => return 0,
         };
         if !b.is_null() && len > 0 {
-            put_ansi(text, b, len as u32);
+            put_ansi(&text, b, len as u32);
         }
         text.len() + 1
     }

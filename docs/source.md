@@ -1,30 +1,48 @@
 # What each file does
 
-The code has no comments. This is what is worth knowing before changing a file; `docs/mac.md` has the rules, the tests and the settings for trying things. The reasons behind single lines are still in the commented version of the source: `git show with-comments:src/mac/objc.rs` shows a file as it was.
+The code has no comments. This is what is worth knowing before changing a file; `docs/mac.md` has the rules, the tests and the settings for trying things.
 
-## Start and Windows programs
+## Start, and what every part uses
 
 | File | What |
 |---|---|
-| `audio.rs` | Sound output: the part of WASAPI that games use, played through ALSA. YX_AUDIO picks another ALSA device, or "file:/path" writes the raw sound to a file. |
-| `crt.rs` | The C runtime (ucrtbase): stdio, strings, maths, start and exit. |
-| `d3d.rs` | DirectX 11 and DXGI on top of the OpenGL 4.6 driver. |
-| `d3d_list.rs` | Method names of each interface, in order (from the public headers) |
-| `dxbc.rs` | DirectX shader programs (DXBC, shader model 4 and 5) -> GLSL. Registers hold raw bits (uvec4); every instruction reads them as the type it needs. |
-| `files.rs` | Files and folders. C: is a private folder, Z: is the whole Linux disk. |
-| `gl.rs` | opengl32 and the WGL extensions. Windows calls go to the Linux graphics driver (EGL); each window gets an off-screen picture that is copied to the screen on SwapBuffers. `library` opens system libraries, first the system's own, then those the installer put into `~/.local/share/yx/lib`. |
+| `main.rs` | The command line: Mac and Windows programs, `--check`, and the launcher for everything else. On a Mac there is only the launcher. |
+| `programs.rs` | Decides whether a file is a Mac or a Windows program and starts the right side. |
+| `files.rs` | The folders of yx: data, settings, the home that programs see, the one for sockets while it runs, and the one for temporary files. Mac programs get a private one on the disk (`own_temporary`), because Roblox keeps hundreds of megabytes there, and `/tmp` often lies in RAM. A `TMPDIR` the user has set stays. Files only the user may read are written here, too. |
+| `library.rs` | Opens system libraries, first the system's own, then those the installer put into `~/.local/share/yx/lib`. |
+| `gl.rs` | The system's OpenGL through EGL, for the Mac and the Windows side. |
 | `gl_list.rs` | OpenGL functions, generated from the system headers: name (arguments) result |
-| `gui.rs` | user32 and gdi32: windows, messages, input and simple drawing. |
-| `json.rs` | A small JSON reader for the answers of Roblox's servers that yx itself asks for. Programs get `mac/net/json.rs`. |
-| `kernel.rs` | kernel32 and ntdll: memory, time, threads, waiting, modules, environment. |
-| `main.rs` | The command line: Mac and Windows programs, `--check`, and the launcher for everything else. |
-| `objects.rs` | Handles and everything a program can wait for. |
-| `pe.rs` | Loads PE32+ files (.exe, .dll) into memory and connects their imports. |
-| `seh.rs` | Windows exceptions: finding handlers, unwinding the stack, and turning Linux crash signals into them. |
-| `sys.rs` | The few Linux calls the runtime needs, declared by hand. |
-| `thread.rs` | Windows thread data (TEB), thread-local storage and thread start/end. |
+| `json.rs` | A small JSON reader for the answers of servers that yx itself asks for, and for the note that says which VR software is in use. Programs get `mac/net/json.rs`. |
+| `order.rs` | The memory orders for atomics. Mac programs for Intel expect that processor's strict order of writes. On ARM, "relaxed" is therefore the strictest one everywhere, so nothing depends on somebody remembering it. |
+| `sys.rs` | The few Linux calls the runtime needs, declared by hand. Also the versions for kernels that lack a call, and whether this is FreeBSD. |
 | `util.rs` | Strings, raw memory access and the table macro for Windows functions. |
-| `wayland.rs` | A small Wayland client written directly on the socket: windows, pictures, mouse and keyboard. |
+| `net/curl.rs` | HTTP through the system's libcurl, loaded when first needed. One thread moves everything: it sleeps in curl_multi_poll while nothing happens and ends after two quiet minutes. Certificates are always checked. |
+| `net/game.rs` | Name and link of a Roblox game, from Roblox's public address for it. |
+| `graphics/draw.rs` | Drawing without the graphics card: areas, pictures and text on 32-bit pixels. Used for dialogs, cursors and small images. |
+| `graphics/pen.rs` | A pen that thinks in points, for the launcher and the pages yx draws itself. Text is planned for Liberation Sans; wider fonts are made smaller, so it fits with any. |
+| `graphics/codec.rs` | Picture files. PNG is read and written here; JPEG and WebP go through the system's libraries when they are installed. |
+| `graphics/font/mod.rs` | Letters: FreeType on Linux, CoreText on a Mac. |
+| `graphics/font/freetype.rs` | Letters through the system's FreeType, with fontconfig to find the files. Loaded when text is first drawn. After the desktop's own choice come well-known families, because some systems answer "sans-serif" with a typewriter font. |
+| `apple/objc.rs`, `apple/font.rs`, `apple/picture.rs` | Only for the launcher on a Mac: sending messages to Apple's own classes, text through CoreText, and pictures for a window. |
+
+## Windows programs
+
+| File | What |
+|---|---|
+| `windows/audio.rs` | Sound output: the part of WASAPI that games use, played through ALSA. YX_AUDIO picks another ALSA device, or "file:/path" writes the raw sound to a file. |
+| `windows/crt.rs` | The C runtime (ucrtbase): stdio, strings, maths, start and exit. |
+| `windows/d3d.rs` | DirectX 11 and DXGI on top of the OpenGL 4.6 driver. |
+| `windows/d3d_list.rs` | Method names of each interface, in order (from the public headers) |
+| `windows/dxbc.rs` | DirectX shader programs (DXBC, shader model 4 and 5) -> GLSL. Registers hold raw bits (uvec4); every instruction reads them as the type it needs. |
+| `windows/files.rs` | Files and folders. C: is a private folder, Z: is the whole Linux disk. |
+| `windows/gui.rs` | user32 and gdi32: windows, messages, input and simple drawing. |
+| `windows/kernel.rs` | kernel32 and ntdll: memory, time, threads, waiting, modules, environment. |
+| `windows/objects.rs` | Handles and everything a program can wait for. |
+| `windows/pe.rs` | Loads PE32+ files (.exe, .dll) into memory and connects their imports. |
+| `windows/seh.rs` | Windows exceptions: finding handlers, unwinding the stack, and turning Linux crash signals into them. |
+| `windows/thread.rs` | Windows thread data (TEB), thread-local storage and thread start/end. |
+| `windows/wayland.rs` | A small Wayland client written directly on the socket: windows, pictures, mouse and keyboard. |
+| `windows/wgl.rs` | opengl32 and the WGL extensions. Windows calls go to the Linux graphics driver (EGL); each window gets an off-screen picture that is copied to the screen on SwapBuffers. |
 
 ## Launcher
 
@@ -33,22 +51,28 @@ The code has no comments. This is what is worth knowing before changing a file; 
 | `launcher/mod.rs` | The launcher's commands. It keeps the official, unchanged Roblox app up to date and starts it. `yx` opens its window; `yx play`, or a Play link from the website, goes straight to the app and shows the window only when there is a wait. |
 | `launcher/art.rs` | Black and white, the name as a drawing, and the logo: the blocks as an SVG and as pictures for the menus. |
 | `launcher/board.rs` | What the launcher is doing at the moment, shared between its window and the work behind it: looking for an update, downloading, starting, restarting after an update of its own, and what the button does. |
-| `launcher/check.rs` | `yx check`: which system libraries are missing, and whether there is a desktop and a graphics card that will do. `yx check all` asks for Wayland and X11 at once. The installer uses the exit code: 0 all there, 1 Roblox cannot start, 2 no desktop or card, 3 something will not work. |
-| `launcher/desk.rs` | yx in the desktop's menu, and as the program that opens the Play links of Roblox's website. It also writes the logo into the icon folders. |
-| `launcher/hardware.rs` | What the PC is made of: graphics card, processor and memory, as the kernel and Vulkan report them. `class` sorts cards by their own memory; a card that shares the RAM counts as weak. |
-| `launcher/roblox.rs` | The official Roblox app for Intel Macs, exactly as Roblox's own servers hand it out: which version is current, which one is here, and the way from one to the other. The new app is complete and checked before the old one goes away. The version before stays until the new one has shown its window. If that fails, `go_back` puts the old one back and notes the bad one, so it is not tried again. |
-| `launcher/settings.rs` | The settings file, and lifting the limit of 240 pictures a second in Roblox's own settings. |
+| `launcher/linux/check.rs` | `yx check`: which system libraries are missing, and whether there is a desktop and a graphics card that will do. `yx check all` asks for Wayland and X11 at once. The installer uses the exit code: 0 all there, 1 Roblox cannot start, 2 no desktop or card, 3 something will not work. |
+| `launcher/linux/desk.rs` | yx in the desktop's menu, and as the program that opens the Play links of Roblox's website. It also writes the logo into the icon folders. |
+| `launcher/hardware.rs` | What the computer is made of, in words, and how strong its card is. `class` sorts cards by their own memory; a card that shares the RAM counts as weak. `linux/hardware.rs` and `macos/hardware.rs` ask the system. |
+| `launcher/roblox.rs` | The official Roblox app for Macs, the one for Intel or the one for ARM, exactly as Roblox's own servers hand it out: which version is current, which one is here, and the way from one to the other. The new app is complete and checked before the old one goes away. The version before stays until the new one has shown its window. If that fails, `go_back` puts the old one back and notes the bad one, so it is not tried again. |
+| `launcher/settings.rs` | The settings file. |
 | `launcher/tune.rs` | Quality, Balanced and Max FPS: the graphics settings in Roblox's own settings file, and the file with fast flags. Only flags from the list Roblox allows. What the user had before is noted in `tuned` and comes back when no mode is chosen. A flags file that yx did not write is never touched. |
 | `launcher/wall.rs` | The launcher's picture: a wall of small lamps, black and white, on which blocks fall onto a heap. The heap turns with the mouse, opens up when that is on the button, and circles while there is work to do. |
 | `launcher/window.rs` | The launcher's window: a wall of lamps on the left, words and buttons on the right. It draws while something moves and sleeps the rest of the time. |
 | `launcher/window/pictures.rs` | Not a real test: draws the launcher and its wall picture by picture, for the README. `tests/release/pictures.py` makes the moving pictures out of them. |
 | `launcher/zip.rs` | Unpacks a .zip file into a new folder, several files at a time. Every file is checked against its checksum. |
+| `launcher/last.rs` | The last game and how it ran, read from the logs that Roblox and yx leave on the computer. |
+| `launcher/renew.rs` | yx updates itself: asks GitHub for the newest release at most every few hours, takes the program for this system, compares its checksum, starts it once to see that it runs, and only then puts it in the place of the old one. Only for a yx that came from a release: packages and builds of one's own are left alone. |
+| `launcher/report.rs` | `yx report`: versions, system, card, settings and the end of the log, with addresses, links, names and long numbers blanked out. |
+| `launcher/sha256.rs` | The checksum of a file. |
+| `launcher/linux/`, `launcher/macos/` | What differs between the systems, with the same functions in both: `pane` (the window and its input), `player` (starting and ending Roblox), `desk` (menu and Play links), `hardware`, `check`, `report`, `program` (putting a new yx in place). |
+| `launcher/macos/bundle.rs`, `launcher/macos/test_events.rs` | The app that yx is on a Mac, and clicks from a pipe for the tests there. |
 
 ## Mac runtime
 
 | File | What |
 |---|---|
-| `mac/mod.rs` | Runs macOS programs (x86-64). macOS and Linux share the same calling convention, so many functions can be handed straight to the Linux C library; the rest is translated in `system`. |
+| `mac/mod.rs` | Runs macOS programs: those for Intel on an x86-64 computer, those for Apple's own chips on an ARM one. macOS and Linux share most of the calling convention, so many functions can be handed straight to the Linux C library; the rest is translated in `system`. |
 | `mac/dispatch.rs` | Grand Central Dispatch: queues, groups, semaphores, timers and sources, data. For the other modules: `on_main` and `on_queue` run a Rust closure later; `main_fd` becomes readable when the main thread has work and `main_drain` does that work; `data_bytes` reads a dispatch_data object. Dispatch objects keep their fields at +16. Global queues hand their work to one small pool of threads. |
 | `mac/ext.rs` | Linux C library functions that `system` wraps under the same name. |
 | `mac/objc.rs` | Objective-C: classes, messages, reference counts, weak references, blocks and properties. |
@@ -57,6 +81,21 @@ The code has no comments. This is what is worth knowing before changing a file; 
 | `mac/trace.rs` | Finding out what a program asks of us: YX_TRACE=file puts a small gate in front of every function that programs get from us. The gate counts calls between the test commands `trace on` and `trace off NAME`; the counts go to file.NAME, one line per function and calling place. Without the variable nothing is put in between. |
 | `mac/unwind.rs` | Exceptions: walks the stack frame by frame and asks each function's personality function what to do. Nothing is prepared at the start: a frame's description is looked up in the file's own tables when an exception passes through. Mac functions have a compact word (`__unwind_info`), Linux ones and a few Mac ones DWARF instructions. The `_Unwind_*` names below serve Mac programs, `cxx` and Rust's own library; system libraries keep the system's unwinder. |
 | `mac/boost.rs` | While a game runs, asks the desktop's power service for full speed and tells GameMode, if they are there. Both are released when the program ends. `YX_BOOST=1` does it for any program. |
+| `mac/pages.rs` | Large memory pages for programs that want full speed: 2 MB instead of 4 KB, so the processor looks up addresses less often. |
+
+## Processors
+
+`mac/cpu/intel` and `mac/cpu/arm` have the same files with the same functions; `mac/cpu/mod.rs` picks one and keeps the memory for small pieces of code that are made at run time.
+
+| File | What |
+|---|---|
+| `arguments.rs`, `long.rs`, `names.rs` | Functions with any number of arguments. On ARM, macOS puts all of them on the stack and Linux the first ones into registers, so lists are written anew before Linux gets them. `long double` is 80 bits on Intel and 64 bits in Mac programs for ARM. |
+| `message.rs`, `block.rs`, `stubs.rs`, `trace.rs`, `caller.rs`, `called.rs` | Assembly for objc_msgSend, for the small functions made at run time, and for C++ functions whose result or `this` lies in another register. |
+| `jump.rs`, `leave.rs`, `tries.rs`, `unwind.rs` | setjmp, contexts, calls that an exception may leave, and steps through the stack. |
+| `signals.rs`, `crash.rs`, `linux.rs` | Registers as macOS and Linux write them down when a signal comes. |
+| `missing.rs` (ARM) | Instructions that Apple's chips have and other ARM processors lack. The kernel stops at them, and yx computes their result. |
+| `string.rs` | Where std::string keeps its length. It differs between the two. |
+| `clock.rs`, `facts.rs` | The processor's own clock, its name and what it can do. |
 
 ## Foundation and CoreFoundation
 
@@ -123,31 +162,27 @@ The code has no comments. This is what is worth knowing before changing a file; 
 |---|---|
 | `mac/graphics/mod.rs` | CoreGraphics, CoreText and ImageIO, as far as programs on this side need them. |
 | `mac/graphics/cg.rs` | CoreGraphics objects: color spaces, colors, pictures, data providers and drawing contexts. |
-| `mac/graphics/codec.rs` | Picture files. PNG is read and written here; JPEG and WebP go through the system's libraries when they are installed. |
-| `mac/graphics/draw.rs` | Drawing without the graphics card: areas, pictures and text on 32-bit pixels. Used for dialogs, cursors and small images. |
-| `mac/graphics/font.rs` | Letters through the system's FreeType, with fontconfig to find the files. Loaded when text is first drawn. After the desktop's own choice come well-known families, because some systems answer "sans-serif" with a typewriter font. |
 | `mac/graphics/io.rs` | ImageIO: reading and writing picture files (PNG, JPEG, WebP). |
-| `mac/graphics/pen.rs` | A pen that thinks in points, for the launcher and the pages yx draws itself. Text is planned for Liberation Sans; wider fonts are made smaller, so it fits with any. |
 
 ## Metal
 
 | File | What |
 |---|---|
-| `mac/metal/mod.rs` | Metal on Vulkan 1.4, with descriptor heaps where the driver has them. The way of a draw: objc_msgSend goes straight to a method in `render`, which writes into the encoder's own tables and records into its own Vulkan command buffer. Nothing is locked or allocated on that path. Textures and samplers are numbers in one global descriptor heap; a draw pushes the numbers and buffer addresses that changed (`Render::flush`). |
+| `mac/metal/mod.rs` | Metal on Vulkan 1.3 or newer, with descriptor heaps where the driver has them. The way of a draw: objc_msgSend goes straight to a method in `render`, which writes into the encoder's own tables and records into its own Vulkan command buffer. Nothing is locked or allocated on that path. Textures and samplers are numbers in one global descriptor heap; a draw pushes the numbers and buffer addresses that changed (`Render::flush`). |
 | `mac/metal/classic.rs` | For drivers without descriptor heaps (NVIDIA before 595, Mesa before 26.2): one descriptor set holds all textures and samplers, and shaders find theirs in it by the same numbers. The numbers lie in the push constants, where a heap would look for them, so everything else stays as it is; only the finished SPIR-V is rewritten here. |
 | `mac/metal/desc.rs` | Descriptor objects: plain data behind properties. The encoders and pipelines read the Rust fields directly. |
 | `mac/metal/device.rs` | The device object: finds the card, answers what it can do, and makes everything else. |
 | `mac/metal/drivers.rs` | Which graphics drivers get loaded. On a PC with only NVIDIA cards and NVIDIA's own kernel driver, the others stay out: Mesa and LLVM would take memory for nothing. |
 | `mac/metal/encode.rs` | Command queues, command buffers, and the encoders for copies and compute. Drawing is in `render`. |
 | `mac/metal/format.rs` | Pixel and vertex formats. |
-| `mac/metal/layer.rs` | CAMetalLayer: a swapchain on the layer's Wayland surface. `nextDrawable` waits for a free picture; the submit thread shows it. The swapchain is made anew when the drawable size, the format or the kind of synchronisation changes, and goes away with its last drawable. |
+| `mac/metal/layer.rs` | CAMetalLayer: a swapchain on the layer's Wayland surface. `nextDrawable` waits for a free picture; the submit thread shows it. The swapchain is made anew when the drawable size, the format or the kind of synchronisation changes, and goes away with its last drawable. `enough_pictures` holds pictures back that nobody would notice: 30 a second for a window out of sight, and twice the screen's rate in Roblox's menus, which would otherwise be drawn thousands of times a second. In a game nothing is held back. |
 | `mac/metal/memory.rs` | Memory: large blocks from the driver, cut into pieces of whole 256-byte units. Every buffer block is one big Vulkan buffer, so making a Metal buffer creates nothing in the driver. Buffers of 1 MB and more in main memory get blocks of their own, and blocks there that stay empty for five seconds go back to the system. |
 | `mac/metal/pace.rs` | Low delay: the next picture starts just in time instead of standing in line for the card. Programs limit how many pictures wait for the card by listening for finished ones. When the card is the slow part, one or two always wait, and each shows what the player did that much earlier. Here the news that a picture is finished comes a little later: just early enough that the work for the next one arrives before the card runs dry. No thread is stopped that could hold a lock. How early that is, the last pictures say (`need`): the time from the news until the next work was there, plus the error in the guess of when the card would be done. When the processor or the screen is the slow part, nothing is held back. |
 | `mac/metal/pipeline.rs` | Pipelines, what they are made of, and the cache on disk that makes them quick the second time. |
 | `mac/metal/render.rs` | Drawing. Setters filter what is already set and either record at once (state) or mark a table entry (resources); a draw pushes the marked entries and records one command. |
 | `mac/metal/resource.rs` | Buffers, textures, samplers, heaps and the descriptor heap that shaders find textures in. |
 | `mac/metal/shader.rs` | Shader libraries, functions, and the classes of everything made of them. Push data (256 bytes): buffer addresses where the translator put them, then one word per texture and sampler. The vertex stage owns bytes 0..96, the fragment stage the rest, compute everything. What does not fit goes into a table. |
-| `mac/metal/stats.rs` | Numbers for the log, so that a game can be judged afterwards: every five minutes how many pictures a second there were, how even they came and what the slow part was, and for one picture where the card's time went. In between it costs a few additions per picture. |
+| `mac/metal/stats.rs` | Numbers for the log, so that a game can be judged afterwards: every five minutes how many pictures a second there were, how even they came and what the slow part was, and for one picture where the card's time went. In between it costs a few additions per picture. Menus and the time a window was hidden are left out (`aside`). |
 | `mac/metal/sync.rs` | What happens after `commit`. One thread hands the work to the driver and puts barriers between encoders, another one waits for the card and calls the completion handlers. Both start with the first commit and sleep when there is nothing. Barriers: the encoders only note what they touch; the order is known here. Textures that shaders or render passes write are followed exactly (`Track`). Everything else is written by copies or compute shaders and read by anyone: such writes are made visible to all readers once, before the next encoder that draws or computes; and a copy waits for earlier readers with the help of `Stamps` (the number of the last encoder that used it). |
 
 ## Vulkan
@@ -155,6 +190,16 @@ The code has no comments. This is what is worth knowing before changing a file; 
 | File | What |
 |---|---|
 | `mac/vk/mod.rs` | The Vulkan functions we use, declared by hand and loaded at run time from libvulkan.so.1. Names are Vulkan's without "Vk"/"vk". Handles: `usize` for instance, device, queue and command buffer, `u64` (H) for the rest. `cargo test vulkan_header` compares every structure's size and type number with the system's header. |
+
+## VR
+
+Roblox's Mac app has no VR code, so it cannot draw a world for two eyes. yx shows its picture on a large screen in the headset.
+
+| File | What |
+|---|---|
+| `mac/vr/mod.rs` | The headset. Vulkan is set up the way the VR software wants it (`Headset`), on the card the headset hangs on. One thread keeps the headset's own rhythm. For each of its pictures, the game's newest one is copied once, straight from the game's commands (`draw`), into a picture of the headset: no waiting, and no copy for pictures nobody would see. Behind the screen lies a dark picture for both eyes, because some VR software expects one from every program. The queue of the graphics card belongs to both threads, so `queue` is a lock while VR runs and costs nothing otherwise. The screen stands where the player looked at the start, and again after both sticks were pressed for a second. |
+| `mac/vr/controls.rs` | The controllers in the hands as one gamepad, `Pad::worn` in `mac/iokit/pads.rs`. Bindings for Touch, Index, Vive, Windows Mixed Reality and simple controllers; other ones get them from the VR software. |
+| `mac/vr/openxr.rs` | The OpenXR functions that yx uses, declared by hand. It finds the VR software through its `active_runtime.json` and asks it directly, without the usual loader library. `cargo test official_header` compares every structure's size and type number with the official header. |
 
 ## Metal shaders to SPIR-V
 
@@ -181,7 +226,7 @@ The code has no comments. This is what is worth knowing before changing a file; 
 | `mac/posix/kq.rs` | kqueue on top of epoll: the queue number is the epoll file itself. Files are watched directly; timers, user events, processes, signals, changes of a file and mach ports each get a small file of their own. |
 | `mac/posix/mach.rs` | Mach: ports and messages inside this process, semaphores, clocks, memory, threads. |
 | `mac/posix/net.rs` | Sockets and names: other family and option numbers, a length byte in every address, other message layouts. |
-| `mac/posix/ports.rs` | Port rights, also between processes. A right that leaves the process is one end of a socket pair: the receive right keeps the other end. So the kernel itself says when all senders or the receiver are gone, also after a crash, and nobody has to wait in the background. Named services are abstract sockets, only for the same user. |
+| `mac/posix/ports.rs` | Port rights, also between processes. A right that leaves the process is one end of a socket pair: the receive right keeps the other end. So the kernel itself says when all senders or the receiver are gone, also after a crash, and nobody has to wait in the background. Named services are sockets in the user's own runtime folder. |
 | `mac/posix/signal.rs` | Signals: other numbers, other sets, other details for the handler. |
 | `mac/posix/spawn.rs` | Starting programs. Mac programs start through this one again; UUIDs live here too. |
 | `mac/posix/text.rs` | Text: standard I/O files, checked string functions, character tables, language settings, the system log. |
@@ -212,9 +257,8 @@ The code has no comments. This is what is worth knowing before changing a file; 
 |---|---|
 | `mac/net/mod.rs` | NSURLSession and friends (`session`, on `curl`), cookies (`cookies`), the keychain (`keychain`, through the desktop's password store on `dbus`), SystemConfiguration and Network (`links`, straight from the kernel). `far`: how far away the game server is. |
 | `mac/net/cookies.rs` | Cookies: what servers set, which ones go with a request, and a file so that the user stays logged in, like on a Mac. The file can hold a login, so only the user can read it, and no value is ever printed. |
-| `mac/net/curl.rs` | HTTP through the system's libcurl, loaded when first needed. One thread moves everything: it sleeps in curl_multi_poll while nothing happens and ends after two quiet minutes. Certificates are always checked. |
 | `mac/net/dbus.rs` | A small D-Bus client: enough to call the desktop's services (passwords, notifications) and to hear their signals. |
-| `mac/net/far.rs` | How far away the game server is. Roblox chooses it, by times that the app measures itself: one small question (STUN) to each of its locations. Those times and the first answer of a game server are read along here; nothing is sent, held back or changed. The log gets both numbers, and the player a word when the server is clearly farther away than the nearest location. |
+| `mac/net/far.rs` | How far away the game server is. Roblox chooses it, by times that the app measures itself: one small question (STUN) to each of its locations. Those times and the first answer of a game server are read along here; nothing is sent, held back or changed. The log gets both numbers, and the player a word when the server is clearly farther away than the nearest location. It also knows whether a game is running at all (`only_menus`): five packets a second that belong to neither a name lookup nor a location are one, and ten seconds without any end it. |
 | `mac/net/games.rs` | Asks Roblox's public addresses for a game's servers: public ones, those with friends, private ones. The last two need the login the app stored; it goes to `games.roblox.com` only and is never printed. |
 | `mac/net/json.rs` | NSJSONSerialization: JSON to Foundation objects and back. |
 | `mac/net/keychain.rs` | The keychain (SecItem...) for passwords. They go to the desktop's password store (Secret Service: GNOME Keyring, KWallet, KeePassXC) when one is running, otherwise into ~/.local/share/yx/keychain/passwords, a file only the user can read but which is not encrypted. YX_KEYCHAIN=file always takes the file. These are logins: values never appear in a message or a log. |
@@ -231,7 +275,7 @@ The code has no comments. This is what is worth knowing before changing a file; 
 | `mac/iokit/ff.rs` | ForceFeedback: effects of joysticks and wheels, handed to the kernel. Not tried with a real device yet. |
 | `mac/iokit/gc.rs` | GameController: controllers whose Linux driver knows the layout (Xbox, PlayStation, Switch and compatible), and CoreHaptics for their two motors. Programs may ask for values at any time, or leave a block that is called on the main queue after a change. |
 | `mac/iokit/hid.rs` | HID manager, devices, elements and values for joysticks and controllers. Values come from the kernel's input events, raw reports from hidraw, which only opens if the user has the right to it. Callbacks run on the run loop the program chose. |
-| `mac/iokit/pads.rs` | Game controllers of the PC: what is plugged in (/sys/class/input), what is pressed (/dev/input), rumble. One thread sleeps until a controller sends something or a file appears in /dev/input. It starts when a program first asks. Nothing is grabbed, and mice and keyboards are never opened. YX_INPUT names a folder with recorded "sys" and "dev" for tests. |
+| `mac/iokit/pads.rs` | Game controllers of the PC: what is plugged in (/sys/class/input), what is pressed (/dev/input), rumble. One thread sleeps until a controller sends something or a file appears in /dev/input. It starts when a program first asks. Nothing is grabbed, and mice and keyboards are never opened. YX_INPUT names a folder with recorded "sys" and "dev" for tests. The controllers of a VR headset come from `mac/vr` and are kept apart (`worn`). |
 
 ## C++ library
 

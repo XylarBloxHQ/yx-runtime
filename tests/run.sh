@@ -3,6 +3,7 @@ cd "$(dirname "$0")/.." || exit
 yx=${YX:-target/release/yx}
 PROCESSOR=${PROCESSOR:-x86_64}
 bad=0
+export TMPDIR="${TMPDIR:-/tmp}"
 home=$(mktemp -d)
 trap 'rm -rf "$home"' EXIT
 

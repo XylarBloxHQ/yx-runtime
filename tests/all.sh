@@ -40,6 +40,7 @@ start tests/mac/gl.sh gl pad
 start tests/mac/glwin.sh
 start tests/mac/metal.sh
 start tests/mac/metal.sh metalwin
+start tests/mac/menus.sh
 start tests/mac/headset.sh
 start tests/mac/servers.sh
 start tests/mac/boost.sh

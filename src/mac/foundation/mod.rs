@@ -99,6 +99,7 @@ pub use data::*;
 pub use date::{date, languages, time_of};
 pub use dict::*;
 pub use exception::*;
+pub use files::temporary;
 pub use kvc::{did_change, will_change};
 pub use notify::post;
 pub use number::*;
