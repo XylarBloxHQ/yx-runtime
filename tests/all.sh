@@ -39,7 +39,6 @@ start tests/mac/gl.sh gl pad
 start tests/mac/glwin.sh
 start tests/mac/metal.sh
 start tests/mac/metal.sh metalwin
-start tests/mac/sound.sh
 start tests/mac/servers.sh
 start tests/mac/boost.sh
 start tests/mac/x11.sh
@@ -61,6 +60,7 @@ wait
 
 start tests/mac/pace.sh
 start tests/mac/gl.sh audio
+start tests/mac/sound.sh
 start tests/mac/far.sh
 wait
 

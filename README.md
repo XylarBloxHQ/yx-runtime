@@ -158,7 +158,7 @@ The last two lines come from single short sessions of 12 and 36 seconds, so take
 | RAM there, all processes together | 0.6 GB | 1.3 GB |
 | Processor there | 5 % of a core | 6 to 7 % of a core |
 
-yx 0.1.2 needs less memory there than 0.1.1: 547 MB instead of 586 MB, the middle of 3 starts each.
+yx 0.1.2 is as fast (0.8 s, the middle of 20 starts) and needs less memory there than 0.1.1: 547 MB instead of 586 MB, the middle of 3 starts each.
 
 Fps in games have not been compared yet, and neither has Sober. Both will be added here when they are measured.
 
