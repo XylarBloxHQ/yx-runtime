@@ -32,7 +32,7 @@ unsafe extern "C" fn note(gate: *const Gate, fp: usize) {
         3 => (read_at(r(1)), r(2)),
         _ => (0, 0),
     };
-    let main = getpid() == ext_gettid();
+    let main = getpid() as u32 == crate::sys::gettid();
     SEEN.lock()
         .unwrap()
         .get_or_insert_default()
@@ -49,11 +49,6 @@ unsafe extern "C" fn note(gate: *const Gate, fp: usize) {
         ))
         .or_insert((0, [r(1), r(2), r(3), r(4)]))
         .0 += 1;
-}
-
-extern "C" {
-    #[link_name = "gettid"]
-    fn ext_gettid() -> i32;
 }
 
 #[unsafe(naked)]

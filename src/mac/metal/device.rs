@@ -342,6 +342,7 @@ unsafe fn open() -> Option<Gpu> {
         } else {
             1 << 30
         };
+        let main_memory = types(&[(14, 1, 0), (6, 1, 0), (6, 0, 0)]);
         let pools = [
             (
                 memory::Kind::Device,
@@ -351,10 +352,7 @@ unsafe fn open() -> Option<Gpu> {
                 memory::Kind::Bar,
                 types(&[(7, 0, large), (6, 9, 0), (6, 0, 0)]),
             ),
-            (
-                memory::Kind::Host,
-                types(&[(14, 1, 0), (6, 1, 0), (6, 0, 0)]),
-            ),
+            (memory::Kind::Host, main_memory.clone()),
             (
                 memory::Kind::Image,
                 types(&[(1, 2, 0), (1, 0, 0), (0, 0, 0)]),
@@ -363,6 +361,7 @@ unsafe fn open() -> Option<Gpu> {
                 memory::Kind::Window,
                 types(&[(7, 0, 0), (6, 9, 0), (6, 0, 0)]),
             ),
+            (memory::Kind::Large, main_memory),
         ];
         let bar = m.types[pools[1].1[0] as usize].flags & 1 != 0;
         let bart = pools[1].1[0];

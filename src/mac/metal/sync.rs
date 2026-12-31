@@ -1267,6 +1267,7 @@ unsafe fn done_loop() {
     let g = gpu();
     let sem = TIMELINE.load(Acquire);
     let mut reached = 0;
+    let mut tidied = 0.0;
     loop {
         let (value, done) = {
             let mut s = DONE.0.lock().unwrap();
@@ -1297,6 +1298,10 @@ unsafe fn done_loop() {
             }
         }
         let now = crate::mac::appkit::ui::now();
+        if now - tidied > 1.0 {
+            tidied = now;
+            memory::give_back_unused(now);
+        }
         match done {
             Done::Cmd(c) => {
                 let n = (*data_of::<Cmd>(c)).pace;

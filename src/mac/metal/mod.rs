@@ -213,7 +213,7 @@ struct Gpu {
     memory: vk::PhysicalDeviceMemoryProperties,
     vram: u64,
     bar: bool,
-    pools: [Mutex<memory::Pool>; 5],
+    pools: [Mutex<memory::Pool>; 6],
     heaps: resource::Heaps,
     zero: u64,
     zero_buffer: Handle,

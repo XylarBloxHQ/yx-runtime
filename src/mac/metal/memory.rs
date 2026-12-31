@@ -1,4 +1,5 @@
 use super::*;
+use crate::mac::appkit::ui::now;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -7,6 +8,7 @@ pub enum Kind {
     Host,
     Image,
     Window,
+    Large,
 }
 
 pub struct Block {
@@ -16,6 +18,16 @@ pub struct Block {
     pub map: usize,
     size: u64,
     alone: bool,
+    empty_since: f64,
+}
+
+impl Block {
+    unsafe fn destroy(self) {
+        if self.buffer != 0 {
+            vk::DestroyBuffer(gpu().dev, self.buffer, 0);
+        }
+        vk::FreeMemory(gpu().dev, self.mem, 0);
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -63,6 +75,8 @@ impl Alloc {
 const NO: u32 = !0;
 const UNIT: u64 = 256;
 const BINS: usize = 248;
+const LARGE: u64 = 1 << 20;
+const KEPT_EMPTY: f64 = 5.0;
 
 #[derive(Clone, Copy)]
 struct Piece {
@@ -207,6 +221,7 @@ impl Pool {
             map: 0,
             size,
             alone,
+            empty_since: 0.0,
         };
         if buffers {
             let i = vk::BufferCreateInfo {
@@ -311,7 +326,8 @@ impl Pool {
             }
             None => {
                 let need = n as u64 * UNIT;
-                let alone = one.is_some() || need > max / 4;
+                let large = self.kind == Kind::Large;
+                let alone = one.is_some() || !large && need > max / 4;
                 let first = if self.kind == Kind::Host {
                     4 << 20
                 } else {
@@ -319,7 +335,7 @@ impl Pool {
                 };
                 let s = if one.is_some() {
                     size
-                } else if alone {
+                } else if alone || large {
                     need.next_multiple_of(1 << 16)
                 } else {
                     (self.total / 2)
@@ -421,6 +437,12 @@ impl Pool {
             return;
         }
 
+        if matches!(self.kind, Kind::Host | Kind::Large) {
+            self.blocks[piece.block].as_mut().unwrap().empty_since = now();
+            self.link(i);
+            return;
+        }
+
         let block = self.blocks[piece.block].as_ref().unwrap();
         let another = || {
             self.pieces.iter().enumerate().any(|(k, q)| {
@@ -431,19 +453,55 @@ impl Pool {
             self.link(i);
             return;
         }
-        let b = self.blocks[piece.block].take().unwrap();
+        self.take(i, piece.block).destroy();
+    }
+
+    fn take(&mut self, i: u32, block: usize) -> Block {
         self.spare.push(i);
-        self.total -= b.size;
-        if b.buffer != 0 {
-            vk::DestroyBuffer(gpu().dev, b.buffer, 0);
+        let block = self.blocks[block].take().unwrap();
+        self.total -= block.size;
+        *block
+    }
+
+    fn take_unused(&mut self, now: f64) -> Vec<Block> {
+        let unused: Vec<u32> = (0..self.pieces.len() as u32)
+            .filter(|i| {
+                let piece = &self.pieces[*i as usize];
+                piece.free
+                    && piece.prev == NO
+                    && piece.next == NO
+                    && self.blocks[piece.block]
+                        .as_ref()
+                        .is_some_and(|block| now - block.empty_since > KEPT_EMPTY)
+            })
+            .collect();
+        unused
+            .into_iter()
+            .map(|i| {
+                self.unlink(i);
+                self.take(i, self.pieces[i as usize].block)
+            })
+            .collect()
+    }
+}
+
+pub unsafe fn give_back_unused(now: f64) {
+    for kind in [Kind::Host, Kind::Large] {
+        let unused = gpu().pools[kind as usize].lock().unwrap().take_unused(now);
+        for block in unused {
+            block.destroy();
         }
-        vk::FreeMemory(gpu().dev, b.mem, 0);
     }
 }
 
 const BUFFER_USE: u32 = 0x201ff;
 
 pub unsafe fn buffer(kind: Kind, size: u64, align: u64) -> Option<Alloc> {
+    let kind = if kind == Kind::Host && size >= LARGE {
+        Kind::Large
+    } else {
+        kind
+    };
     gpu().pools[kind as usize]
         .lock()
         .unwrap()
@@ -486,6 +544,7 @@ fn pieces() {
         map: 0,
         size: 1 << 24,
         alone: false,
+        empty_since: 0.0,
     })));
     let i = p.piece(Piece {
         block: 0,
@@ -547,4 +606,10 @@ fn pieces() {
         .map(|x| x.1.count)
         .collect();
     assert_eq!(f, [1 << 16]);
+
+    p.total = 1 << 24;
+    let emptied = p.blocks[0].as_ref().unwrap().empty_since;
+    assert!(p.take_unused(emptied + KEPT_EMPTY / 2.0).is_empty());
+    assert_eq!(p.take_unused(emptied + KEPT_EMPTY * 2.0).len(), 1);
+    assert!(p.blocks[0].is_none() && p.total == 0 && p.find(1, 1, !0).is_none());
 }

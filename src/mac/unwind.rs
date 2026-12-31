@@ -5,8 +5,30 @@ use std::sync::{OnceLock, RwLock};
 use crate::util::*;
 
 extern "C" {
-    fn _dl_find_object(pc: usize, o: *mut [usize; 16]) -> c_int;
+    fn dl_iterate_phdr(
+        f: unsafe extern "C" fn(*const ProgramHeaders, usize, usize) -> c_int,
+        search: usize,
+    ) -> c_int;
     fn rust_eh_personality();
+}
+
+#[repr(C)]
+struct ProgramHeaders {
+    base: usize,
+    name: usize,
+    list: usize,
+    count: u16,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Object {
+    start: usize,
+    table: usize,
+}
+
+struct Search {
+    pc: usize,
+    found: Option<Object>,
 }
 
 type Regs = [usize; 17];
@@ -309,18 +331,66 @@ unsafe fn search(list: &[[usize; 3]], pc: usize) -> Option<Frame> {
     }
 }
 
+unsafe extern "C" fn holds(headers: *const ProgramHeaders, _: usize, search: usize) -> c_int {
+    const LOADED: u32 = 1;
+    const UNWIND_TABLE: u32 = 0x6474_e550;
+    let (headers, search) = (&*headers, &mut *(search as *mut Search));
+    let parts = (0..headers.count as usize).map(|i| {
+        let part = headers.list + i * 56;
+        let address = headers.base + read_at::<usize>(part + 16);
+        (
+            read_at::<u32>(part),
+            address,
+            address + read_at::<usize>(part + 40),
+        )
+    });
+    let loaded = || parts.clone().filter(|part| part.0 == LOADED);
+    if !loaded().any(|(_, start, end)| (start..end).contains(&search.pc)) {
+        return 0;
+    }
+    search.found = parts
+        .clone()
+        .find(|part| part.0 == UNWIND_TABLE)
+        .map(|(_, table, _)| Object {
+            start: loaded().map(|part| part.1).min().unwrap_or(0) & !4095,
+            table,
+        });
+    1
+}
+
+unsafe fn search_objects(pc: usize) -> Option<Object> {
+    let mut search = Search { pc, found: None };
+    dl_iterate_phdr(holds, &raw mut search as usize);
+    search.found
+}
+
+unsafe fn ask_loader(find: usize, pc: usize) -> Option<Object> {
+    let mut answer = [0usize; 16];
+    let find: unsafe extern "C" fn(usize, *mut [usize; 16]) -> c_int = std::mem::transmute(find);
+    (find(pc, &mut answer) == 0).then_some(Object {
+        start: answer[1],
+        table: answer[4],
+    })
+}
+
+fn loader_function() -> usize {
+    static FIND: OnceLock<usize> = OnceLock::new();
+    *FIND.get_or_init(|| {
+        let loader = crate::gl::library("ld-linux-x86-64.so.2");
+        crate::gl::symbol(loader, "_dl_find_object")
+    })
+}
+
+unsafe fn object(pc: usize) -> Option<Object> {
+    match loader_function() {
+        0 => search_objects(pc),
+        find => ask_loader(find, pc),
+    }
+}
+
 unsafe fn linux(pc: usize) -> Option<Frame> {
     static OWN: OnceLock<usize> = OnceLock::new();
-    let object = |pc: usize| {
-        let mut o = [0; 16];
-        if _dl_find_object(pc, &mut o) == 0 {
-            Some(o)
-        } else {
-            None
-        }
-    };
-    let o = object(pc)?;
-    let t = o[4];
+    let Object { start, table: t } = object(pc)?;
     if t == 0 || read_at::<[u8; 4]>(t) != [1, 0x1b, 3, 0x3b] {
         return None;
     }
@@ -331,7 +401,7 @@ unsafe fn linux(pc: usize) -> Option<Frame> {
     if pc >= frame.end {
         return None;
     }
-    if *OWN.get_or_init(|| object(linux as *const () as usize).map_or(0, |o| o[1])) != o[1]
+    if *OWN.get_or_init(|| object(linux as *const () as usize).map_or(0, |o| o.start)) != start
         || cfg!(panic = "abort") && frame.person == rust_eh_personality as *const () as usize
     {
         frame.person = 0;
@@ -1046,6 +1116,24 @@ mod tests {
             .parse::<usize>()
             .unwrap()
             * 4
+    }
+
+    #[test]
+    fn both_searches_agree() {
+        unsafe {
+            let find = loader_function();
+            if find == 0 {
+                return;
+            }
+            for name in ["malloc", "sin", "dlopen", "_Unwind_Resume"] {
+                let pc = crate::mac::native(name) + 4;
+                let object = search_objects(pc);
+                assert!(object.is_some() && object == ask_loader(find, pc), "{name}");
+            }
+            let own = both_searches_agree as *const () as usize;
+            assert_eq!(search_objects(own), ask_loader(find, own));
+            assert_eq!(search_objects(8), None);
+        }
     }
 
     #[test]

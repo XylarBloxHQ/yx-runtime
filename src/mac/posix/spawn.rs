@@ -6,6 +6,8 @@ use crate::mac::system::{open_flags, to_mac};
 use crate::sys;
 use crate::util::*;
 
+const NOT_SUPPORTED: c_int = 38;
+
 mod c {
     use std::ffi::c_int;
 
@@ -34,7 +36,6 @@ mod c {
 
         pub fn posix_spawn_file_actions_addclose(a: usize, f: c_int) -> c_int;
         pub fn posix_spawn_file_actions_adddup2(a: usize, f: c_int, t: c_int) -> c_int;
-        pub fn posix_spawn_file_actions_addchdir_np(a: usize, p: *const std::ffi::c_char) -> c_int;
         pub fn posix_spawnattr_init(a: usize) -> c_int;
         pub fn posix_spawnattr_destroy(a: usize) -> c_int;
         pub fn posix_spawnattr_setflags(a: usize, f: i16) -> c_int;
@@ -163,7 +164,15 @@ unsafe fn start(
             Act::Close(f) => c::posix_spawn_file_actions_addclose(fa, *f),
             Act::Dup(f, t) => c::posix_spawn_file_actions_adddup2(fa, *f, *t),
             Act::Keep(f) => c::posix_spawn_file_actions_adddup2(fa, *f, *f),
-            Act::Chdir(p) => c::posix_spawn_file_actions_addchdir_np(fa, p.as_ptr()),
+            Act::Chdir(p) => {
+                let change = crate::mac::native("posix_spawn_file_actions_addchdir_np");
+                if change == 0 {
+                    c::posix_spawn_file_actions_destroy(fa);
+                    c::posix_spawnattr_destroy(ta);
+                    return to_mac(NOT_SUPPORTED);
+                }
+                crate::gl::c!(change, (usize, *const std::ffi::c_char) -> c_int, fa, p.as_ptr())
+            }
         };
     }
     if at_.flags & 0x4000 != 0 {
