@@ -745,6 +745,8 @@ pub fn unwatch_on(l: Id, id: u64) -> bool {
 
 type Shared = (i32, fn() -> bool, fn(bool));
 
+const NOTHING_TO_WATCH: i32 = -1;
+
 static SHARED: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
 
 pub fn watch_shared(fd: i32, before: fn() -> bool, after: fn(bool)) {
@@ -878,28 +880,22 @@ unsafe fn sleep(l: Id, main: bool, until: u64) -> Option<bool> {
             .collect()
     };
     let first = polls.len();
-    let shared: Vec<Shared> = if run_loop.main.load(Relaxed) {
-        SHARED
-            .lock()
-            .unwrap()
-            .iter()
-            .copied()
-            .filter(|s| {
-                let ok = s.1();
-                if !ok {
-                    until = 0;
-                }
-                ok
-            })
-            .collect()
+    let shared = if run_loop.main.load(Relaxed) {
+        SHARED.lock().unwrap().clone()
     } else {
         vec![]
     };
-    polls.extend(shared.iter().map(|s| Poll {
-        fd: s.0,
-        want: 1,
-        got: 0,
-    }));
+    for (fd, may_sleep, _) in &shared {
+        let quiet = may_sleep();
+        if !quiet {
+            until = 0;
+        }
+        polls.push(Poll {
+            fd: if quiet { *fd } else { NOTHING_TO_WATCH },
+            want: 1,
+            got: 0,
+        });
+    }
     if main {
         polls.push(Poll {
             fd: dispatch::main_fd(),
