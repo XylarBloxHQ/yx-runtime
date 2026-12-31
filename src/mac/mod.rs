@@ -14,6 +14,7 @@ pub mod misc;
 pub mod net;
 pub mod objc;
 pub mod opengl;
+mod pages;
 pub mod posix;
 pub mod system;
 pub mod trace;
@@ -996,6 +997,9 @@ pub fn load(path: &Path) -> Fallible<usize> {
                 (segment.memory_size + 0xfff) & !0xfff,
                 segment.prot & 7,
             );
+            if segment.prot & PROT_EXEC != 0 {
+                pages::large_for_code(segment.address + slide, segment.memory_size);
+            }
         }
         let name = CString::new(path.to_string_lossy().as_bytes()).unwrap();
         IMAGES.lock().unwrap()[id] = Box::leak(Box::new(Image {

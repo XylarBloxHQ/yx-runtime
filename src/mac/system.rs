@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicI32, AtomicU32, AtomicUsize};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use super::{image_at, images, native};
+use super::{image_at, images, native, pages};
 use crate::sys::{self, futex_wait, futex_wake, gettid};
 use crate::util::*;
 
@@ -868,14 +868,18 @@ apis_c! {
 
     fn mmap(a: *mut c_void, n: usize, p: c_int, f: c_int, fd: c_int, o: i64) -> *mut c_void {
         let anon = f & 0x1000 != 0;
-        sys::mmap(
+        let place = sys::mmap(
             a,
             n,
             p,
             (f & 0x13) | if anon { 0x20 } else { 0 } | if f & 0x40 != 0 { 0x4000 } else { 0 },
             if anon { -1 } else { fd },
             o,
-        )
+        );
+        if anon && place != sys::MAP_FAILED {
+            pages::large_for_memory(place as usize, n);
+        }
+        place
     }
 
     fn confstr(n: c_int, b: *mut u8, len: usize) -> usize {

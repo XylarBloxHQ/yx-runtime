@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use super::net::dbus::{text_value, Bus, Val};
 
 const POWER_PATH: &str = "/org/freedesktop/UPower/PowerProfiles";
@@ -39,8 +41,13 @@ fn tell_game_mode() {
     }
 }
 
+pub fn wanted() -> bool {
+    static WANTED: OnceLock<bool> = OnceLock::new();
+    *WANTED.get_or_init(|| std::env::var("YX_BOOST").as_deref() == Ok("1"))
+}
+
 pub fn start() {
-    if std::env::var("YX_BOOST").as_deref() != Ok("1") {
+    if !wanted() {
         return;
     }
     std::thread::spawn(|| {

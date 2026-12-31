@@ -63,6 +63,7 @@ pub struct StackT {
 
 pub const PROT_NONE: c_int = 0;
 pub const PROT_RW: c_int = 3;
+pub const PROT_EXEC: c_int = 4;
 pub const PROT_RWX: c_int = 7;
 pub const MAP_PRIVATE_ANON: c_int = 0x22;
 pub const MAP_NORESERVE: c_int = 0x4000;
