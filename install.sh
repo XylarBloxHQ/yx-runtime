@@ -3,7 +3,9 @@ set -eu
 
 repo=usbstarzz-ux/yx
 from=${YX_FROM:-https://github.com/$repo/releases/latest/download}
-rust=https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init
+scripts=${YX_SCRIPTS:-https://raw.githubusercontent.com/$repo/main}
+processor=$(uname -m)
+rust=https://static.rust-lang.org/rustup/dist/$processor-unknown-linux-gnu/rustup-init
 programs=${XDG_BIN_HOME:-$HOME/.local/bin}
 own_data=${XDG_DATA_HOME:-$HOME/.local/share}/yx
 own_libraries=$own_data/lib
@@ -222,8 +224,8 @@ build_yx() {
 get_yx() {
     if [ "${YX_SOURCE:-no}" = no ]; then
         say "Downloading yx"
-        fetch yx-linux-x86_64.tar.gz
-        tar -xzf "$work/yx-linux-x86_64.tar.gz" -C "$work"
+        fetch "yx-linux-$processor.tar.gz"
+        tar -xzf "$work/yx-linux-$processor.tar.gz" -C "$work"
         ! "$work/yx" --version > /dev/null 2>&1 || return 0
         say "The ready-made yx does not start here, so it is built from source. This takes some minutes"
     else
@@ -234,12 +236,12 @@ get_yx() {
 }
 
 get_ready_made_libraries() {
-    fetch yx-libraries-x86_64.tar.gz
+    fetch "yx-libraries-$processor.tar.gz"
     mkdir -p "$own_data"
     chmod 700 "$own_data"
     rm -rf "${own_libraries:?}"
     mkdir "$own_libraries"
-    tar -xzf "$work/yx-libraries-x86_64.tar.gz" -C "$own_libraries"
+    tar -xzf "$work/yx-libraries-$processor.tar.gz" -C "$own_libraries"
 }
 
 something_is_missing() {
@@ -248,10 +250,24 @@ something_is_missing() {
     [ $status = 1 ] || [ $status = 3 ]
 }
 
+use_the_installer_for() {
+    curl -fsSL "$scripts/install-$1.sh" | sh
+    exit
+}
+
 main() {
-    [ "$(uname -s) $(uname -m)" = "Linux x86_64" ] || stop "yx runs on 64-bit Intel and AMD PCs with Linux"
+    case "$(uname -s) $processor" in
+        "Linux x86_64") loader=/lib64/ld-linux-x86-64.so.2 ;;
+        "Linux aarch64")
+            [ "${YX_ARM_CHECKED:-no}" = yes ] || use_the_installer_for arm
+            loader=/lib/ld-linux-aarch64.so.1
+            ;;
+        Darwin*) use_the_installer_for mac ;;
+        FreeBSD*) use_the_installer_for bsd ;;
+        *) stop "yx needs a 64-bit Intel, AMD or ARM computer with Linux, macOS or FreeBSD" ;;
+    esac
     [ -z "${SUDO_USER:-}" ] || stop "start this without sudo. It asks for your password when it needs it"
-    [ -e /lib64/ld-linux-x86-64.so.2 ] || [ -e /etc/NIXOS ] || stop "yx needs glibc, and this system uses another C library"
+    [ -e $loader ] || [ -e /etc/NIXOS ] || stop "yx needs glibc, and this system uses another C library"
     system=$(find_system)
     [ $system != nixos ] || stop "on NixOS, follow the steps at https://github.com/$repo#nixos"
 
