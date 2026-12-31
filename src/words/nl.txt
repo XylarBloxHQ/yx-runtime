@@ -1,0 +1,260 @@
+Ongeveer 170 MB, van de servers van Roblox zelf.
+yx {} is er en start de volgende keer.
+yx {} is uit.
+yx vindt geen VR-software. Installeer eerst SteamVR, Monado of WiVRn.
+De bureaubladinstellingen zijn niet te veranderen: {}
+Roblox {} is up-to-date.
+Er staat een update klaar. Die komt bij de volgende start.
+Bijgewerkt naar Roblox {}.
+De update is mislukt. 'Spelen' probeert het opnieuw.
+Roblox bijwerken
+Roblox bijwerken: {} van {} MB
+Roblox bijwerken: uitpakken, {} %
+Downloaden
+Downloaden: {} van {} MB
+Uitpakken
+Roblox is al open
+Roblox draait, maar geeft geen antwoord.
+Roblox draait nog van voor de laatste update van yx. Zie je het venster niet, start het dan opnieuw.
+Vorige Roblox sluiten
+De nieuwe Roblox ging niet open.
+Roblox {} proberen
+OpenGL proberen
+{} met {} GB
+{}, deelt het RAM
+Geen die Vulkan 1.3 kan
+{}, {} kernen, {} threads
+{}, {} kernen
+{} GB
+Dat heb je zelf gekozen.
+De snelste manier voor jouw videokaart.
+VR-brillen hebben Vulkan nodig.
+yx vond geen videokaart met een driver voor Vulkan 1.3.
+Vulkan heeft een nieuwere driver nodig: NVIDIA 550, Mesa 24.0 of later.
+Roblox startte hier niet met Vulkan, dus gebruikt yx OpenGL.
+Je hebt de graphics in het menu van Roblox op automatisch gezet, en dat telt.
+Je hebt in het menu van Roblox graphics {} ingesteld, en dat telt.
+Wat je in het menu van Roblox instelt, telt.
+Deze pc heeft kracht over.
+Meer zou te veel zijn voor de videokaart.
+Meer zou te veel zijn voor de processor.
+Voor meer is meer geheugen nodig.
+Niet hoger, omdat je ooit graphics {} instelde in het menu van Roblox. Kies opnieuw Auto om dat op te heffen.
+Geleerd van je laatste games.
+Een eerste gok. yx leert van elke game.
+De NVIDIA-driver is versie {}. Vanaf 550 kan yx Vulkan gebruiken, en dat is sneller.
+Met een nieuwere videodriver kan yx Vulkan gebruiken, en dat is sneller.
+Je NVIDIA-kaart draait op de vrije driver. De driver van NVIDIA zelf is sneller in games.
+Je scherm draait op {} Hz maar kan tot {}. Zet het hoger in de beeldscherminstellingen.
+Je pc staat op energie besparen. Kies gebalanceerd of prestaties in de energie-instellingen.
+De processor staat vast op de laagste snelheid (governor powersave). Schedutil of performance is beter voor games.
+Er is maar {} GB geheugen vrij. Sluit andere programma's, zoals de browser, voordat je speelt.
+Deze pc heeft weinig geheugen, dus sluit de browser terwijl je speelt.
+De laptop draait op de accu, dus 60 fps is genoeg voor yx. Sluit hem aan voor volle snelheid.
+In je games remt de videokaart. Scherpte op Auto helpt het meest.
+In je games remt de videokaart.
+In je games remt de processor. Minder programma's naast de game helpt meer dan minder scherpte.
+Je laatste games
+Na je volgende game zie je hier hoe snel die liep.
+Een game
+{} fps gemiddeld, 1% low {}, {} min
+gemiddeld
+1% low
+Spelen
+Graphics
+Snelheid
+Online
+Systeem
+Roblox tonen
+Roblox herstarten
+Opnieuw proberen
+Installeer en speel
+Een moment
+Roblox is open
+Dat is niet gelukt
+Klaar om te spelen
+Roblox is er nog niet
+Terug naar {}
+Auto
+Kwaliteit
+Gebalanceerd
+Max fps
+Menu van Roblox
+Gekozen voor deze pc
+Je hardware bekijken
+Graphics {} van 10
+Automatische Roblox-graphics
+Graphics uit Roblox' menu
+Modus
+Tekent met
+Scherpte
+Doel
+Hoe Roblox eruitziet, en wat dat kost.
+Wat vind jij belangrijk?
+Voor de meesten het beste. yx meet je pc en leert van je games: eerst soepel, dan zo mooi als het kan.
+Zo mooi als je pc kan bij 60 fps. Voor rustige, mooie games en voor sterke videokaarten.
+Ziet er goed uit en houdt kracht over. Stiller en koeler, en stabiel in drukke games.
+Zo weinig mogelijk effecten. Voor shooters, voor snelle schermen en voor zwakke pc's.
+yx verandert niets. De graphics uit het menu van Roblox tellen, en yx voegt niets toe.
+Hoe ver wil je kijken?
+Alleen wat dichtbij is
+De meeste fps. Dingen in de verte zie je niet.
+Zo ver als je pc kan
+Je ziet tegenstanders van ver. Kost wat fps.
+Waarmee moet yx tekenen?
+Auto: hier Vulkan
+Auto: hier OpenGL
+yx kijkt naar je videokaart en de driver en neemt wat het beste werkt. Start Vulkan niet, dan gaat het verder met OpenGL.
+Het snelst. Voor videokaarten vanaf ongeveer 2015, met een NVIDIA-driver vanaf 550 of Mesa vanaf 24.0.
+Voor oudere videokaarten, en als er met Vulkan iets verkeerd uitziet. Op de meeste pc's trager.
+Nu: {}. {}
+Onder 100 % tekent de game een kleiner beeld, dat yx groter en scherper maakt. Dat helpt zwakke videokaarten en 4K-schermen het meest. Auto doet het alleen zolang je videokaart het niet bijhoudt.
+Hoe snel Roblox draait, en wat het afremt.
+Tips voor deze pc
+Deze pc
+Videokaart
+Processor
+Geheugen
+Scherm
+Driver
+Gemeten
+videokaart {}, processor {} (1.00 is een RTX 5050 met een Ryzen 7 7800X3D)
+processor {} (1.00 is een Ryzen 7 7800X3D)
+Bezig met meten
+Meet mijn pc
+Onbeperkt
+Als het scherm
+Framerate
+Onbeperkt reageert het snelst. Een limiet maakt de pc stiller en koeler, waardoor een laptop in lange games sneller kan blijven.
+Framerate in de game tonen
+Fps, 1% low en hoe druk de videokaart is. Kan ook met Shift+F8.
+Accu sparen
+60 fps zolang de laptop op de accu draait, en volle snelheid aan de stekker.
+Servers, voicechat en links van de website.
+Welke servers?
+Bij mij in de buurt
+yx zoekt een server in jouw regio voordat de game verbindt, voor een betere ping. Vrienden, privéservers en links naar een bepaalde server blijven zoals ze zijn.
+Wat Roblox kiest
+yx zoekt geen andere server. Roblox beslist alleen.
+Microfoon voor voicechat
+Voicechat werkt alleen als het aanstaat in je Roblox-account. 'Vragen' betekent dat yx het je één keer vraagt, als Roblox voor het eerst wil luisteren.
+Vragen
+Toestaan
+Nooit
+'Spelen'-links van de website openen
+Als je op roblox.com op 'Spelen' drukt, opent de game in yx.
+Hoe yx start, de taal en de updates.
+Wat moet yx openen?
+De launcher
+Dit venster. Het sluit als Roblox opent.
+Roblox
+Meteen naar Roblox. 'yx launcher' haalt dit venster terug.
+Allebei
+Roblox opent, en dit venster blijft ernaast staan.
+Waar wil je spelen?
+In een venster
+Op je scherm, zoals altijd.
+In een VR-bril
+Op een groot scherm voor je, en op je bureaublad. Heeft SteamVR, Monado of WiVRn nodig.
+Zoals het systeem
+Taal
+De taal van yx. Roblox zelf volgt je systeem en je account.
+yx up-to-date houden
+yx zoekt zelf naar nieuwe versies en neemt ze over. Roblox blijft altijd up-to-date.
+Info
+nog niet geïnstalleerd
+Gemaakt door
+yx en niemand anders
+Onafhankelijk
+Niet gemaakt of goedgekeurd door Roblox.
+Updates zoeken
+Roblox starten
+Mag Roblox je microfoon gebruiken?
+Het is voor voicechat: andere spelers kunnen je horen. Je kunt je antwoord veranderen in yx, onder 'Online'.
+Niet toestaan
+Klik nog eens om te bevestigen
+Typ een naam en druk op Enter
+Meer tonen
+Roblox kent deze game niet.
+Servers
+Winkel
+Spelers nu: {}
+spelen nu
+bezoeken
+vinden het leuk
+Maker
+door {}
+Tot {} spelers  ·  bijgewerkt {}
+Passes
+{} keer behaald
+Badges
+Verlaten
+Meedoen
+Eigenaar
+Forum
+leden
+Games
+Leden: {}
+Rollen
+Jouw community's
+Hier is nog niets.
+Vrienden
+Volgers
+Volgend
+Verzoeken
+Nog niemand.
+Geen vriendschapsverzoeken.
+Afwijzen
+Accepteren
+Mensen zoeken
+Namen hebben minstens drie letters.
+Niemand heet zo.
+Privéservers
+Je hebt er nog geen in deze game. Open hem in je browser om er een te maken.
+Servers met je vrienden
+Openbare servers
+Op dit moment speelt niemand dit.
+leeg
+{} van {} spelers
+goede verbinding
+matige verbinding
+zwakke verbinding
+{} ms ping gemiddeld
+Roblox antwoordde niet op tijd.
+Roblox is niet bereikbaar.
+Roblox gaf een onbegrijpelijk antwoord.
+Roblox toont dit alleen als je bent ingelogd.
+Roblox wil eerst een veiligheidscontrole. Doe die in je browser.
+Roblox staat dit niet toe.
+Roblox kent deze pagina niet.
+Roblox wil een korte pauze voor de volgende poging.
+Roblox antwoordde met fout {}.
+Bezoeken: {}
+Deze speler houdt de inventaris privé.
+Van jou
+{} Robux
+Deze game verkoopt geen passes.
+Passes koop je op de pagina van Roblox zelf, in je browser.
+Profiel
+Inventaris
+Favorieten
+Alles bekijken
+Speelt {}
+In een game
+In Studio
+Vriend verwijderen
+Vriend toevoegen
+Ontvolgen
+Volgen
+vrienden
+volgers
+volgend
+Meespelen
+@{}  ·  sinds {}
+Dit account is geblokkeerd.
+Vrienden ({})
+Community's
+Laden…
+Openen in browser
+Vernieuwen
+Terug

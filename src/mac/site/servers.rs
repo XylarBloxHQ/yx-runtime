@@ -19,7 +19,7 @@ pub fn private(page: &Where, service: &Service, _: &str) -> Answer {
 
 pub fn friends(page: &Where, service: &Service, _: &str) -> Answer {
     let place = place_of(&game(page, service)?);
-    let servers = games::servers(service, place, Kind::Friends)?;
+    let servers = games::servers(service, place, Kind::Friends).unwrap_or_default();
     if servers.is_empty() {
         return Ok(Found::default());
     }

@@ -43,9 +43,10 @@ start tests/mac/metal.sh
 start tests/mac/metal.sh metalwin
 start tests/mac/sharp.sh
 start env YX_LAYOUTS=on tests/mac/metal.sh layouts
+start tests/mac/language.sh
 start tests/mac/menus.sh
 start tests/mac/headset.sh
-start tests/mac/servers.sh
+start tests/mac/site.sh
 start tests/mac/boost.sh
 start tests/mac/x11.sh
 start env DESK=x11 tests/mac/appkit.sh appkit

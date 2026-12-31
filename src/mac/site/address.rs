@@ -90,6 +90,10 @@ pub fn encoded(text: &str) -> String {
 }
 
 impl Where {
+    pub fn has_extras(&self) -> bool {
+        matches!(self, Where::Profile(_) | Where::Game(_) | Where::Group(_))
+    }
+
     pub fn read(page: &str) -> Option<Where> {
         let rest = SITES.iter().find_map(|site| page.strip_prefix(site))?;
         let (rest, mark) = rest.split_once('#').unwrap_or((rest, ""));

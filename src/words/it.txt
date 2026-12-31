@@ -1,0 +1,260 @@
+Circa 170 MB, dai server di Roblox.
+yx {} è pronto e parte la prossima volta.
+È uscito yx {}.
+yx non trova nessun software VR. Installa prima SteamVR, Monado o WiVRn.
+Le impostazioni del desktop non si possono cambiare: {}
+Roblox {} è aggiornato.
+Un aggiornamento è pronto. Arriva al prossimo avvio.
+Aggiornato a Roblox {}.
+L'aggiornamento non è riuscito. «Gioca» ci riprova.
+Aggiorno Roblox
+Aggiorno Roblox: {} di {} MB
+Aggiorno Roblox: estrazione, {} %
+Scarico
+Scarico: {} di {} MB
+Estrazione
+Roblox è già aperto
+Roblox è in esecuzione, ma non risponde.
+Roblox è aperto da prima dell'ultimo aggiornamento di yx. Se non vedi la sua finestra, riavvialo.
+Chiudo il Roblox precedente
+Il nuovo Roblox non si è aperto.
+Provo Roblox {}
+Provo OpenGL
+{} con {} GB
+{}, condivide la RAM
+Nessuna che supporti Vulkan 1.3
+{}, {} core, {} thread
+{}, {} core
+{} GB
+L'hai scelto tu.
+Il modo più veloce per la tua scheda grafica.
+I visori VR hanno bisogno di Vulkan.
+yx non ha trovato schede grafiche con un driver per Vulkan 1.3.
+Vulkan richiede un driver più recente: NVIDIA 550, Mesa 24.0 o successivi.
+Qui Roblox non è partito con Vulkan, quindi yx usa OpenGL.
+Hai messo la grafica in automatico nel menu di Roblox, e vale quello.
+Hai impostato grafica {} nel menu di Roblox, e vale quello.
+Vale ciò che imposti nel menu di Roblox.
+Questo PC ha potenza da vendere.
+Di più sarebbe troppo per la scheda grafica.
+Di più sarebbe troppo per il processore.
+Per di più servirebbe più memoria.
+Non più in alto, perché una volta hai impostato grafica {} nel menu di Roblox. Scegli di nuovo Auto per togliere il limite.
+Imparato dalle tue ultime partite.
+Una prima stima. yx impara da ogni partita.
+Il driver NVIDIA è alla versione {}. Dalla 550 yx può usare Vulkan, che è più veloce.
+Con un driver grafico più recente yx potrebbe usare Vulkan, che è più veloce.
+La tua scheda NVIDIA usa il driver libero. Quello di NVIDIA è più veloce nei giochi.
+Il tuo schermo va a {} Hz ma arriva fino a {}. Alzalo nelle impostazioni dello schermo.
+Il tuo PC è in risparmio energetico. Scegli bilanciato o prestazioni nelle impostazioni di energia.
+Il processore è bloccato alla velocità minima (governor powersave). Per giocare è meglio schedutil o performance.
+Sono liberi solo {} GB di memoria. Chiudi altri programmi, come il browser, prima di giocare.
+Questo PC ha poca memoria, quindi chiudi il browser mentre giochi.
+Il portatile va a batteria, quindi a yx bastano 60 fps. Collegalo per la massima velocità.
+Nelle tue partite frena la scheda grafica. La nitidezza su Auto aiuta più di tutto.
+Nelle tue partite frena la scheda grafica.
+Nelle tue partite frena il processore. Chiudere programmi aiuta più che abbassare la nitidezza.
+Le tue ultime partite
+Dopo la prossima partita vedi qui quanto andava veloce.
+Un gioco
+{} fps in media, 1% low {}, {} min
+media
+1% low
+Gioca
+Grafica
+Velocità
+Online
+Sistema
+Mostra Roblox
+Riavvia Roblox
+Riprova
+Installa e gioca
+Un momento
+Roblox è aperto
+Non ha funzionato
+Pronto a giocare
+Roblox non è ancora qui
+Torna a {}
+Auto
+Qualità
+Bilanciato
+FPS max
+Menu di Roblox
+Scelto per questo PC
+Leggo il tuo hardware
+Grafica {} di 10
+Grafica automatica di Roblox
+Grafica dal menu di Roblox
+Modalità
+Disegna con
+Nitidezza
+Obiettivo
+Che aspetto ha Roblox, e quanto costa.
+Che cosa conta per te?
+La scelta migliore per quasi tutti. yx misura il tuo PC e impara dalle tue partite: prima fluido, poi più bello possibile.
+Bello quanto può il tuo PC a 60 fps. Per giochi lenti e belli e per schede grafiche potenti.
+Bello, con potenza di riserva. Più silenzioso e fresco, e stabile nei giochi affollati.
+Meno effetti possibile. Per gli sparatutto, gli schermi veloci e i PC deboli.
+yx non cambia nulla. Vale la grafica scelta nel menu di Roblox, e yx non aggiunge niente.
+Quanto lontano vuoi vedere?
+Solo ciò che è vicino
+Il massimo degli fps. Le cose lontane non si vedono.
+Fin dove può il tuo PC
+Vedi gli avversari da lontano. Costa qualche fps.
+Con che cosa deve disegnare yx?
+Auto: qui Vulkan
+Auto: qui OpenGL
+yx guarda la tua scheda grafica e il suo driver e prende ciò che funziona meglio. Se Vulkan non parte, continua con OpenGL.
+Il più veloce. Per schede grafiche dal 2015 circa in poi, con driver NVIDIA dal 550 o Mesa dal 24.0.
+Per schede grafiche più vecchie, e se con Vulkan qualcosa si vede male. Più lento su quasi tutti i PC.
+Ora: {}. {}
+Sotto il 100 % il gioco disegna un'immagine più piccola, e yx la ingrandisce e la rende nitida. Aiuta soprattutto le schede grafiche deboli e gli schermi 4K. Auto lo fa solo finché la tua scheda grafica non tiene il passo.
+Quanto va veloce Roblox, e che cosa lo frena.
+Consigli per questo PC
+Questo PC
+Scheda grafica
+Processore
+Memoria
+Schermo
+Driver
+Misurato
+scheda grafica {}, processore {} (1.00 è una RTX 5050 con un Ryzen 7 7800X3D)
+processore {} (1.00 è un Ryzen 7 7800X3D)
+Misuro
+Misura il mio PC
+Senza limite
+Come lo schermo
+Fps
+Senza limite reagisce più in fretta. Un limite rende il PC più silenzioso e fresco, e così un portatile può restare più veloce nelle partite lunghe.
+Mostra gli fps nel gioco
+Fps, 1% low e quanto lavora la scheda grafica. Funziona anche con Shift+F8.
+Risparmia batteria
+60 fps finché il portatile va a batteria, e massima velocità quando è collegato.
+Server, chat vocale e link dal sito.
+Quali server?
+Vicino a me
+yx cerca un server nella tua regione prima di collegarsi, per un ping migliore. Amici, server privati e link a un certo server restano come sono.
+Quello che sceglie Roblox
+yx non cerca un altro server. Decide solo Roblox.
+Microfono per la chat vocale
+La chat vocale funziona solo se è attiva nel tuo account Roblox. «Chiedi» vuol dire che yx te lo chiede una volta, quando Roblox vuole ascoltare per la prima volta.
+Chiedi
+Consenti
+Mai
+Apri i link «Gioca» del sito
+Quando premi «Gioca» su roblox.com, il gioco si apre in yx.
+Come si avvia yx, la sua lingua e i suoi aggiornamenti.
+Che cosa deve aprire yx?
+Il launcher
+Questa finestra. Si chiude quando si apre Roblox.
+Roblox
+Dritto in Roblox. «yx launcher» riporta questa finestra.
+Tutti e due
+Roblox si apre, e questa finestra resta accanto.
+Dove vuoi giocare?
+In una finestra
+Sul tuo schermo, come sempre.
+In un visore VR
+Su un grande schermo davanti a te e sul desktop. Richiede SteamVR, Monado o WiVRn.
+Come il sistema
+Lingua
+La lingua di yx. Roblox segue il tuo sistema e il tuo account.
+Tieni yx aggiornato
+yx cerca le proprie nuove versioni e le installa. Roblox è sempre aggiornato.
+Informazioni
+non ancora installato
+Fatto da
+yx e nessun altro
+Indipendente
+Non creato né approvato da Roblox.
+Cerco aggiornamenti
+Avvio Roblox
+Roblox può usare il tuo microfono?
+Serve per la chat vocale: gli altri giocatori possono sentirti. Puoi cambiare idea in yx, sotto «Online».
+Non consentire
+Clicca ancora per confermare
+Scrivi un nome e premi Invio
+Mostra altro
+Roblox non conosce questo gioco.
+Server
+Negozio
+In gioco: {}
+in gioco
+visite
+piace
+Creatore
+di {}
+Fino a {} giocatori  ·  aggiornato {}
+Pass
+ottenuto {} volte
+Badge
+Esci
+Unisciti
+Proprietario
+Forum
+membri
+Giochi
+Membri: {}
+Ruoli
+Le tue community
+Qui non c'è ancora niente.
+Amici
+Follower
+Seguiti
+Richieste
+Ancora nessuno.
+Nessuna richiesta di amicizia.
+Rifiuta
+Accetta
+Trova persone
+I nomi hanno almeno tre lettere.
+Nessuno si chiama così.
+Server privati
+In questo gioco non ne hai ancora. Aprilo nel browser per crearne uno.
+Server con i tuoi amici
+Server pubblici
+Al momento non ci gioca nessuno.
+vuoto
+{} di {} giocatori
+connessione buona
+connessione media
+connessione debole
+{} ms di ping medio
+Roblox non ha risposto in tempo.
+Roblox non è raggiungibile.
+Roblox ha dato una risposta senza senso.
+Roblox lo mostra solo se hai fatto l'accesso.
+Roblox vuole prima un controllo di sicurezza. Fallo nel tuo browser.
+Roblox non lo permette.
+Roblox non conosce questa pagina.
+Roblox vuole una breve pausa prima di riprovare.
+Roblox ha risposto con l'errore {}.
+Visite: {}
+Questo giocatore tiene privato l'inventario.
+È tuo
+{} Robux
+Questo gioco non vende pass.
+I pass si comprano sulla pagina di Roblox, nel tuo browser.
+Profilo
+Inventario
+Preferiti
+Vedi tutto
+Gioca a {}
+In un gioco
+In Studio
+Rimuovi amico
+Aggiungi amico
+Non seguire più
+Segui
+amici
+follower
+seguiti
+Unisciti al gioco
+@{}  ·  dal {}
+Questo account è bannato.
+Amici ({})
+Community
+Carico…
+Apri nel browser
+Ricarica
+Indietro

@@ -396,6 +396,13 @@ pub fn advances(name: &str, bold: bool, size: f64, text: &str) -> Vec<f64> {
     })
 }
 
+pub fn can_draw(name: &str, letter: char) -> bool {
+    with(name, false, 20.0, |mut face| unsafe {
+        face.load(letter, PLAIN).is_some()
+    })
+    .unwrap_or(true)
+}
+
 pub fn width(name: &str, bold: bool, size: f64, text: &str) -> f64 {
     advances(name, bold, size, text)
         .last()

@@ -21,7 +21,25 @@ macro_rules! languages {
     };
 }
 
-languages!("en" "English");
+languages!(
+    "en" "English",
+    "de" "Deutsch",
+    "es" "Español",
+    "fr" "Français",
+    "id" "Bahasa Indonesia",
+    "it" "Italiano",
+    "nl" "Nederlands",
+    "pl" "Polski",
+    "pt-BR" "Português (Brasil)",
+    "ru" "Русский",
+    "tr" "Türkçe",
+    "uk" "Українська",
+    "vi" "Tiếng Việt",
+    "ja" "日本語",
+    "ko" "한국어",
+    "zh-CN" "简体中文",
+    "zh-TW" "繁體中文",
+);
 
 #[derive(Clone, Copy)]
 pub struct Language(&'static Words);
@@ -76,12 +94,11 @@ impl Language {
     pub fn of_the_system() -> Language {
         static FOUND: OnceLock<Language> = OnceLock::new();
         *FOUND.get_or_init(|| {
-            let language = Language::for_locale(&locale()).unwrap_or(USUAL);
-            if language.can_be_written() {
-                language
-            } else {
-                USUAL
-            }
+            let wanted = wanted_by_the_system();
+            let mut known = wanted
+                .iter()
+                .filter_map(|locale| Language::for_locale(locale));
+            known.find(|one| one.can_be_written()).unwrap_or(USUAL)
         })
     }
 
@@ -106,27 +123,53 @@ impl Language {
 }
 
 #[cfg(target_os = "macos")]
-fn locale() -> String {
+fn wanted_by_the_system() -> Vec<String> {
     use crate::apple::objc::{class, in_a_pool, send, text_of, Id};
     in_a_pool(|| unsafe {
         let languages = send!(class("NSLocale"), "preferredLanguages", () -> Id);
-        text_of(send!(languages, "firstObject", () -> Id))
+        let count = send!(languages, "count", () -> usize);
+        (0..count)
+            .map(|place| text_of(send!(languages, "objectAtIndex:", (usize) -> Id, place)))
+            .collect()
     })
 }
 
 #[cfg(not(target_os = "macos"))]
-fn locale() -> String {
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
+pub fn wanted_by_the_system() -> Vec<String> {
+    wanted_by(|name| std::env::var(name).ok())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn wanted_by(value_of: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    let main = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
-        .filter_map(|name| std::env::var(name).ok())
+        .filter_map(&value_of)
         .find(|value| !value.is_empty())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let without_letters = main.split(['.', '@']).next().unwrap_or("");
+    if matches!(without_letters, "" | "C" | "POSIX") {
+        return vec![];
+    }
+    let list = value_of("LANGUAGE").unwrap_or_default();
+    let mut wanted: Vec<String> = vec![];
+    for locale in list.split(':').chain([&*main]) {
+        let locale = locale.split(['.', '@']).next().unwrap_or("");
+        let locale = locale.replace('_', "-");
+        if !matches!(&*locale, "" | "C" | "POSIX") && !wanted.contains(&locale) {
+            wanted.push(locale);
+        }
+    }
+    wanted
 }
 
 static CHOSEN: AtomicUsize = AtomicUsize::new(0);
 
 pub fn choose(language: Option<Language>) {
-    let language = language.unwrap_or_else(Language::of_the_system);
+    let language = match language {
+        Some(language) if language.can_be_written() => language,
+        Some(_) => USUAL,
+        None => Language::of_the_system(),
+    };
     let place = Language::all().position(|other| other == language);
     CHOSEN.store(place.unwrap_or(0), Relaxed);
 }
@@ -266,6 +309,32 @@ mod tests {
         assert_eq!(code("C.UTF-8"), None);
         assert_eq!(code("xx"), None);
         assert_eq!(code(""), None);
+        assert_eq!(code("de_AT.UTF-8@euro"), Some("de"));
+        assert_eq!(code("pt_PT"), Some("pt-BR"));
+        assert_eq!(code("zh-Hant-HK"), Some("zh-TW"));
+        assert_eq!(code("zh_CN.UTF-8"), Some("zh-CN"));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn languages_the_system_asks_for() {
+        let wanted = |values: &[(&str, &str)]| {
+            let value = |name: &str| {
+                let found = values.iter().find(|(other, _)| *other == name);
+                found.map(|(_, value)| value.to_string())
+            };
+            super::wanted_by(value).join(" ")
+        };
+        assert_eq!(wanted(&[]), "");
+        assert_eq!(wanted(&[("LANG", "de_DE.UTF-8")]), "de-DE");
+        assert_eq!(wanted(&[("LC_ALL", ""), ("LANG", "pt_BR")]), "pt-BR");
+        assert_eq!(
+            wanted(&[("LC_MESSAGES", "ja_JP"), ("LANG", "de_DE")]),
+            "ja-JP"
+        );
+        let list = ("LANGUAGE", "sv:de_DE:en");
+        assert_eq!(wanted(&[list, ("LANG", "de_DE.UTF-8")]), "sv de-DE en");
+        assert_eq!(wanted(&[list, ("LANG", "C.UTF-8")]), "");
     }
 
     #[test]
