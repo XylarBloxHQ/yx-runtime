@@ -1506,7 +1506,8 @@ unsafe fn put(
     let (sub, at_, extent) = place(texture, &region, level, slice);
     let (l, h) = pitch(&texture.format, row, picture, &region.size);
     let n = bytes(&texture.format, &region.size, row, picture);
-    let Some(buffer) = memory::buffer(Kind::Host, n as u64, 256) else {
+    let on_the_way = if gpu().bar { Kind::Bar } else { Kind::Host };
+    let Some(buffer) = memory::buffer(on_the_way, n as u64, 256) else {
         return;
     };
     std::ptr::copy_nonoverlapping(pointer as *const u8, buffer.map() as *mut u8, n);

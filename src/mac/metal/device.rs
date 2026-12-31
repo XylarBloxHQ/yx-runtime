@@ -109,6 +109,7 @@ unsafe fn instance(check: bool) -> Result<usize, String> {
         return Err(format!("Vulkan does not start ({result})"));
     }
     vk::load_instance(inst);
+    drivers::all_welcome();
     if check {
         let mut h = 0;
         vk::CreateDebugUtilsMessengerEXT(

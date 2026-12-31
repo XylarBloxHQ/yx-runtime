@@ -1149,6 +1149,7 @@ fn run_here(args: &[String]) -> ! {
     let path = program(Path::new(&args[0])).unwrap_or_else(|e| fail(e));
     unsafe {
         appkit::door::prepare();
+        metal::drivers::only_for_these_cards();
         boost::start();
         system::thread_start();
         boot();

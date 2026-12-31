@@ -12,6 +12,7 @@ use crate::{call_block, msg};
 mod desc;
 mod classic;
 mod device;
+pub mod drivers;
 mod encode;
 mod format;
 mod layer;
