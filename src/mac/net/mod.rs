@@ -2,6 +2,7 @@ pub mod cookies;
 pub mod curl;
 pub mod dbus;
 pub mod far;
+pub mod games;
 pub mod json;
 pub mod keychain;
 pub mod links;

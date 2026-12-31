@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use super::*;
 use crate::mac::foundation::{array, error_with, items, mutable_array, url_text};
 use crate::mac::graphics::{Rect, Size};
+use crate::mac::net::games::universe_of;
 use crate::msg;
 
 const WHY: &str = "yx has no web view yet, so this page cannot be shown inside the app.";
@@ -46,7 +47,7 @@ unsafe fn closer(me: Id) -> Id {
     object
 }
 
-unsafe fn listen(me: Id, on: bool) {
+unsafe fn listen(me: Id, ear: Id) {
     let w = msg!(me, "window", () -> Id);
     if w == 0 {
         return;
@@ -61,11 +62,11 @@ unsafe fn listen(me: Id, on: bool) {
     let mine = now == w
         || now == me
         || responds(now, "isDescendantOf:") && msg!(now, "isDescendantOf:", (Id) -> i8, me) != 0;
-    if on {
+    if ear != 0 {
         if !mine {
             set(me, "before", now);
         }
-        msg!(w, "makeFirstResponder:", (Id) -> i8, me);
+        msg!(w, "makeFirstResponder:", (Id) -> i8, ear);
     } else {
         let old = get(me, "before");
         if old != 0 && mine {
@@ -73,6 +74,10 @@ unsafe fn listen(me: Id, on: bool) {
         }
         set(me, "before", 0);
     }
+}
+
+pub unsafe fn close_around(view: Id) {
+    close(msg!(view, "superview", () -> Id));
 }
 
 unsafe fn close(me: Id) {
@@ -85,7 +90,7 @@ unsafe fn close(me: Id) {
 pub unsafe fn finish(windows: &[Id]) {
     unsafe fn go(object: Id) {
         if msg!(object, "isKindOfClass:", (Class) -> i8, class("WKWebView")) != 0
-            && get(object, "sent") != 0
+            && (get(object, "sent") != 0 || get(object, "servers") != 0)
         {
             return close(object);
         }
@@ -245,6 +250,40 @@ unsafe fn delegate(me: Id, q: &str) -> Id {
     }
 }
 
+unsafe fn tell_loaded(me: Id) {
+    let navigation = objc_autorelease(create(class("WKNavigation")));
+    for q in [
+        "webView:didStartProvisionalNavigation:",
+        "webView:didCommitNavigation:",
+        "webView:didFinishNavigation:",
+    ] {
+        let d = delegate(me, q);
+        if d != 0 {
+            std::mem::transmute::<usize, unsafe extern "C" fn(Id, Sel, Id, Id)>(
+                method(isa(d), sel(q)).unwrap(),
+            )(d, sel(q), me, navigation);
+        }
+    }
+}
+
+unsafe fn load(me: Id, page: String) -> Id {
+    let Some(universe) = universe_of(&page) else {
+        return fail(me, page);
+    };
+    eprintln!("yx: the app wants its server list, which yx draws itself");
+    objc_retain(me);
+    on_main(move || {
+        if get(me, "servers") == 0 {
+            let list = super::servers::show(me, universe, &page);
+            set(me, "servers", list);
+            listen(me, list);
+        }
+        tell_loaded(me);
+        objc_release(me);
+    });
+    objc_autorelease(create(class("WKNavigation")))
+}
+
 unsafe fn fail(me: Id, page: String) -> Id {
     once("the app wants to show a web page; there is no web view yet, so it opens in the browser");
     eprintln!("yx: web page: {}", page.split(['?', '#']).next().unwrap());
@@ -281,19 +320,7 @@ unsafe fn fail(me: Id, page: String) -> Id {
         }
 
         if isa(me) == class("WKWebView") {
-            let n = objc_autorelease(create(class("WKNavigation")));
-            for q in [
-                "webView:didStartProvisionalNavigation:",
-                "webView:didCommitNavigation:",
-                "webView:didFinishNavigation:",
-            ] {
-                let d = delegate(me, q);
-                if d != 0 {
-                    std::mem::transmute::<usize, unsafe extern "C" fn(Id, Sel, Id, Id)>(
-                        method(isa(d), sel(q)).unwrap(),
-                    )(d, sel(q), me, n);
-                }
-            }
+            tell_loaded(me);
         }
         objc_release(object);
         objc_release(me);
@@ -507,7 +534,7 @@ crate::classes! {
 
         - "loadRequest:" "@@:@"
         fn(me: Id, s: Sel, r: Id) -> Id {
-            fail(
+            load(
                 me,
                 if r == 0 {
                     String::new()
@@ -610,6 +637,11 @@ crate::classes! {
             let up = method(class("__YXWebBase"), s).unwrap();
             std::mem::transmute::<usize, unsafe extern "C" fn(Id, Sel, Size)>(up)(me, s, z);
             place(me);
+            let list = get(me, "servers");
+            if list != 0 {
+                let bounds = msg!(me, "bounds", () -> Rect);
+                msg!(list, "setFrame:", (Rect) -> (), bounds);
+            }
         }
 
         - "drawRect:" "v@:{CGRect={CGPoint=dd}{CGSize=dd}}"
@@ -620,7 +652,7 @@ crate::classes! {
                     set(me, "sent", p);
                     objc_retain(me);
                     on_main(move || {
-                        listen(me, true);
+                        listen(me, me);
                         objc_release(me);
                     });
                     if abroad(&text(p)) {
@@ -650,7 +682,7 @@ crate::classes! {
         - "viewWillMoveToWindow:" "v@:@"
         fn(me: Id, s: Sel, w: Id) {
             if w == 0 {
-                listen(me, false);
+                listen(me, 0);
             }
         }
 

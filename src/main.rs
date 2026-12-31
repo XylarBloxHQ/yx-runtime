@@ -7,6 +7,7 @@ mod dxbc;
 mod files;
 mod gl;
 mod gui;
+mod json;
 mod kernel;
 mod launcher;
 mod mac;

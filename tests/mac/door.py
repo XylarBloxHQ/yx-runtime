@@ -45,6 +45,11 @@ def knock(identifier):
         assert answer[:1] == wanted, (message, answer)
 
 
+def give_link(identifier, link):
+    answer = answer_to(connect(identifier), f"\n{link}\n".encode())
+    assert answer[:1] == b"k", answer
+
+
 def ask(identifier, word=None):
     try:
         door = connect(identifier)
@@ -80,6 +85,7 @@ def end_without_an_answer(identifier):
 commands = {
     "leave-dead-socket": bind,
     "knock": knock,
+    "link": give_link,
     "ask": ask,
     "answer-like-an-old-version": answer_like_an_old_version,
     "end-without-an-answer": end_without_an_answer,

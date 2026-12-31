@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::ffi::CString;
 use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicU64, AtomicUsize};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -128,6 +129,7 @@ const PIPEWAIT: u32 = 237;
 const NO_CONNECT_HEADERS: u32 = 265;
 const PROTOCOLS: u32 = 10318;
 const PAUSE: usize = 0x1000_0001;
+const MOST_AT_ONCE: usize = 4 << 20;
 
 struct Transfer {
     id: u64,
@@ -186,6 +188,55 @@ pub fn start(id: u64, request: Request, w: Box<dyn Watch>) {
     } else {
         w.done(Err(Failure::Curl(7, "libcurl was not found".into())));
     }
+}
+
+struct Whole {
+    head: Response,
+    body: Vec<u8>,
+    sender: Sender<Result<(Response, Vec<u8>), Failure>>,
+}
+
+impl Watch for Whole {
+    fn response(&mut self, response: Response) -> Flow {
+        self.head = response;
+        Flow::Go
+    }
+
+    fn data(&mut self, bytes: &[u8]) -> Flow {
+        if self.body.len() + bytes.len() > MOST_AT_ONCE {
+            return Flow::Stop;
+        }
+        self.body.extend_from_slice(bytes);
+        Flow::Go
+    }
+
+    fn done(self: Box<Self>, result: Result<(), Failure>) {
+        let Whole { head, body, sender } = *self;
+        sender.send(result.map(|()| (head, body))).ok();
+    }
+}
+
+pub fn get(
+    url: &str,
+    headers: Vec<(String, String)>,
+    patience: f64,
+) -> Result<(Response, Vec<u8>), Failure> {
+    let (sender, receiver) = channel();
+    let request = Request {
+        url: url.into(),
+        method: "GET".into(),
+        headers,
+        body: Body::None,
+        idle: patience,
+        total: patience,
+    };
+    let whole = Whole {
+        head: Response::default(),
+        body: vec![],
+        sender,
+    };
+    start(new_id(), request, Box::new(whole));
+    receiver.recv().unwrap_or(Err(Failure::Cancelled))
 }
 
 pub fn cancel(id: u64) {

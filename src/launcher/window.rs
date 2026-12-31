@@ -4,13 +4,13 @@ use std::io::Read;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 
-use super::art::{mix, Pen, BACK, DARK, FULL, LINE, SOFT, TEXT};
 use super::board::{Act, Board, View};
 use super::settings::Rate;
 use super::wall::{Mood, Wall, STEP};
 use crate::mac::appkit::ui::{self, Cursor, Raw, Wish};
 use crate::mac::appkit::{event, wl};
 use crate::mac::graphics::draw::{Canvas, Path};
+use crate::mac::graphics::pen::{mix, Pen, BACK, DARK, FULL, LINE, SOFT, TEXT};
 use crate::mac::graphics::{Point, Rect};
 
 const WINDOW: usize = 1;

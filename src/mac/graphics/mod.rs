@@ -5,6 +5,7 @@ pub mod codec;
 pub mod draw;
 pub mod font;
 pub mod io;
+pub mod pen;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
