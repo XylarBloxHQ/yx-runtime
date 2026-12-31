@@ -171,3 +171,26 @@ pub fn start() {
         }
     });
 }
+
+#[cfg(test)]
+#[test]
+fn the_plug_is_pulled_and_put_back() {
+    let mut care = Care {
+        saves_battery: true,
+        always_full_power: false,
+        full_power_when_needed: false,
+        slow_looks: 0,
+        full: None,
+    };
+    for (now, enough) in [
+        (Power::BatteryIsCharging, None),
+        (Power::BatteryRunsDown, Some(60.0)),
+        (Power::BatteryRunsDown, Some(60.0)),
+        (Power::BatteryIsCharging, None),
+        (Power::Socket, None),
+    ] {
+        care.look(now);
+        assert_eq!(enough_pictures(), enough, "{now:?}");
+        assert!(care.full.is_none());
+    }
+}
