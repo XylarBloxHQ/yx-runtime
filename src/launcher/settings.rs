@@ -3,7 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use super::tune::Mode;
-use crate::files::{config_dir, home};
+use crate::files::{self, config_dir, home};
 use crate::words::Language;
 
 const FORMAT: &str = "4";
@@ -101,7 +101,13 @@ impl Settings {
     }
 
     pub fn load() -> Settings {
-        Settings::read(&fs::read_to_string(Settings::file()).unwrap_or_default())
+        let mut settings =
+            Settings::read(&fs::read_to_string(Settings::file()).unwrap_or_default());
+        if settings.microphone == Microphone::Ask {
+            let answer = fs::read_to_string(files::microphone_answer()).unwrap_or_default();
+            settings.microphone = Microphone::read(answer.trim());
+        }
+        settings
     }
 
     fn read(text: &str) -> Settings {

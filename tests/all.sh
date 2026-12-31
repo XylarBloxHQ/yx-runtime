@@ -68,6 +68,7 @@ wait
 start tests/mac/pace.sh
 start tests/mac/gl.sh audio
 start tests/mac/sound.sh
+start tests/mac/voice.sh
 start tests/mac/far.sh
 wait
 

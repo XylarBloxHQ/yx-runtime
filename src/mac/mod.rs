@@ -36,6 +36,7 @@ use cpu::{crash, Code, MAC_PROCESSOR, NOT_FOR_US};
 use crate::library::{library, symbol};
 use crate::sys::*;
 use crate::util::*;
+use crate::words::{self, Language};
 
 pub struct Image {
     pub path: PathBuf,
@@ -1158,6 +1159,8 @@ fn run_here(args: &[String]) -> ! {
     }
     let path = program(Path::new(&args[0])).unwrap_or_else(|e| fail(e));
     crate::files::use_own_temporary();
+    let language = std::env::var("YX_LANGUAGE").ok();
+    words::choose(language.and_then(|code| Language::with_code(&code)));
     unsafe {
         appkit::door::prepare();
         metal::drivers::only_for_these_cards();

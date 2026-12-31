@@ -26,6 +26,10 @@ pub fn data_dir() -> PathBuf {
     chosen_folder("XDG_DATA_HOME", usual).join("yx")
 }
 
+pub fn microphone_answer() -> PathBuf {
+    data_dir().join("microphone")
+}
+
 pub fn config_dir() -> PathBuf {
     let usual = if ON_MACOS {
         "Library/Application Support"

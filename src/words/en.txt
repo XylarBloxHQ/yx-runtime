@@ -169,3 +169,6 @@ Independent
 Not made or endorsed by Roblox.
 Looking for updates
 Starting Roblox
+May Roblox use your microphone?
+It is for voice chat: other players can hear you. You can change your answer in yx, under Online.
+Don't allow

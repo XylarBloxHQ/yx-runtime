@@ -19,7 +19,7 @@ use super::system::{self, desk, player};
 use super::tips::{self, State};
 use super::tune::{Mode, Places, Tuning};
 use super::{explain, Fallible, Running};
-use crate::files::data_dir;
+use crate::files::{self, data_dir};
 use crate::net::game::Game;
 use crate::power::{self, Power};
 use crate::words::{self, say, Language};
@@ -386,7 +386,10 @@ impl Board {
                 std::thread::spawn(|| self.measure(true));
             }
             Act::NearServers(on) => self.change(|settings| settings.near_servers = on),
-            Act::Microphone(answer) => self.change(|settings| settings.microphone = answer),
+            Act::Microphone(answer) => {
+                std::fs::remove_file(files::microphone_answer()).ok();
+                self.change(|settings| settings.microphone = answer);
+            }
             Act::Vr(on) => {
                 if on && system::vr_software().is_none() {
                     self.note(say!(

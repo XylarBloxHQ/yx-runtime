@@ -135,10 +135,24 @@ fn model() -> Model {
             ..Default::default()
         };
         let n = number("default");
+        let mut list = vec![(n, device)];
+        let mut inp = 0;
+        if output().is_none() && stream::can_record() {
+            inp = number("default microphone");
+            let device = Device {
+                name: "default microphone".into(),
+                title: "ALSA default microphone".into(),
+                input: true,
+                channels: 2,
+                bus: four_letters("virt"),
+                ..Default::default()
+            };
+            list.push((inp, device));
+        }
         return Model {
-            list: vec![(n, device)],
+            list,
             out: n,
-            inp: 0,
+            inp,
             rate: 48000,
         };
     };
@@ -157,6 +171,14 @@ fn model() -> Model {
         inp,
         rate,
     }
+}
+
+pub fn microphones() -> (Vec<Device>, String) {
+    let model = model();
+    let usual = model.list.iter().find(|x| x.0 == model.inp);
+    let usual = usual.map_or(String::new(), |x| x.1.name.clone());
+    let all = model.list.into_iter().map(|x| x.1);
+    (all.filter(|device| device.input).collect(), usual)
 }
 
 static BLOCK: Mutex<Option<HashMap<u32, u32>>> = Mutex::new(None);

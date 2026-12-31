@@ -1,5 +1,5 @@
 mod convert;
-mod hal;
+pub mod hal;
 mod pipewire;
 mod stream;
 
