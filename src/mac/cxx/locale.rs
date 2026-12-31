@@ -1,14 +1,15 @@
+use crate::order::*;
 use std::collections::HashMap;
-use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicI32, AtomicI64, AtomicUsize};
 
 use super::errors::throw_bad_cast;
 use super::except::throw_runtime_error;
 use super::format::*;
 use super::stream::{self, Ios};
-use super::text::{self, integer, name, put, put_as, spell, Letter, Str};
+use super::text::{self, integer, made_as, name, put, spell, Letter, Str};
 use super::types::{first, multi};
 use super::{delete, virt, Pointer, Shared, Var};
+use crate::mac::cpu::long::{self, Long};
 use crate::util::*;
 
 pub struct Imp {
@@ -602,12 +603,15 @@ unsafe extern "C" fn ctype_delete(f: usize) {
     delete(f)
 }
 
-unsafe extern "C" fn change<T: Letter, const UP: bool>(_f: usize, c: T) -> T {
-    if UP {
-        upper(c)
-    } else {
-        lower(c)
-    }
+unsafe extern "C" fn change<T: Letter, const UP: bool>(_f: usize, c: T) -> i32 {
+    let letter: T = {
+        if UP {
+            upper(c)
+        } else {
+            lower(c)
+        }
+    };
+    letter.as_result()
 }
 
 unsafe extern "C" fn change_all<T: Letter, const UP: bool>(
@@ -622,8 +626,9 @@ unsafe extern "C" fn change_all<T: Letter, const UP: bool>(
     e
 }
 
-unsafe extern "C" fn widen<T: Letter>(_f: usize, c: u8) -> T {
-    T::from_byte(c)
+unsafe extern "C" fn widen<T: Letter>(_f: usize, c: u8) -> i32 {
+    let letter: T = T::from_byte(c);
+    letter.as_result()
 }
 
 unsafe extern "C" fn widen_all<T: Letter>(
@@ -640,12 +645,15 @@ unsafe extern "C" fn widen_all<T: Letter>(
     e
 }
 
-unsafe extern "C" fn narrow<T: Letter>(_f: usize, c: T, other: u8) -> u8 {
-    if c.code() < 128 {
-        c.code() as u8
-    } else {
-        other
-    }
+unsafe extern "C" fn narrow<T: Letter>(_f: usize, c: T, other: u8) -> i32 {
+    let letter: u8 = {
+        if c.code() < 128 {
+            c.code() as u8
+        } else {
+            other
+        }
+    };
+    letter.as_result()
 }
 
 unsafe extern "C" fn narrow_all<T: Letter>(
@@ -656,7 +664,7 @@ unsafe extern "C" fn narrow_all<T: Letter>(
     mut to: *mut u8,
 ) -> *const T {
     while a < e {
-        *to = narrow(f, *a, other);
+        *to = narrow(f, *a, other) as u8;
         a = a.add(1);
         to = to.add(1);
     }
@@ -1054,26 +1062,29 @@ unsafe extern "C" fn numpunct_delete(f: usize) {
     delete(f)
 }
 
-unsafe extern "C" fn point<T: Letter>(f: usize) -> T {
-    read_at(f + 16)
+unsafe extern "C" fn point<T: Letter>(f: usize) -> i32 {
+    let letter: T = read_at(f + 16);
+    letter.as_result()
 }
 
-unsafe extern "C" fn separator<T: Letter>(f: usize) -> T {
-    read_at(f + 16 + size_of::<T>())
+unsafe extern "C" fn separator<T: Letter>(f: usize) -> i32 {
+    let letter: T = read_at(f + 16 + size_of::<T>());
+    letter.as_result()
 }
 
-unsafe extern "C" fn grouping(string: *mut Str<u8>, f: usize) -> *mut Str<u8> {
+unsafe extern "C" fn grouping(f: usize) -> Str<u8> {
     let g = &*((f + 24) as *const Str<u8>);
-    Str::init(string, g.data(), g.len());
-    string
+    let mut copy = Str::EMPTY;
+    Str::init(&mut copy, g.data(), g.len());
+    copy
 }
 
-unsafe extern "C" fn truename<T: Letter>(r: *mut Str<T>, _f: usize) -> *mut Str<T> {
-    put_as(r, b"true")
+unsafe extern "C" fn truename<T: Letter>(_f: usize) -> Str<T> {
+    made_as(b"true")
 }
 
-unsafe extern "C" fn falsename<T: Letter>(r: *mut Str<T>, _f: usize) -> *mut Str<T> {
-    put_as(r, b"false")
+unsafe extern "C" fn falsename<T: Letter>(_f: usize) -> Str<T> {
+    made_as(b"false")
 }
 
 struct Punct<T> {
@@ -1091,10 +1102,9 @@ unsafe fn punct<T: Letter>(i: usize) -> Punct<T> {
         };
     }
     let f = facet(i, nr::NUMPUNCT + wide::<T>());
-    let mut empty = Str::<u8>::EMPTY;
-    virt!(f, 5, () -> (); to &mut empty);
-    let groups = empty.slice().to_vec();
-    text::end(&mut empty);
+    let mut grouping = virt!(f, 5, () -> Str<u8>);
+    let groups = grouping.slice().to_vec();
+    text::end(&mut grouping);
     Punct {
         point: virt!(f, 3, () -> T),
         sep: virt!(f, 4, () -> T),
@@ -1103,12 +1113,11 @@ unsafe fn punct<T: Letter>(i: usize) -> Punct<T> {
 }
 
 unsafe fn truth<T: Letter>(i: usize, v: bool) -> Vec<T> {
-    let mut empty = Str::<T>::EMPTY;
     let f = facet(i, nr::NUMPUNCT + wide::<T>());
-    virt!(f, if v { 6 } else { 7 }, () -> (); to &mut empty);
-    let r = empty.slice().to_vec();
-    text::end(&mut empty);
-    r
+    let mut name = virt!(f, if v { 6 } else { 7 }, () -> Str<T>);
+    let letters = name.slice().to_vec();
+    text::end(&mut name);
+    letters
 }
 
 fn group(bytes: &[u8], k: usize) -> Option<usize> {
@@ -1265,9 +1274,6 @@ unsafe extern "C" fn put_f80<T: Letter>(
     fill: T,
     long: Long,
 ) -> usize {
-    extern "C" {
-        fn snprintf(b: *mut u8, n: usize, f: *const u8, ...) -> i32;
-    }
     let i = &*ios;
     let (fixed, sci, up) = (
         i.flags & FIXED != 0,
@@ -1275,16 +1281,15 @@ unsafe extern "C" fn put_f80<T: Letter>(
         i.flags & UPPERCASE != 0,
     );
     if fixed && sci {
-        return put_f64(f, b, ios, fill, from_long(long.0[0], long.0[1] as u16));
+        return put_f64(f, b, ios, fill, long::as_f64(long));
     }
-    let mut bytes = vec![b'%'];
+    let mut flags = vec![];
     if i.flags & SHOWPOS != 0 {
-        bytes.push(b'+');
+        flags.push(b'+');
     }
     if i.flags & SHOWPOINT != 0 {
-        bytes.push(b'#');
+        flags.push(b'#');
     }
-    bytes.extend(b".*L");
     let letter = if fixed {
         b'f'
     } else if sci {
@@ -1292,25 +1297,8 @@ unsafe extern "C" fn put_f80<T: Letter>(
     } else {
         b'g'
     };
-    bytes.extend([if up { letter - 32 } else { letter }, 0]);
-    let mut out = vec![0u8; 64];
-    loop {
-        let n = snprintf(
-            out.as_mut_ptr(),
-            out.len(),
-            bytes.as_ptr(),
-            i.precision as i32,
-            0usize,
-            0usize,
-            long.0[0],
-            long.0[1],
-        ) as usize;
-        if n < out.len() {
-            out.truncate(n);
-            break;
-        }
-        out.resize(n + 1, 0);
-    }
+    let letter = if up { letter - 32 } else { letter };
+    let out = long::print(long, &flags, i.precision as i32, letter);
     let k = matches!(out[0], b'+' | b'-') as usize;
     let whole = out[k..]
         .iter()
@@ -1704,27 +1692,15 @@ unsafe extern "C" fn get_f80<T: Letter>(
     mut e: usize,
     ios: *mut Ios,
     err: *mut u32,
-    list: *mut [u8; 10],
+    list: *mut long::Bytes,
 ) -> usize {
-    extern "C" {
-        fn strtold();
-    }
     let float = read_float::<T>(&mut b, &mut e, ios, err);
-    *list = [0; 10];
+    *list = Default::default();
     let Some(mut bytes) = float else { return b };
     bytes.push(0);
     let mut end = 0usize;
-    let mut x = [0u8; 10];
     let old = std::mem::replace(&mut *crate::mac::system::__error(), 0);
-    std::arch::asm!(
-        "call {f}",
-        "fstp tbyte ptr [r12]",
-        f = in(reg) strtold as *const () as usize,
-        in("r12") x.as_mut_ptr(),
-        in("rdi") bytes.as_ptr(),
-        in("rsi") &mut end,
-        clobber_abi("C")
-    );
+    let x = long::scan(bytes.as_ptr(), &mut end);
     let error = std::mem::replace(&mut *crate::mac::system::__error(), old);
     if end != bytes.as_ptr() as usize + bytes.len() - 1 {
         *err |= FAIL;
@@ -2358,14 +2334,14 @@ symbols! { list;
     }
 
     "_ZNSt3__16locale6globalERKS0_"
-    fn global(r: *mut usize, l: *const usize) -> *mut usize {
-        *r = hold(GLOBAL.swap(hold(*l), AcqRel));
-        r
+    fn global(result: *mut usize, l: *const usize) -> *mut usize {
+        *result = hold(GLOBAL.swap(hold(*l), AcqRel));
+        result
     }
 
     "_ZNKSt3__16locale4nameEv"
-    fn name_of(r: *mut Str<u8>, l: usize) -> *mut Str<u8> {
-        put(r, &imp(l).name)
+    fn name_of(result: *mut Str<u8>, l: usize) -> *mut Str<u8> {
+        put(result, &imp(l).name)
     }
 
     "_ZNKSt3__16localeeqERKS0_"

@@ -4,12 +4,14 @@
 
 **New**
 
+- **ARM.** yx runs on 64-bit ARM Linux, with the version of Roblox made for Apple's own chips, so nothing has to be translated. It needs a processor of the kind Cortex-A55, Cortex-A76, Snapdragon X or Apple M1, or newer. So far it has only run in an emulator, up to the sign-in page.
 - **You choose what yx opens:** the launcher, Roblox, or both. With both, the launcher stays open beside Roblox. A right-click on yx in your menu always offers the launcher, and so does `yx launcher`.
 - **Back to your last game** with one click. yx reads which one it was from Roblox's own log on your PC.
 - **yx updates itself.** It takes the newest version from GitHub, checks it, and starts it the next time. Packages and builds of your own stay as they are; there yx only says that a new version is out.
 - **The frame limit is 9999** instead of 1000, and a click on the limit goes through 60, 90, 120, 144, 165, 240 and 360.
 - **Older graphics drivers.** Metal, the fast way, now needs Vulkan 1.3 instead of 1.4, so NVIDIA 550 and Mesa 24.0 are enough.
 - `yx report` prints what helps to find a problem, without names, addresses and links.
+- **Older Linux kernels.** yx needed Linux 5.11 (from 2021). Now it does without everything that came after 5.0 (from 2019).
 
 **Lighter**
 
@@ -17,6 +19,7 @@
 
 **Fixed**
 
+- "End process" in a system monitor did nothing, because Roblox ignores that signal. yx now asks it to quit, which takes less than half a second.
 - With OpenGL on X11, the picture sometimes stayed black after the window was hidden.
 - On an X11 desktop with a graphics driver that was made without X11, yx says so instead of crashing.
 

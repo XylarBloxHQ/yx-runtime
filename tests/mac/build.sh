@@ -23,13 +23,13 @@ build_rust_program() {
         cat > "stub/lib$library.tbd" <<END
 --- !tapi-tbd
 tbd-version: 4
-targets: [ x86_64-macos ]
+targets: [ $PROCESSOR-macos ]
 install-name: /usr/lib/libSystem.B.dylib
 ...
 END
     done
     SDKROOT="$PWD/stub" rustc --edition 2021 -O \
-        --target x86_64-apple-darwin \
+        --target $RUST_PROCESSOR-apple-darwin \
         --sysroot "$MAC_SYSROOT" \
         -C linker="$LLD/../rust-lld" \
         -C linker-flavor=ld64.lld \
@@ -44,6 +44,11 @@ for name in basic posix posix_mach posix_text posix_unwind posix_ipc; do
     compile "$name"
     build_program "$name.o"
 done
+
+if [ "$PROCESSOR" = arm64 ]; then
+    compile instructions
+    build_program instructions.o
+fi
 
 compile posix_lib
 build_library posix_lib libposix.dylib

@@ -1,7 +1,7 @@
+use crate::order::*;
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::sync::atomic::AtomicI32;
-use std::sync::atomic::Ordering::*;
 
 use super::except::throw_new;
 use super::text::{self, Str};
@@ -264,10 +264,9 @@ pub unsafe fn system_error(e: usize, code: Code, text: &str, pointer: Pointer) {
 }
 
 unsafe fn message(code: Code) -> String {
-    let mut empty = Str::<u8>::EMPTY;
-    virt!(code.cat, 6, (i32) -> (); to &mut empty, code.val);
-    let t = String::from_utf8_lossy(empty.slice()).into_owned();
-    text::end(&mut empty);
+    let mut message = virt!(code.cat, 6, (i32) -> Str<u8>, code.val);
+    let t = String::from_utf8_lossy(message.slice()).into_owned();
+    text::end(&mut message);
     t
 }
 
@@ -376,48 +375,42 @@ unsafe extern "C" fn system_condition(c: usize, e: i32) -> Code {
     }
 }
 
-pub unsafe extern "C" fn errno_message(string: *mut Str<u8>, c: usize, e: i32) -> *mut Str<u8> {
+pub unsafe extern "C" fn errno_message(c: usize, e: i32) -> Str<u8> {
     if e > LAST {
-        return text::put(
-            string,
-            if c == generic_category() {
-                "unspecified generic_category error"
-            } else {
-                "unspecified system_category error"
-            },
-        );
+        return text::made(if c == generic_category() {
+            "unspecified generic_category error"
+        } else {
+            "unspecified system_category error"
+        });
     }
     let mut b = [0u8; 256];
     crate::mac::system::strerror_r(e, b.as_mut_ptr(), 256);
     let text = astr(b.as_ptr());
     if text.is_empty() || text.starts_with("Unknown error") {
-        return text::put(string, &format!("Unknown error: {e}"));
+        return text::made(&format!("Unknown error: {e}"));
     }
-    text::put(string, &text)
+    text::made(&text)
 }
 
-unsafe extern "C" fn ios_message(string: *mut Str<u8>, c: usize, e: i32) -> *mut Str<u8> {
+unsafe extern "C" fn ios_message(c: usize, e: i32) -> Str<u8> {
     if e == 1 {
-        text::put(string, "unspecified iostream_category error")
+        text::made("unspecified iostream_category error")
     } else {
-        errno_message(string, c, e)
+        errno_message(c, e)
     }
 }
 
-unsafe extern "C" fn future_message(string: *mut Str<u8>, _c: usize, e: i32) -> *mut Str<u8> {
-    text::put(
-        string,
-        match e {
-            1 => "The future has already been retrieved from the promise or packaged_task.",
-            2 => "The state of the promise has already been set.",
-            3 => "Operation not permitted on an object without an associated state.",
-            4 => {
-                "The associated promise has been destructed prior to the associated state \
+unsafe extern "C" fn future_message(_c: usize, e: i32) -> Str<u8> {
+    text::made(match e {
+        1 => "The future has already been retrieved from the promise or packaged_task.",
+        2 => "The state of the promise has already been set.",
+        3 => "Operation not permitted on an object without an associated state.",
+        4 => {
+            "The associated promise has been destructed prior to the associated state \
                  becoming ready."
-            }
-            _ => "unspecified future_errc value\n",
-        },
-    )
+        }
+        _ => "unspecified future_errc value\n",
+    })
 }
 
 pub fn constants(map: &mut HashMap<&'static str, usize>) {
@@ -647,9 +640,9 @@ symbols! { list;
     }
 
     "_ZNKSt3__110error_code7messageEv" | "_ZNKSt3__115error_condition7messageEv"
-    fn code_message(r: *mut Str<u8>, c: *const Code) -> *mut Str<u8> {
-        virt!((*c).cat, 6, (i32) -> (); to r, (*c).val);
-        r
+    fn code_message(result: *mut Str<u8>, c: *const Code) -> *mut Str<u8> {
+        result.write(virt!((*c).cat, 6, (i32) -> Str<u8>, (*c).val));
+        result
     }
 
     "_ZNKSt3__114error_category23default_error_conditionEi"

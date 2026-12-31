@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::AtomicBool;
+
+use crate::order::Relaxed;
 
 const LIST: &str = "__EGL_VENDOR_LIBRARY_FILENAMES";
 const FOLDERS: [&str; 3] = [

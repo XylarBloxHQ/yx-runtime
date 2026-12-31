@@ -1,10 +1,12 @@
+use crate::order::*;
 use std::collections::HashMap;
 use std::ffi::c_int;
 use std::sync::atomic::AtomicU32;
-use std::sync::atomic::Ordering::*;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use crate::mac::cpu::clock;
+use crate::mac::cpu::signals::{self, Kept};
 use crate::mac::objc::cell;
 use crate::mac::system::{self, fail, sleep_on, tid, uptime};
 use crate::sys;
@@ -89,15 +91,10 @@ unsafe fn sem_free(s: u32) {
 
 static STATE: Mutex<()> = Mutex::new(());
 static DONE: AtomicU32 = AtomicU32::new(0);
-static mut REGS: [u64; 24] = [0; 24];
-static mut FLOATS: [u8; 512] = [0; 512];
+static mut KEPT: Kept = Kept::new();
 
 unsafe extern "C" fn note(_: c_int, _: usize, uc: usize) {
-    super::signal::state64(uc, &raw mut REGS as usize);
-    let f: usize = read_at(uc + 224);
-    if f != 0 {
-        std::ptr::copy_nonoverlapping(f as *const u8, &raw mut FLOATS as *mut u8, 512);
-    }
+    signals::keep(uc, &raw mut KEPT);
     DONE.store(1, SeqCst);
     sys::futex_wake(DONE.as_ptr() as usize, 1);
 }
@@ -119,7 +116,13 @@ unsafe fn registers(t: u32) -> bool {
         );
     });
     DONE.store(0, SeqCst);
-    if sys::syscall(234, sys::getpid() as i64, t as i64, SIG as i64) != 0 {
+    if sys::syscall(
+        sys::number::TGKILL,
+        sys::getpid() as i64,
+        t as i64,
+        SIG as i64,
+    ) != 0
+    {
         return false;
     }
     let end = uptime() + 200_000_000;
@@ -196,8 +199,16 @@ crate::apis_c! {
     }
 
     fn clock_get_time(c: u32, o: *mut [u32; 2]) -> c_int {
+        if c != CALENDAR {
+            let now = clock::mac_uptime();
+            *o = [
+                (now / 1_000_000_000) as u32,
+                (now % 1_000_000_000) as u32,
+            ];
+            return 0;
+        }
         let mut t = [0i64; 2];
-        crate::mac::ext::clock_gettime(if c == CALENDAR { 0 } else { 1 }, &mut t);
+        crate::mac::ext::clock_gettime(0, &mut t);
         *o = [t[0] as u32, t[1] as u32];
         0
     }
@@ -704,7 +715,7 @@ crate::apis_c! {
     }
 
     fn vm_allocate(t: u32, a: *mut usize, n: usize, f: c_int) -> c_int {
-        let n = (n + 4095) & !4095;
+        let n = sys::whole_pages(n);
         if n == 0 {
             *a = 0;
             return 0;
@@ -733,7 +744,7 @@ crate::apis_c! {
         if pointer == sys::MAP_FAILED {
             return 3;
         }
-        if !any && pointer as usize != *a & !4095 {
+        if !any && pointer as usize != sys::page_start(*a) {
             sys::munmap(pointer, n);
             return 3;
         }
@@ -743,7 +754,8 @@ crate::apis_c! {
 
     fn vm_deallocate(t: u32, a: usize, n: usize) -> c_int {
         if n > 0 {
-            sys::munmap((a & !4095) as *mut _, ((a & 4095) + n + 4095) & !4095);
+            let start = sys::page_start(a);
+            sys::munmap(start as *mut _, sys::whole_pages(a - start + n));
         }
         0
     }
@@ -752,11 +764,8 @@ crate::apis_c! {
         if max != 0 {
             return 0;
         }
-        if sys::mprotect(
-            (a & !4095) as *mut _,
-            ((a & 4095) + n + 4095) & !4095,
-            p & 7,
-        ) == 0
+        let start = sys::page_start(a);
+        if sys::mprotect(start as *mut _, sys::whole_pages(a - start + n), p & 7) == 0
         {
             0
         } else {
@@ -768,17 +777,7 @@ crate::apis_c! {
         if t != TASK {
             return 4;
         }
-        let (list, r) = ([to, n], [a, n]);
-        let k = sys::syscall(
-            310,
-            sys::getpid() as i64,
-            list.as_ptr(),
-            1i64,
-            r.as_ptr(),
-            1i64,
-            0i64,
-        );
-        if k != n as i64 {
+        if !sys::read_carefully(a, n, to) {
             return 1;
         }
         *got = n;
@@ -827,7 +826,7 @@ crate::apis_c! {
         list[2] = 1;
         list[3] = off as u32;
         list[4] = (off >> 32) as u32;
-        list[6] = ((e - s) / 4096) as u32;
+        list[6] = ((e - s) / sys::page_size()) as u32;
         list[10] = 1;
         list[11] = (if shared { 4u32 } else { 2 }) << 24;
         let k = (*c).min(19);
@@ -923,56 +922,16 @@ crate::apis_c! {
 
     fn thread_get_state(t: u32, k: c_int, o: usize, c: *mut u32) -> c_int {
         let _g = STATE.lock().unwrap();
-        if !matches!(k, 4..=8 | 1..=3) {
+        if !signals::is_known(k) {
             return 4;
         }
         if !registers(t) {
             return 5;
         }
-        let regs = &raw const REGS as usize;
-        let put = |address: usize, k: c_int| match k {
-            4 => {
-                std::ptr::copy_nonoverlapping(regs as *const u8, address as *mut u8, 168);
-                42
-            }
-            5 => {
-                std::ptr::write_bytes(address as *mut u8, 0, 524);
-                std::ptr::copy_nonoverlapping(
-                    &raw const FLOATS as *const u8,
-                    (address + 8) as *mut u8,
-                    512,
-                );
-                131
-            }
-            _ => {
-                std::ptr::write_bytes(address as *mut u8, 0, 16);
-                4
-            }
+        let Some(size) = signals::state(&raw const KEPT, k, o, *c) else {
+            return 4;
         };
-        match k {
-            4..=6 => {
-                let n = [42, 131, 4][k as usize - 4];
-                if *c < n {
-                    return 4;
-                }
-                *c = put(o, k);
-            }
-            7 => {
-                if *c < 44 {
-                    return 4;
-                }
-                write_at(o, [4u32, 42]);
-                *c = 2 + put(o + 8, 4);
-            }
-            8 => {
-                if *c < 133 {
-                    return 4;
-                }
-                write_at(o, [5u32, 131]);
-                *c = 2 + put(o + 8, 5);
-            }
-            _ => return 4,
-        }
+        *c = size;
         0
     }
 
@@ -1165,7 +1124,7 @@ crate::apis_c! {
             sys::futex_wake(w.as_ptr() as usize, i32::MAX);
             return 0;
         }
-        let result = sys::syscall(202, a, if op & 0xff == 3 { 1i64 } else { 129 }, number as i64);
+        let result = sys::syscall(sys::number::FUTEX, a, if op & 0xff == 3 { 1i64 } else { 129 }, number as i64);
         if result == 0 {
             if op & 0x100_0000 != 0 {
                 return -2;
@@ -1192,7 +1151,7 @@ unsafe fn ulock(op: u32, address: usize, value: u64, until: Option<u64>) -> c_in
         3 => {
             let t = until.map(|u| [(u / 1_000_000_000) as i64, (u % 1_000_000_000) as i64]);
             !(sys::syscall(
-                202,
+                sys::number::FUTEX,
                 address,
                 9i64,
                 value as u32 as i64,

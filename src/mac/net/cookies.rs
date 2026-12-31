@@ -284,7 +284,7 @@ impl Jar {
     }
 
     pub fn set(&self, new: Vec<Cookie>) {
-        if new.is_empty() || self.policy.load(std::sync::atomic::Ordering::Relaxed) == 1 {
+        if new.is_empty() || self.policy.load(crate::order::Relaxed) == 1 {
             return;
         }
         let mut l = self.list.lock().unwrap();
@@ -764,7 +764,7 @@ crate::classes! {
         - "setCookies:forURL:mainDocumentURL:" "v@:@@@"
         fn(me: Id, s: Sel, l: Id, u: Id, m: Id) {
             let j = jar(me);
-            if j.policy.load(std::sync::atomic::Ordering::Relaxed) == 2 && m != 0 {
+            if j.policy.load(crate::order::Relaxed) == 2 && m != 0 {
                 let (a, b) = (split_url(&url_text(u)).1, split_url(&url_text(m)).1);
                 if !site(&a, &b) {
                     return;
@@ -789,14 +789,14 @@ crate::classes! {
 
         - "cookieAcceptPolicy" "Q@:"
         fn(me: Id, s: Sel) -> usize {
-            jar(me).policy.load(std::sync::atomic::Ordering::Relaxed) as usize
+            jar(me).policy.load(crate::order::Relaxed) as usize
         }
 
         - "setCookieAcceptPolicy:" "v@:Q"
         fn(me: Id, s: Sel, p: usize) {
             jar(me)
                 .policy
-                .store(p as u32, std::sync::atomic::Ordering::Relaxed);
+                .store(p as u32, crate::order::Relaxed);
         }
     }
 }

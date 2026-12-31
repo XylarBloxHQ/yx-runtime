@@ -1,7 +1,7 @@
+use crate::order::*;
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::sync::atomic::AtomicPtr;
-use std::sync::atomic::Ordering::*;
 
 use super::{Pointer, Shared};
 use crate::util::*;
@@ -216,6 +216,11 @@ fn has_kind(kind: usize, v: &'static VTable) -> bool {
     kind == first(v) as usize
 }
 
+pub unsafe fn name_address(type_info: TypeInfo) -> usize {
+    const NOT_UNIQUE: usize = 1 << 63;
+    read_at::<usize>(type_info + 8) & !NOT_UNIQUE
+}
+
 pub unsafe fn same(type_info: TypeInfo, b: TypeInfo) -> bool {
     if type_info == b {
         return true;
@@ -223,7 +228,7 @@ pub unsafe fn same(type_info: TypeInfo, b: TypeInfo) -> bool {
     if type_info == 0 || b == 0 {
         return false;
     }
-    let (x, y): (usize, usize) = (read_at(type_info + 8), read_at(b + 8));
+    let (x, y) = (name_address(type_info), name_address(b));
     x == y || CStr::from_ptr(x as *const _) == CStr::from_ptr(y as *const _)
 }
 

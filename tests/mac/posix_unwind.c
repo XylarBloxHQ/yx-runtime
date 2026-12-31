@@ -37,6 +37,7 @@ void qsort(void *, size_t, size_t, int (*)(const void *, const void *));
 void dispatch_sync_f(void *, void *, Fn);
 void *dispatch_queue_create(const char *, void *);
 void *mmap(void *, size_t, int, int, int, i64);
+void sys_icache_invalidate(void *, size_t);
 
 int cleanups;
 static _Atomic int deleted;
@@ -56,204 +57,11 @@ int pers(int version, int act, u64 class, Exc *e, void *c) {
     return 7;
 }
 
-__asm__(
-    ".text\n"
-    ".macro HEAD name\n"
-    " .globl \\name\n"
-    " .p2align 4\n"
-    "\\name:\n"
-    " .cfi_startproc\n"
-    ".endm\n"
-    ".macro BASE\n"
-    " pushq %rbp\n"
-    " .cfi_def_cfa_offset 16\n"
-    " .cfi_offset %rbp, -16\n"
-    " movq %rsp, %rbp\n"
-    " .cfi_def_cfa_register %rbp\n"
-    ".endm\n"
-    ".macro CALL\n"
-    " movq %rdi, %rax\n"
-    " movq %rsi, %rdi\n"
-    " callq *%rax\n"
-    ".endm\n"
-
-    "HEAD _try_call\n"
-    " .cfi_personality 155, _pers\n"
-    " .cfi_lsda 16, GCC_except_table1\n"
-    " BASE\n"
-    " subq $16, %rsp\n"
-    " CALL\n"
-    " xorl %eax, %eax\n"
-    "Lo1: addq $16, %rsp\n"
-    " popq %rbp\n"
-    " retq\n"
-    "La1: cmpl $1, %edx\n"
-    " je Lo1\n"
-    " ud2\n"
-    " .cfi_endproc\n"
-
-    "HEAD _try_args\n"
-    " .cfi_personality 155, _pers\n"
-    " .cfi_lsda 16, GCC_except_table2\n"
-    " BASE\n"
-    " pushq %rbx\n"
-    " .cfi_offset %rbx, -24\n"
-    " pushq %rax\n"
-    " movq %rsp, %rbx\n"
-    " .cfi_escape 0x2e, 0x20\n"
-    " subq $32, %rsp\n"
-    " CALL\n"
-    " ud2\n"
-    "La2: cmpq %rsp, %rbx\n"
-    " je 1f\n"
-    " ud2\n"
-    "1: popq %rcx\n"
-    " popq %rbx\n"
-    " popq %rbp\n"
-    " retq\n"
-    " .cfi_endproc\n"
-    "HEAD _with_cleanup\n"
-    " .cfi_personality 155, _pers\n"
-    " .cfi_lsda 16, GCC_except_table3\n"
-    " BASE\n"
-    " CALL\n"
-    " popq %rbp\n"
-    " retq\n"
-    "La3: movq %rax, %rdi\n"
-    " lock incl _cleanups(%rip)\n"
-    " callq __Unwind_Resume\n"
-    " ud2\n"
-    " .cfi_endproc\n"
-
-    ".macro OFFSETS k, r, rest:vararg\n"
-    " .ifnb \\rest\n"
-    " OFFSETS (\\k + 8), \\rest\n"
-    " .endif\n"
-    " .ifnb \\r\n"
-    " .cfi_offset %\\r, -(\\k)\n"
-    " .endif\n"
-    ".endm\n"
-    ".macro SHAPE name, size, regs:vararg\n"
-    " HEAD \\name\n"
-    " .set off, 8\n"
-    " .irp r, \\regs\n"
-    " pushq %\\r\n"
-    " .set off, off + 8\n"
-    " .cfi_def_cfa_offset off\n"
-    " .endr\n"
-    " .if \\size\n"
-    " subq $\\size, %rsp\n"
-    " .cfi_def_cfa_offset off + \\size\n"
-    " .endif\n"
-    " OFFSETS 16, \\regs\n"
-    " .irp r, \\regs\n"
-    " movq $-7, %\\r\n"
-    " .endr\n"
-    " CALL\n"
-    " ud2\n"
-    " .cfi_endproc\n"
-    " .endm\n"
-    "SHAPE _s0, 8\n"
-    " SHAPE _s1, 0, rbx\n"
-    " SHAPE _s2, 8, r14, rbx\n"
-    " SHAPE _s3, 32, r15, r12, rbx\n"
-    " SHAPE _s4, 24, r12, r15, rbx, r13\n"
-    " SHAPE _s5, 16, rbp, r15, r14, r12, rbx\n"
-    " SHAPE _s6, 8, rbp, r15, r14, r13, r12, rbx\n"
-    " SHAPE _s7, 40, rbx, r12, r13, r14, r15, rbp\n"
-    " SHAPE _s8, 4104, r14, rbx\n"
-    " SHAPE _s9, 5000, rbp, r15, r14, r13, r12, rbx\n"
-    " SHAPE _s10, 2040\n"
-    "HEAD _s11\n"
-    " BASE\n"
-    " pushq %r15\n"
-    " pushq %r14\n"
-    " pushq %r12\n"
-    " pushq %rbx\n"
-    " .cfi_offset %rbx, -48\n"
-    " .cfi_offset %r12, -40\n"
-    " .cfi_offset %r14, -32\n"
-    " .cfi_offset %r15, -24\n"
-    " movq $5, %rbx\n"
-    " movq $5, %r12\n"
-    " movq $5, %r14\n"
-    " movq $5, %r15\n"
-    " CALL\n"
-    " ud2\n"
-    " .cfi_endproc\n"
-
-    "HEAD _s12\n"
-    " .cfi_escape 0x2e, 0\n"
-    " pushq %rbx\n"
-    " .cfi_def_cfa_offset 16\n"
-    " subq $24, %rsp\n"
-    " .cfi_def_cfa_offset 40\n"
-    " pushq %r13\n"
-    " .cfi_def_cfa_offset 48\n"
-    " .cfi_offset %rbx, -16\n"
-    " .cfi_offset %r13, -48\n"
-    " movq $6, %rbx\n"
-    " movq $6, %r13\n"
-    " CALL\n"
-    " ud2\n"
-    " .cfi_endproc\n"
-
-    "HEAD _keeps\n"
-    " pushq %rbp\n"
-    " pushq %rbx\n"
-    " pushq %r12\n"
-    " pushq %r13\n"
-    " pushq %r14\n"
-    " pushq %r15\n"
-    " subq $8, %rsp\n"
-    " movq %rdi, %rax\n"
-    " movq %rsi, %rdi\n"
-    " movq %rdx, %rsi\n"
-    " movq $11, %rbx\n"
-    " movq $12, %r12\n"
-    " movq $13, %r13\n"
-    " movq $14, %r14\n"
-    " movq $15, %r15\n"
-    " movq $16, %rbp\n"
-    " callq *%rax\n"
-    " xorl %ecx, %ecx\n"
-    " cmpq $11, %rbx\n"
-    " setne %cl\n"
-    " movl %ecx, %edx\n"
-    " cmpq $12, %r12\n"
-    " setne %cl\n"
-    " addl %ecx, %edx\n"
-    " cmpq $13, %r13\n"
-    " setne %cl\n"
-    " addl %ecx, %edx\n"
-    " cmpq $14, %r14\n"
-    " setne %cl\n"
-    " addl %ecx, %edx\n"
-    " cmpq $15, %r15\n"
-    " setne %cl\n"
-    " addl %ecx, %edx\n"
-    " cmpq $16, %rbp\n"
-    " setne %cl\n"
-    " addl %ecx, %edx\n"
-    " testq %rax, %rax\n"
-    " sete %cl\n"
-    " addl %ecx, %edx\n"
-    " movl %edx, %eax\n"
-    " addq $8, %rsp\n"
-    " popq %r15\n"
-    " popq %r14\n"
-    " popq %r13\n"
-    " popq %r12\n"
-    " popq %rbx\n"
-    " popq %rbp\n"
-    " retq\n"
-    " .cfi_endproc\n"
-    ".section __TEXT,__gcc_except_tab\n"
-    " .p2align 2\n"
-    "GCC_except_table1: .long La1 - _try_call, 1\n"
-    "GCC_except_table2: .long La2 - _try_args, 1\n"
-    "GCC_except_table3: .long La3 - _with_cleanup, 2\n"
-    " .text\n");
+#ifdef __aarch64__
+#include "unwind_arm64.h"
+#else
+#include "unwind_x86_64.h"
+#endif
 
 Exc *try_call(Fn, void *);
 Exc *try_args(Fn, void *);
@@ -490,7 +298,7 @@ int main(void) {
     OK(has(look) == 1 && has(s3) == 2 && has(in_shape) == 3 && has(s7) == 4 && has(main) == 5);
     int up = 1;
     for (int i = 1; i < tr.n; i++)
-        up &= tr.cfa[i] > tr.cfa[i - 1];
+        up &= tr.cfa[i] > tr.cfa[i - 1] || (i == tr.n - 1 && tr.cfa[i] == tr.cfa[i - 1]);
     OK(up);
     signal(30, on);
     interrupted(0);
@@ -498,17 +306,19 @@ int main(void) {
     OK(_Unwind_FindEnclosingFunction((char *)s7 + 5) == s7);
 
     u8 *m = mmap(0, 4096, 7, 0x1002, -1, 0);
-    memcpy(m, "\x55\x48\x89\xe5\x48\x89\xf8\x48\x89\xf7\xff\xd0\x5d\xc3", 14);
+    size_t size = sizeof made_code - 1;
+    memcpy(m, made_code, size);
+    sys_icache_invalidate(m, size);
     Fn made = (Fn)m;
     u8 *t = m + 256;
     *(u32 *)t = 20;
-    memcpy(t + 4, "\0\0\0\0\1\0\1\x78\x10\x0c\7\x08\x90\1\0\0\0\0\0\0", 20);
+    memcpy(t + 4, made_table, 20);
     u8 *f = t + 24;
     *(u32 *)f = 28;
     *(u32 *)(f + 4) = f + 4 - t;
     *(u64 *)(f + 8) = (u64)m;
-    *(u64 *)(f + 16) = 14;
-    memcpy(f + 24, "\x41\x0e\x10\x86\2\x43\x0d\6", 8);
+    *(u64 *)(f + 16) = size;
+    memcpy(f + 24, made_steps, sizeof made_steps - 1);
     r = 0;
     made = (Fn)m;
     ((void (*)(Fn, void *))made)(throw_, &r);

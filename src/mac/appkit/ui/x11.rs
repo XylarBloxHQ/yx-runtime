@@ -1,4 +1,4 @@
-use std::ffi::CStr;
+use std::ffi::{c_char, CStr};
 use std::sync::OnceLock;
 
 use super::*;
@@ -397,7 +397,7 @@ impl Desk {
     fn wanted_scale(&self) -> u32 {
         let text = x!(
             "XGetDefault",
-            (usize, *const i8, *const i8) -> *const u8,
+            (usize, *const c_char, *const c_char) -> *const u8,
             self.display,
             c"Xft".as_ptr(),
             c"dpi".as_ptr()
@@ -416,7 +416,7 @@ impl Desk {
         let [code, event, error] = &mut numbers;
         let there = x!(
             "XQueryExtension",
-            (usize, *const i8, *mut i32, *mut i32, *mut i32) -> i32,
+            (usize, *const c_char, *mut i32, *mut i32, *mut i32) -> i32,
             self.display,
             name.as_ptr(),
             code,
@@ -584,7 +584,7 @@ impl Desk {
         let name = CString::new(name).unwrap();
         x!(
             "XInternAtom",
-            (usize, *const i8, i32) -> usize,
+            (usize, *const c_char, i32) -> usize,
             self.display,
             name.as_ptr(),
             0
@@ -1187,7 +1187,7 @@ impl Desk {
             let themed = if library("libXcursor.so.1") != 0 {
                 x!(
                     "XcursorLibraryLoadCursor",
-                    (usize, *const i8) -> usize,
+                    (usize, *const c_char) -> usize,
                     self.display,
                     name.as_ptr()
                 )
@@ -1631,8 +1631,8 @@ impl Desk {
     fn introduce(&self, window: usize, parent: usize) {
         #[repr(C)]
         struct Names {
-            name: *const i8,
-            class: *const i8,
+            name: *const c_char,
+            class: *const c_char,
         }
         let names = Names {
             name: c"yx".as_ptr(),

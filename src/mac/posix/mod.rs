@@ -1,6 +1,6 @@
 pub mod files;
 pub mod info;
-mod jump;
+pub mod jump;
 pub mod kq;
 pub mod mach;
 pub mod net;

@@ -1,10 +1,10 @@
+use crate::order::*;
 use std::fs::File;
 use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Component, Path};
 use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering::*;
 use std::sync::Mutex;
 
 use crate::mac::graphics::codec::{crc32, inflate_to};

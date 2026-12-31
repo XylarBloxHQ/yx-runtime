@@ -1,10 +1,11 @@
+use crate::order::*;
 use std::collections::HashMap;
-use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::pads::{self, *};
 use super::{array, dict, hid, sys};
+use crate::mac::cpu::clock;
 use crate::mac::objc::{
     _Block_copy, _Block_release, cell, cfstr, class, ivars, objc_autorelease, objc_release,
     objc_retain, pooled, string, string_constants, text, Id, Sel,
@@ -807,7 +808,7 @@ crate::classes! {
 
         - "lastEventTimestamp" "d@:"
         fn(me: Id, s: Sel) -> f64 {
-            crate::mac::system::uptime() as f64 / 1e9
+            clock::mac_uptime() as f64 / 1e9
         }
     }
 
@@ -1296,7 +1297,7 @@ crate::classes! {
 
         - "currentTime" "d@:"
         fn(me: Id, s: Sel) -> f64 {
-            crate::mac::system::uptime() as f64 / 1e9
+            clock::mac_uptime() as f64 / 1e9
         }
     }
 

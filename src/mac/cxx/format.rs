@@ -240,29 +240,3 @@ fn exponent(out: &mut Out, letter: u8, e: i32, least: usize) {
         e.unsigned_abs()
     );
 }
-
-#[repr(C, align(16))]
-#[derive(Clone, Copy)]
-pub struct Long(pub [u64; 4]);
-
-pub fn from_long(m: u64, se: u16) -> f64 {
-    let error = (se & 0x7fff) as i32;
-    let s = if se >> 15 != 0 { -1.0 } else { 1.0 };
-    if error == 0x7fff {
-        return if m << 1 == 0 {
-            s * f64::INFINITY
-        } else {
-            f64::NAN
-        };
-    }
-    if m == 0 {
-        return s * 0.0;
-    }
-    let value = m as f64;
-    let k = error - 16383 - 63;
-    s * if k < -1000 {
-        value * 2f64.powi(-1000) * 2f64.powi((k + 1000).max(-1000))
-    } else {
-        value * 2f64.powi(k.min(1023))
-    }
-}

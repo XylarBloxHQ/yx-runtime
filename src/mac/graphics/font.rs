@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::ffi::{CStr, CString};
+use std::ffi::{c_char, CStr, CString};
 use std::sync::{Mutex, OnceLock};
 
 use super::draw::{Canvas, Rgba, State};
@@ -65,7 +65,7 @@ fn families_to_fall_back_on(name: &str) -> &'static [&'static CStr] {
 #[repr(C)]
 struct PatternText {
     kind: i32,
-    text: *const i8,
+    text: *const c_char,
 }
 
 const KIND_TEXT: i32 = 3;
@@ -81,7 +81,7 @@ fn find_on_the_system(name: &str, bold: bool, letter: Option<char>) -> Option<(C
         let p = c!(f("FcPatternCreate"), () -> usize,);
         c!(
             f("FcPatternAddString"),
-            (usize, *const i8, *const i8) -> i32,
+            (usize, *const c_char, *const c_char) -> i32,
             p,
             c"family".as_ptr(),
             n.as_ptr()
@@ -89,7 +89,7 @@ fn find_on_the_system(name: &str, bold: bool, letter: Option<char>) -> Option<(C
         if bold {
             c!(
                 f("FcPatternAddInteger"),
-                (usize, *const i8, i32) -> i32,
+                (usize, *const c_char, i32) -> i32,
                 p,
                 c"weight".as_ptr(),
                 200
@@ -100,7 +100,7 @@ fn find_on_the_system(name: &str, bold: bool, letter: Option<char>) -> Option<(C
             c!(f("FcCharSetAddChar"), (usize, u32) -> i32, letters, letter as u32);
             c!(
                 f("FcPatternAddCharSet"),
-                (usize, *const i8, usize) -> i32,
+                (usize, *const c_char, usize) -> i32,
                 p,
                 c"charset".as_ptr(),
                 letters
@@ -116,7 +116,7 @@ fn find_on_the_system(name: &str, bold: bool, letter: Option<char>) -> Option<(C
             let at_the_end = 1;
             c!(
                 f("FcPatternAddWeak"),
-                (usize, *const i8, PatternText, i32) -> i32,
+                (usize, *const c_char, PatternText, i32) -> i32,
                 p,
                 c"family".as_ptr(),
                 family,
@@ -139,7 +139,7 @@ fn find_on_the_system(name: &str, bold: bool, letter: Option<char>) -> Option<(C
         let (mut s, mut i) = (std::ptr::null::<u8>(), 0i32);
         let ok = c!(
             f("FcPatternGetString"),
-            (usize, *const i8, i32, *mut *const u8) -> i32,
+            (usize, *const c_char, i32, *mut *const u8) -> i32,
             m,
             c"file".as_ptr(),
             0,
@@ -147,7 +147,7 @@ fn find_on_the_system(name: &str, bold: bool, letter: Option<char>) -> Option<(C
         ) == 0;
         c!(
             f("FcPatternGetInteger"),
-            (usize, *const i8, i32, *mut i32) -> i32,
+            (usize, *const c_char, i32, *mut i32) -> i32,
             m,
             c"index".as_ptr(),
             0,
@@ -201,7 +201,7 @@ unsafe fn open_file(
             let mut face = 0usize;
             c!(
                 symbol(free_type.lib, "FT_New_Face"),
-                (usize, *const i8, i64, *mut usize) -> i32,
+                (usize, *const c_char, i64, *mut usize) -> i32,
                 free_type.ctx,
                 path.as_ptr(),
                 *index as i64,

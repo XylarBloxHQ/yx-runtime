@@ -680,8 +680,8 @@ classes! {
         }
 
         - "subtype" "s@:"
-        fn(me: Id, s: Sel) -> i16 {
-            with(me, |e| e.sub)
+        fn(me: Id, s: Sel) -> i32 {
+            with(me, |e| e.sub) as i32
         }
 
         - "modifierFlags" "Q@:"
@@ -850,8 +850,8 @@ classes! {
         }
 
         - "keyCode" "S@:"
-        fn(me: Id, s: Sel) -> u16 {
-            with(me, |e| e.code)
+        fn(me: Id, s: Sel) -> u32 {
+            with(me, |e| e.code) as u32
         }
 
         - "characters" "@@:"

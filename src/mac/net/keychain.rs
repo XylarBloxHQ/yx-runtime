@@ -1,7 +1,7 @@
+use crate::order::*;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering::*;
 use std::sync::{Mutex, Once};
 
 use super::cookies::{dict, now};

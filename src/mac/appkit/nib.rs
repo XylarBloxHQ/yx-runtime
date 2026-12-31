@@ -251,7 +251,7 @@ impl Nib {
                     1
                 );
                 self.put(o, x);
-                msg!(x, "setReleasedWhenClosed:", (i8) -> (), 0);
+                msg!(x, "setReleasedWhenClosed:", (i32) -> (), 0);
                 msg!(
                     x,
                     "setTitle:",
@@ -267,7 +267,7 @@ impl Nib {
                     }
                 }
                 if self.int(o, "NSTitlebarAppearsTransparent") != 0 {
-                    msg!(x, "setTitlebarAppearsTransparent:", (i8) -> (), 1);
+                    msg!(x, "setTitlebarAppearsTransparent:", (i32) -> (), 1);
                 }
                 if self.int(o, "NSWindowTitleVisibility") != 0 {
                     msg!(x, "setTitleVisibility:", (i64) -> (), 1);
@@ -321,7 +321,7 @@ impl Nib {
                     self.int(o, "NSKeyEquivModMask") as usize
                 );
                 if self.int(o, "NSIsDisabled") != 0 {
-                    msg!(x, "setEnabled:", (i8) -> (), 0);
+                    msg!(x, "setEnabled:", (i32) -> (), 0);
                 }
                 let object = self.object(o, "NSSubmenu");
                 let s = self.make(object);
@@ -383,7 +383,7 @@ impl Nib {
         let f = self.int(o, "NSvFlags");
         msg!(x, "setAutoresizingMask:", (usize) -> (), f as usize & 63);
         if f >> 31 & 1 != 0 {
-            msg!(x, "setHidden:", (i8) -> (), 1);
+            msg!(x, "setHidden:", (i32) -> (), 1);
         }
         self.dress(o, x, &kind);
 

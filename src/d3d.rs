@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize};
 use std::sync::{Mutex, OnceLock};
 
 use crate::dxbc::{self, Slot};
-use crate::gl::fns::*;
 use crate::util::*;
-use crate::{apis, gl, gui};
+use crate::wgl::fns::*;
+use crate::{apis, gui, wgl};
 include!("d3d_list.rs");
 type HResult = i32;
 
@@ -299,7 +299,7 @@ unsafe fn here() -> bool {
         return true;
     }
     let mut s = SHARE.lock().unwrap();
-    let hidden = gl::hidden(*s);
+    let hidden = wgl::hidden(*s);
     if hidden == 0 {
         return false;
     }
@@ -327,7 +327,7 @@ unsafe fn here() -> bool {
                 eprintln!("yx: graphics driver: {}", unsafe { astr(m) });
             }
         }
-        let f = gl::driver("glDebugMessageCallback");
+        let f = wgl::driver("glDebugMessageCallback");
         if f != 0 {
             std::mem::transmute::<usize, extern "C" fn(usize, usize)>(f)(
                 say as *const () as usize,

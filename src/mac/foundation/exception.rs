@@ -473,7 +473,7 @@ crate::variadic! { register_more,
         fn(me: Id, s: Sel, n: Id, f: Id, a: usize; va) {
             throw(exception(
                 n,
-                body(super::format::format(&chars(f), VarArgs(a))),
+                body(super::format::format(&chars(f), VarArgs::from_list(a))),
                 0,
             ))
         }

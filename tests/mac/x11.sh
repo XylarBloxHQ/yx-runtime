@@ -64,6 +64,7 @@ expect "wheel 0 -1"
 expect "wheel 0 1"
 expect "wheel -1 0"
 
+input "keyup 30; sleep 0.2"
 input "key 30; keydown 42; key 30; keyup 42; sleep 0.1"
 expect "key a"
 expect "flags 2"

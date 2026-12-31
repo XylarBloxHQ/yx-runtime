@@ -81,11 +81,11 @@ crate::apis_c! {
         }
     }
 
-    fn LMGetKbdType() -> u8 {
+    fn LMGetKbdType() -> u32 {
         40
     }
 
-    fn LMGetKbdLast() -> u8 {
+    fn LMGetKbdLast() -> u32 {
         40
     }
 

@@ -1,5 +1,5 @@
+use crate::order::*;
 use std::sync::atomic::AtomicIsize;
-use std::sync::atomic::Ordering::*;
 use std::sync::Mutex;
 
 use super::base::*;
@@ -976,7 +976,7 @@ classes! {
             msg!(
                 me,
                 "initWithContentRect:styleMask:backing:defer:",
-                (Rect, usize, usize, i8) -> Id,
+                (Rect, usize, usize, i32) -> Id,
                 Rect {
                     x: 0.0,
                     y: 0.0,
@@ -1017,11 +1017,11 @@ classes! {
             msg!(
                 me,
                 "initWithContentRect:styleMask:backing:defer:",
-                (Rect, usize, usize, i8) -> Id,
+                (Rect, usize, usize, i32) -> Id,
                 r,
                 k,
                 b,
-                defer
+                defer as i32
             )
         }
 
@@ -1076,7 +1076,7 @@ classes! {
 
         - "setFrame:display:animate:" "v@:{CGRect={CGPoint=dd}{CGSize=dd}}cc"
         fn(me: Id, s: Sel, r: Rect, on: i8, a: i8) {
-            msg!(me, "setFrame:display:", (Rect, i8) -> (), r, on)
+            msg!(me, "setFrame:display:", (Rect, i32) -> (), r, on as i32)
         }
 
         - "setFrameOrigin:" "v@:{CGPoint=dd}"
@@ -1085,7 +1085,7 @@ classes! {
             msg!(
                 me,
                 "setFrame:display:",
-                (Rect, i8) -> (),
+                (Rect, i32) -> (),
                 Rect {
                     x: p.x,
                     y: p.y,
@@ -1101,7 +1101,7 @@ classes! {
             msg!(
                 me,
                 "setFrame:display:",
-                (Rect, i8) -> (),
+                (Rect, i32) -> (),
                 Rect {
                     x: p.x,
                     y: p.y - rect.h,
@@ -1117,7 +1117,7 @@ classes! {
             msg!(
                 me,
                 "setFrame:display:",
-                (Rect, i8) -> (),
+                (Rect, i32) -> (),
                 Rect {
                     x: rect.x,
                     y: rect.y + rect.h - z.h,
@@ -1650,7 +1650,7 @@ classes! {
             let window = window_of(me);
             if window.editor.get() == 0 && make != 0 {
                 let e = new("NSTextView");
-                msg!(e, "setFieldEditor:", (i8) -> (), 1);
+                msg!(e, "setFieldEditor:", (i32) -> (), 1);
                 window.editor.set(e);
             }
             window.editor.get()
@@ -1684,7 +1684,7 @@ classes! {
             msg!(
                 app::current(),
                 "nextEventMatchingMask:untilDate:inMode:dequeue:",
-                (usize, Id, Id, i8) -> Id,
+                (usize, Id, Id, i32) -> Id,
                 m,
                 msg!(class("NSDate"), "distantFuture", () -> Id),
                 cfstr("NSEventTrackingRunLoopMode"),

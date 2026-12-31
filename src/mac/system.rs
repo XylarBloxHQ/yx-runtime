@@ -1,11 +1,12 @@
-use std::arch::naked_asm;
+use crate::order::*;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CString};
-use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicUsize};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use super::cpu::caller::madvise;
+use super::cpu::{block, clock, linux, signals};
 use super::{image_at, images, native, pages};
 use crate::sys::{self, futex_wait, futex_wake, gettid};
 use crate::util::*;
@@ -77,7 +78,8 @@ const ALIAS: &[(&str, &str)] = &[
     ("read$NOCANCEL", "read"),
 ];
 
-const TLV: usize = 0x2000;
+pub const TLV: usize = 0x2000;
+pub const OWN_STACK: usize = 24;
 
 pub unsafe fn thread_start() {
     thread_local! {
@@ -88,7 +90,10 @@ pub unsafe fn thread_start() {
     }
     let t = sys::calloc(1, 0x4000) as usize;
     write_at(t, t);
-    sys::set_gs(t);
+    block::set(t);
+    if signals::NEEDS_OWN_STACK {
+        super::posix::signal::use_own_stack();
+    }
 
     unsafe extern "C" fn end(pointer: usize) {
         let key = *KEY.get().unwrap();
@@ -107,7 +112,10 @@ pub unsafe fn thread_start() {
                 sys::free(p as *mut _);
             }
         }
-        sys::set_gs(0);
+        if signals::NEEDS_OWN_STACK {
+            super::posix::signal::drop_own_stack();
+        }
+        block::set(0);
         sys::free(pointer as *mut _);
     }
 
@@ -144,87 +152,13 @@ pub fn thread_handle(count: u32) -> usize {
         .map_or(0, |x| x.0)
 }
 
-unsafe extern "C" fn tlv_new(id: usize) -> usize {
+pub unsafe extern "C" fn tlv_new(id: usize) -> usize {
     let (address, n, size) = images()[id].tls.unwrap_or((0, 0, 16));
     let pointer = sys::aligned_alloc(64, (size + 127) & !63) as usize;
     std::ptr::write_bytes(pointer as *mut u8, 0, size);
     std::ptr::copy_nonoverlapping(address as *const u8, pointer as *mut u8, n);
-    let g: usize;
-    std::arch::asm!("mov {}, gs:[0]", out(reg) g);
-    write_at(g + TLV + id * 8, pointer);
+    write_at(block::current() + TLV + id * 8, pointer);
     pointer
-}
-
-#[unsafe(naked)]
-pub unsafe extern "C" fn tlv(d: usize) -> usize {
-    naked_asm!(
-        "mov rax, [rdi+8]",
-        "mov rax, gs:[rax*8+0x2000]",
-        "test rax, rax",
-        "jz 2f",
-        "add rax, [rdi+16]",
-        "ret",
-        "2:",
-        "push rbp",
-        "mov rbp, rsp",
-        "push rdi",
-        "push rsi",
-        "push rdx",
-        "push rcx",
-        "push r8",
-        "push r9",
-        "push r10",
-        "push r11",
-        "sub rsp, 256",
-        "and rsp, -16",
-        "movups [rsp], xmm0",
-        "movups [rsp+16], xmm1",
-        "movups [rsp+32], xmm2",
-        "movups [rsp+48], xmm3",
-        "movups [rsp+64], xmm4",
-        "movups [rsp+80], xmm5",
-        "movups [rsp+96], xmm6",
-        "movups [rsp+112], xmm7",
-        "movups [rsp+128], xmm8",
-        "movups [rsp+144], xmm9",
-        "movups [rsp+160], xmm10",
-        "movups [rsp+176], xmm11",
-        "movups [rsp+192], xmm12",
-        "movups [rsp+208], xmm13",
-        "movups [rsp+224], xmm14",
-        "movups [rsp+240], xmm15",
-        "mov rdi, [rdi+8]",
-        "call {f}",
-        "movups xmm0, [rsp]",
-        "movups xmm1, [rsp+16]",
-        "movups xmm2, [rsp+32]",
-        "movups xmm3, [rsp+48]",
-        "movups xmm4, [rsp+64]",
-        "movups xmm5, [rsp+80]",
-        "movups xmm6, [rsp+96]",
-        "movups xmm7, [rsp+112]",
-        "movups xmm8, [rsp+128]",
-        "movups xmm9, [rsp+144]",
-        "movups xmm10, [rsp+160]",
-        "movups xmm11, [rsp+176]",
-        "movups xmm12, [rsp+192]",
-        "movups xmm13, [rsp+208]",
-        "movups xmm14, [rsp+224]",
-        "movups xmm15, [rsp+240]",
-        "lea rsp, [rbp-64]",
-        "pop r11",
-        "pop r10",
-        "pop r9",
-        "pop r8",
-        "pop rcx",
-        "pop rdx",
-        "pop rsi",
-        "pop rdi",
-        "pop rbp",
-        "add rax, [rdi+16]",
-        "ret",
-        f = sym tlv_new
-    )
 }
 
 thread_local! {
@@ -259,7 +193,7 @@ pub fn is_main() -> bool {
 pub unsafe fn sleep_on(a: usize, value: u32, until: Option<u64>) -> bool {
     let t = until.map(|u| [(u / 1_000_000_000) as i64, (u % 1_000_000_000) as i64]);
     !(sys::syscall(
-        202,
+        sys::number::FUTEX,
         a,
         137i64,
         value as i64,
@@ -407,12 +341,12 @@ pub fn open_flags(flags: i32) -> i32 {
             (4, 0x800),
             (8, 0x400),
             (0x80, 0x10_1000),
-            (0x100, 0x2_0000),
+            (0x100, linux::NO_FOLLOW),
             (0x200, 0x40),
             (0x400, 0x200),
             (0x800, 0x80),
             (0x2_0000, 0x100),
-            (0x10_0000, 0x1_0000),
+            (0x10_0000, linux::DIRECTORY),
             (0x100_0000, 0x8_0000),
         ]
         .iter()
@@ -433,7 +367,11 @@ pub fn folder_fd(d: i32) -> i32 {
     }
 }
 
-fn clock(c: i32) -> i32 {
+fn is_uptime(clock: i32) -> bool {
+    matches!(clock, 8 | 9)
+}
+
+fn clock_number(c: i32) -> i32 {
     match c {
         0 => 0,
         4 | 5 => 4,
@@ -448,15 +386,15 @@ pub unsafe fn put_stat(result: i32, list: &[u64; 18], pointer: usize) -> i32 {
     if result != 0 {
         return result;
     }
-    let b = list.as_ptr() as usize;
+    let owner = linux::owner(list);
     std::ptr::write_bytes(pointer as *mut u8, 0, 144);
     write_at(pointer, list[0] as u32);
-    write_at(pointer + 4, read_at::<u32>(b + 24) as u16);
-    write_at(pointer + 6, list[2] as u16);
+    write_at(pointer + 4, owner.mode as u16);
+    write_at(pointer + 6, owner.links as u16);
     write_at(pointer + 8, list[1]);
-    write_at(pointer + 16, read_at::<u32>(b + 28));
-    write_at(pointer + 20, read_at::<u32>(b + 32));
-    write_at(pointer + 24, list[5] as u32);
+    write_at(pointer + 16, owner.user);
+    write_at(pointer + 20, owner.group);
+    write_at(pointer + 24, owner.device as u32);
     write_at(
         pointer + 32,
         [
@@ -612,12 +550,7 @@ pub unsafe fn give(bytes: &[u8]) -> usize {
     pointer
 }
 
-#[unsafe(naked)]
-unsafe extern "C" fn madvise(a: usize, n: usize, w: c_int) -> c_int {
-    naked_asm!("mov rcx, [rsp]", "jmp {f}", f = sym madvise_from)
-}
-
-unsafe extern "C" fn madvise_from(a: usize, count: usize, w: c_int, from: usize) -> c_int {
+pub unsafe extern "C" fn madvise_from(a: usize, count: usize, w: c_int, from: usize) -> c_int {
     let own = || {
         image_at(from).is_some_and(|(_, image)| {
             image
@@ -926,27 +859,36 @@ apis_c! {
     }
 
     fn clock_gettime(c: c_int, t: *mut [i64; 2]) -> c_int {
-        ext::clock_gettime(clock(c), t)
+        if is_uptime(c) {
+            let now = clock::mac_uptime();
+            *t = [(now / 1_000_000_000) as i64, (now % 1_000_000_000) as i64];
+            return 0;
+        }
+        ext::clock_gettime(clock_number(c), t)
     }
 
     fn clock_gettime_nsec_np(c: c_int) -> u64 {
+        if is_uptime(c) {
+            return clock::mac_uptime();
+        }
         let mut t = [0; 2];
-        ext::clock_gettime(clock(c), &mut t);
+        ext::clock_gettime(clock_number(c), &mut t);
         t[0] as u64 * 1_000_000_000 + t[1] as u64
     }
 
     fn mach_absolute_time() -> u64 {
-        uptime()
+        clock::now()
     }
 
     fn mach_continuous_time() -> u64 {
         let mut t = [0; 2];
         ext::clock_gettime(7, &mut t);
-        t[0] as u64 * 1_000_000_000 + t[1] as u64
+        clock::from_uptime(t[0] as u64 * 1_000_000_000 + t[1] as u64)
     }
 
     fn mach_wait_until(t: u64) -> c_int {
         let v = AtomicU32::new(0);
+        let t = clock::to_uptime(t);
         while uptime() < t {
             sleep_on(v.as_ptr() as usize, 0, Some(t));
         }
@@ -954,7 +896,7 @@ apis_c! {
     }
 
     fn mach_timebase_info(o: *mut [u32; 2]) -> c_int {
-        *o = [1, 1];
+        *o = clock::timebase();
         0
     }
 
@@ -1615,7 +1557,7 @@ pub fn table() -> HashMap<&'static str, usize> {
         ("fstat$INODE64", mac_fstat as *const () as usize),
         ("fstatat$INODE64", mac_fstatat as *const () as usize),
         ("readdir$INODE64", mac_readdir as *const () as usize),
-        ("_tlv_bootstrap", tlv as *const () as usize),
+        ("_tlv_bootstrap", block::variable as *const () as usize),
         ("madvise", madvise as *const () as usize),
         ("realpath$DARWIN_EXTSN", realpath as *const () as usize),
     ] {
@@ -1628,7 +1570,7 @@ pub fn table() -> HashMap<&'static str, usize> {
         &VARS[i] as *const _ as usize
     };
     map.insert("__stack_chk_guard", set(3, 0x5bd1_e995_9e37_7900));
-    map.insert("vm_page_size", set(4, 4096));
+    map.insert("vm_page_size", set(4, sys::page_size()));
     map.insert("environ", native("environ"));
     map
 }

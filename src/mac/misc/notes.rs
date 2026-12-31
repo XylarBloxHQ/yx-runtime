@@ -1,5 +1,5 @@
+use crate::order::*;
 use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering::*;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -549,8 +549,8 @@ crate::classes! {
                 let y = here();
                 call_block!(
                     b,
-                    (i8, Id) -> (),
-                    y as i8,
+                    (i32, Id) -> (),
+                    y as i32,
                     if y {
                         0
                     } else {

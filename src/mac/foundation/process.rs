@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32};
 use std::time::{Duration, SystemTime};
 
 use super::*;
+use crate::mac::cpu::clock;
 use crate::mac::posix::info::VERSION;
 
 pub const MACOS: [i64; 3] = [VERSION[0] as i64, VERSION[1] as i64, VERSION[2] as i64];
@@ -554,7 +555,7 @@ crate::classes! {
 
         - "systemUptime" "d@:"
         fn(me: Id, s: Sel) -> f64 {
-            crate::mac::system::uptime() as f64 / 1e9
+            clock::mac_uptime() as f64 / 1e9
         }
 
         - "thermalState" "q@:"
@@ -592,7 +593,7 @@ crate::classes! {
 
         - "performExpiringActivityWithReason:usingBlock:" "v@:@@?"
         fn(me: Id, s: Sel, r: Id, b: Id) {
-            crate::call_block!(b, (i8) -> (), 0)
+            crate::call_block!(b, (i32) -> (), 0)
         }
 
         - "disableSuddenTermination" "v@:"
@@ -1150,17 +1151,9 @@ crate::apis_c! {
         b14: u8,
         b15: u8,
     ) -> Id {
-        static T: Mutex<Vec<([u8; 16], Id)>> = Mutex::new(Vec::new());
-        let b = [
+        constant_uuid([
             b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15,
-        ];
-        let mut t = T.lock().unwrap();
-        if let Some(x) = t.iter().find(|x| x.0 == b) {
-            return x.1;
-        }
-        let o = uuid(create(cls!("NSUUID")), b);
-        t.push((b, o));
-        o
+        ])
     }
 
     fn NSUserName() -> Id {
@@ -1170,6 +1163,17 @@ crate::apis_c! {
     fn NSFullUserName() -> Id {
         string(&passwd().1)
     }
+}
+
+pub unsafe fn constant_uuid(bytes: [u8; 16]) -> Id {
+    static KNOWN: Mutex<Vec<([u8; 16], Id)>> = Mutex::new(Vec::new());
+    let mut known = KNOWN.lock().unwrap();
+    if let Some((_, object)) = known.iter().find(|uuid| uuid.0 == bytes) {
+        return *object;
+    }
+    let object = uuid(create(cls!("NSUUID")), bytes);
+    known.push((bytes, object));
+    object
 }
 
 #[repr(C)]

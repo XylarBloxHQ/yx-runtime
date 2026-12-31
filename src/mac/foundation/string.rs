@@ -1565,7 +1565,7 @@ crate::classes! {
         }
 
         - "characterAtIndex:" "S@:Q"
-        fn(me: Id, s: Sel, i: usize) -> u16 {
+        fn(me: Id, s: Sel, i: usize) -> u32 {
             if !is_const(me) && try_ivars::<Str>(me).is_none() {
                 return 0;
             }
@@ -1580,7 +1580,7 @@ crate::classes! {
                     ),
                 );
             }
-            c.unit_at(i)
+            c.unit_at(i) as u32
         }
 
         - "getCharacters:" "v@:^S"
@@ -2793,8 +2793,8 @@ crate::apis_c! {
         chars(o).len() as isize
     }
 
-    fn CFStringGetCharacterAtIndex(o: Id, i: isize) -> u16 {
-        msg!(o, "characterAtIndex:", (usize) -> u16, i as usize)
+    fn CFStringGetCharacterAtIndex(o: Id, i: isize) -> u32 {
+        msg!(o, "characterAtIndex:", (usize) -> u16, i as usize) as u32
     }
 
     fn CFStringGetCharacters(o: Id, r: Range, p: *mut u16) {

@@ -1,7 +1,7 @@
+use crate::order::*;
 use std::collections::HashMap;
 use std::ffi::c_int;
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering::*;
 use std::sync::OnceLock;
 
 use crate::mac::net::far;
@@ -702,7 +702,7 @@ crate::apis_c! {
                 write_at(a, e & !0x100 | 0x200);
             }
         }
-        let result = sys::syscall(7, p, n as i64, ms as i64) as c_int;
+        let result = sys::wait_for_files(p as *mut _, n as usize, ms);
         for i in 0..n as usize {
             let a = p + i * 8 + 4;
             let e: [i16; 2] = read_at(a);

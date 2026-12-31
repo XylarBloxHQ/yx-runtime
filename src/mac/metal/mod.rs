@@ -1,5 +1,5 @@
+use crate::order::*;
 use std::collections::HashMap;
-use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize};
 use std::sync::{Condvar, Mutex, OnceLock};
 
@@ -119,7 +119,7 @@ struct Range {
 macro_rules! metal_once {
     ($($t:tt)*) => {{
         static S: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        if !S.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        if !S.swap(true, crate::order::Relaxed) {
             eprintln!("yx: Metal: {}", format!($($t)*));
         }
     }};

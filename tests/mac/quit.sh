@@ -59,11 +59,14 @@ in_own_home() (
 close_the_program() {
     local begin=$(milliseconds)
     local status=0
-    QUIT_WAY=$1 timeout 25 "$yx" "$roblox" > "$work/$name.txt" 2>&1 &
+    QUIT_WAY=$1 timeout -k 2 25 "$yx" "$roblox" > "$work/$name.txt" 2>&1 &
     program=$!
     if [ "$1" = 0 ]; then
         wait_for_answer kw > /dev/null
         SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock) swaymsg '[title=".*"] kill' > /dev/null
+    elif [ "$1" = 5 ]; then
+        wait_for_answer kw > /dev/null
+        kill -TERM "$(ask look | cut -d ' ' -f 1)" || true
     fi
     wait $program || status=$?
     local seconds=$((($(milliseconds) - begin) / 5000 * 5))
@@ -129,10 +132,10 @@ expect() {
 }
 
 compile_objc quit.m "$work/quit"
-for name in close0 close1 close2 close3 hidden stuck old open ended; do
+for name in close0 close1 close2 close3 close5 hidden stuck old open ended; do
     prepare_home $name
 done
-for way in 0 1 2 3; do
+for way in 0 1 2 3 5; do
     in_own_home "close$way" close_the_program $way > "$work/close$way.errors" 2>&1 &
 done
 in_own_home hidden play_with_the_launcher kn play > "$work/hidden.errors" 2>&1 &
@@ -148,6 +151,7 @@ expect close0 "up|close?|last|quit? later|ready|ends|exit 0 after 0"
 expect close1 "up|close?|closed|last|quit? later|ready|ends|exit 0 after 0"
 expect close2 "up|quit? later|ready|ends|exit 0 after 0"
 expect close3 "up|close?|closed|last|quit? later|$too_slow|ends|exit 0 after 15"
+expect close5 "up|signal|quit? yes|ends|exit 0 after 0"
 expect hidden "kn launcher 0, then kw new"
 expect stuck "ke launcher 0, then kw new"
 expect old "k launcher 0, then kw new"

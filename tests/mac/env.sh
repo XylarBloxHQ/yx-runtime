@@ -1,12 +1,15 @@
 YX_TOOLS=${YX_TOOLS:-$HOME/.cache/yx-tools}
 CLANG=${CLANG:-$YX_TOOLS/llvm-mingw/bin/clang}
-LLD=${LLD:-$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld}
-MAC_SYSROOT=${MAC_SYSROOT:-$YX_TOOLS/mac-std/rust-std-x86_64-apple-darwin}
+LLD=${LLD:-$(rustc --print sysroot)/lib/rustlib/$(uname -m)-unknown-linux-gnu/bin/gcc-ld}
+PROCESSOR=${PROCESSOR:-x86_64}
+RUST_PROCESSOR=$PROCESSOR
+[ "$PROCESSOR" != arm64 ] || RUST_PROCESSOR=aarch64
+MAC_SYSROOT=${MAC_SYSROOT:-$YX_TOOLS/mac-std/rust-std-$RUST_PROCESSOR-apple-darwin}
 WIN_STD=$YX_TOOLS/win-std/rust-std-1.99.1-x86_64-pc-windows-gnullvm
 WIN_SYSROOT=${WIN_SYSROOT:-$WIN_STD/rust-std-x86_64-pc-windows-gnullvm}
-MAC_FLAGS="-target x86_64-apple-macos11 -O2"
+MAC_FLAGS="-target $PROCESSOR-apple-macos11 -O2"
 OBJC_FLAGS="$MAC_FLAGS -fobjc-arc -fblocks -fobjc-exceptions -fexceptions"
-LINK_FLAGS="-arch x86_64 -platform_version macos 11.0 11.0 -undefined dynamic_lookup"
+LINK_FLAGS="-arch $PROCESSOR -platform_version macos 11.0 11.0 -undefined dynamic_lookup"
 NO_SESSION_BUS=unix:path=/nonexistent
 SCREEN=
 SCREEN_PID=

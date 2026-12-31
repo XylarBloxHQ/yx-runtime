@@ -9,6 +9,12 @@ use crate::mac::net::data_dir;
 
 type Fallible<T> = Result<T, String>;
 
+const ARCHIVES: &str = if cfg!(target_arch = "aarch64") {
+    "https://setup.rbxcdn.com/mac/arm64/"
+} else {
+    "https://setup.rbxcdn.com/mac/"
+};
+
 pub struct Server {
     pub version: String,
     pub archives: String,
@@ -18,7 +24,7 @@ impl Server {
     pub fn official() -> Server {
         Server {
             version: "https://clientsettingscdn.roblox.com/v2/client-version/MacPlayer".into(),
-            archives: "https://setup.rbxcdn.com/mac/".into(),
+            archives: ARCHIVES.into(),
         }
     }
 }
@@ -627,9 +633,7 @@ with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
         println!("{newest:?}");
         assert!(
             newest.version.starts_with("0.")
-                && newest
-                    .archive
-                    .starts_with("https://setup.rbxcdn.com/mac/version-")
+                && newest.archive.starts_with(&format!("{ARCHIVES}version-"))
         );
     }
 }

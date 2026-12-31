@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::ffi::c_char;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -207,7 +208,7 @@ fn space(path: &str) -> Option<[u64; 6]> {
     }
 
     extern "C" {
-        fn statvfs(path: *const i8, s: *mut FileSystem) -> i32;
+        fn statvfs(path: *const c_char, s: *mut FileSystem) -> i32;
     }
     let mut q = PathBuf::from(path);
     while !q.exists() && q.pop() {}
@@ -876,7 +877,7 @@ crate::classes! {
 
 fn access(q: &str, how: i32) -> bool {
     extern "C" {
-        fn access(p: *const i8, m: i32) -> i32;
+        fn access(p: *const c_char, m: i32) -> i32;
     }
     std::ffi::CString::new(q).is_ok_and(|c| unsafe { access(c.as_ptr(), how) == 0 })
 }

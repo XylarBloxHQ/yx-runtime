@@ -1,15 +1,16 @@
+use crate::order::*;
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicBool, AtomicI32};
 use std::time::{Duration, Instant};
 
 use super::app;
 use super::base::*;
 use crate::mac::foundation;
+use crate::mac::posix::signal;
 use crate::sys;
 
 const TIME_TO_ANSWER: Duration = Duration::from_secs(10);
@@ -107,6 +108,22 @@ pub fn dismiss(id: &str) -> bool {
     place(id)
         .and_then(|p| UnixStream::connect(p).ok())
         .is_some_and(|mut s| s.write_all(b"\n\nquit\n").is_ok())
+}
+
+pub unsafe fn quit_when_asked_to_end() {
+    let bell = sys::eventfd(0, sys::CLOSE_ON_START_AND_NEVER_WAIT);
+    if bell < 0 {
+        return;
+    }
+    foundation::watch(
+        bell,
+        Box::new(move || unsafe {
+            let mut count = 0u64;
+            sys::read(bell, &mut count as *mut u64 as *mut _, 8);
+            msg!(app::shared(), "terminate:", (Id) -> (), 0);
+        }),
+    );
+    signal::ring_when_asked_to_end(bell);
 }
 
 pub unsafe fn open() {

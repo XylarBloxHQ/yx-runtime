@@ -1,13 +1,14 @@
+use crate::order::*;
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::c_int;
-use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use super::cpu::clock;
 use super::objc::{self, *};
 use super::system::{self, sleep_on, uptime};
-use crate::sys;
+use crate::sys::{self, EpollEvent};
 use crate::util::*;
 pub use api::*;
 
@@ -21,13 +22,6 @@ extern "C" {
     fn epoll_ctl(e: c_int, op: c_int, fd: c_int, ev: *const EpollEvent) -> c_int;
     fn poll(p: *mut [i32; 2], n: usize, ms: c_int) -> c_int;
     fn ioctl(fd: c_int, r: usize, a: usize) -> c_int;
-}
-
-#[repr(C, packed)]
-#[derive(Clone, Copy)]
-struct EpollEvent {
-    what: u32,
-    id: u64,
 }
 
 const BLOCK: u32 = 1;
@@ -781,7 +775,7 @@ pub fn deadline(t: u64) -> Option<u64> {
     match t {
         u64::MAX => None,
         t if (t as i64) < 0 => Some((uptime() + (t as i64).unsigned_abs()).saturating_sub(wall())),
-        t => Some(t),
+        t => Some(clock::to_uptime(t)),
     }
 }
 
@@ -887,17 +881,8 @@ fn clock_thread() {
                 None if idle => IDLE_NS,
                 None => 1 << 60,
             };
-            let ts = [(ns / 1_000_000_000) as i64, (ns % 1_000_000_000) as i64];
-            let mut events = [EpollEvent { what: 0, id: 0 }; 16];
-            let count = sys::syscall(
-                441,
-                ep as i64,
-                events.as_mut_ptr(),
-                16i64,
-                ts.as_ptr(),
-                0i64,
-                8i64,
-            );
+            let mut events = [EpollEvent::default(); 16];
+            let count = sys::wait_for_events(ep, &mut events, Some(ns as u64));
             for event in &events[..count.max(0) as usize] {
                 let id = event.id;
                 if id == 0 {
@@ -1734,7 +1719,9 @@ mod api {
         fn dispatch_time(w: u64, d: i64) -> u64 {
             match w {
                 u64::MAX => w,
-                0 => uptime().saturating_add_signed(d).clamp(1, i64::MAX as u64),
+                0 => clock::now()
+                    .saturating_add_signed(clock::ticks(d))
+                    .clamp(1, i64::MAX as u64),
                 w if (w as i64) < 0 => from_wall(
                     if w == u64::MAX - 1 {
                         wall()
@@ -1743,7 +1730,7 @@ mod api {
                     }
                     .saturating_add_signed(d),
                 ),
-                w => match w.saturating_add_signed(d) {
+                w => match w.saturating_add_signed(clock::ticks(d)) {
                     t if t > i64::MAX as u64 => u64::MAX,
                     t => t.max(1),
                 },
@@ -1956,7 +1943,7 @@ mod api {
                 source(o).data.store(0, Release);
                 state.every = if every >= i64::MAX as u64 { 0 } else { every };
                 let Some(at) = deadline(start) else { return };
-                state.next = if at == 0 { uptime() } else { at };
+                state.next = if start == 0 { uptime() } else { at };
                 (state.slot(o), state.next, state.gen)
             };
             clock_add(number, Job::Timer(slot, g));

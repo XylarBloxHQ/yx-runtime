@@ -289,13 +289,13 @@ crate::classes! {
         }
 
         - "setProperty:forKey:" "c@:@@"
-        fn(me: Id, s: Sel, v: Id, k: Id) -> i8 {
+        fn(me: Id, s: Sel, v: Id, k: Id) -> i32 {
             let key = text(k);
             let mut s = state(me);
             if key == "NSStreamFileCurrentOffsetKey" {
                 return if let Ends::File(f) = &mut s.ends {
                     f.seek(SeekFrom::Start(msg!(v, "longLongValue", () -> i64) as u64))
-                        .is_ok() as i8
+                        .is_ok() as i32
                 } else {
                     0
                 };
@@ -478,7 +478,7 @@ crate::classes! {
         }
 
         - "getBuffer:length:" "c@:^*^Q"
-        fn(me: Id, s: Sel, b: *mut usize, n: *mut usize) -> i8 {
+        fn(me: Id, s: Sel, b: *mut usize, n: *mut usize) -> i32 {
             let s = state(me);
             if let (OPEN, Ends::Data(d, at)) = (s.status, &s.ends) {
                 let byte = &bytes(*d)[*at..];
@@ -491,7 +491,7 @@ crate::classes! {
         }
 
         - "hasBytesAvailable" "c@:"
-        fn(me: Id, s: Sel) -> i8 {
+        fn(me: Id, s: Sel) -> i32 {
             let mut s = state(me);
             if s.status != OPEN {
                 return 0;
@@ -514,7 +514,7 @@ crate::classes! {
             if !more {
                 s.status = AT_END;
             }
-            more as i8
+            more as i32
         }
     }
 
@@ -642,7 +642,7 @@ crate::classes! {
         }
 
         - "hasSpaceAvailable" "c@:"
-        fn(me: Id, s: Sel) -> i8 {
+        fn(me: Id, s: Sel) -> i32 {
             let s = state(me);
             (s.status == OPEN
                 && match &s.ends {
@@ -653,7 +653,7 @@ crate::classes! {
                     }
                     Ends::None => false,
                     _ => true,
-                }) as i8
+                }) as i32
         }
     }
 }

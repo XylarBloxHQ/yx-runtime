@@ -1,4 +1,4 @@
-use std::sync::atomic::Ordering::*;
+use crate::order::*;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::OnceLock;
 
@@ -316,6 +316,7 @@ unsafe fn launch() {
     news("DidFinishLaunching");
     if ui::start() {
         app.begun.set(true);
+        super::door::quit_when_asked_to_end();
         super::door::open();
     }
 }
@@ -330,9 +331,9 @@ pub unsafe fn again(link: &str, token: &str) {
             msg!(
                 delegate,
                 "applicationShouldHandleReopen:hasVisibleWindows:",
-                (Id, i8) -> i8,
+                (Id, i32) -> i8,
                 current(),
-                seen as i8
+                seen as i32
             );
         }
     } else {
@@ -475,7 +476,7 @@ unsafe fn step(until: f64, mode: Id, all: bool) -> bool {
             msg!(
                 current(),
                 "nextEventMatchingMask:untilDate:inMode:dequeue:",
-                (usize, Id, Id, i8) -> Id,
+                (usize, Id, Id, i32) -> Id,
                 usize::MAX,
                 if until == f64::INFINITY {
                     distant()
@@ -494,7 +495,7 @@ unsafe fn step(until: f64, mode: Id, all: bool) -> bool {
                 } else {
                     mode
                 },
-                all as i8
+                all as i32
             )
         };
         if e != 0 {

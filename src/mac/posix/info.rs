@@ -5,6 +5,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use super::mach::{token, TASK};
+use crate::mac::cpu::{facts, NAME};
 use crate::mac::images;
 use crate::mac::system::fail;
 use crate::sys;
@@ -30,19 +31,25 @@ pub struct Cpu {
     pub packages: u32,
     pub name: String,
     pub vendor: String,
-    family: u32,
-    model: u32,
-    stepping: u32,
-    flags: String,
-    hz: u64,
-    min_hz: u64,
-    line: u64,
-    l1i: u64,
-    l1d: u64,
-    l2: u64,
-    l3: u64,
-    l2_share: u64,
-    l3_share: u64,
+    pub family: u32,
+    pub model: u32,
+    pub stepping: u32,
+    pub flags: String,
+    pub hz: u64,
+    pub min_hz: u64,
+    pub line: u64,
+    pub l1i: u64,
+    pub l1d: u64,
+    pub l2: u64,
+    pub l3: u64,
+    pub l2_share: u64,
+    pub l3_share: u64,
+}
+
+impl Cpu {
+    pub fn has(&self, flag: &str) -> bool {
+        self.flags.contains(&format!(" {flag} "))
+    }
 }
 
 pub fn cpu() -> &'static Cpu {
@@ -141,6 +148,7 @@ pub fn cpu() -> &'static Cpu {
                 _ => {}
             }
         }
+        facts::complete(&mut cpu, &text);
         cpu
     })
 }
@@ -215,7 +223,7 @@ pub unsafe fn put_usage(l: &[i64; 18], o: usize) {
     write_at(o + 32, l[4] * 1024);
 }
 
-enum Value {
+pub enum Value {
     I(u32),
     Q(u64),
     S(String),
@@ -235,36 +243,13 @@ fn bytes(value: Value) -> Vec<u8> {
     }
 }
 
-fn leaf(l: u32) -> std::arch::x86_64::CpuidResult {
-    std::arch::x86_64::__cpuid_count(l, 0)
-}
-
 fn sysctl_value(name: &str) -> Option<Value> {
     use Value::*;
     let c = cpu();
-    let flag = |f: &str| I(c.flags.contains(&format!(" {f} ")) as u32);
     let file = |p: &str| read_to_string(p).unwrap_or_default().trim().to_string();
     let long = |v: &[u64]| B(v.iter().flat_map(|x| x.to_le_bytes()).collect());
-    if let Some(f) = name.strip_prefix("hw.optional.") {
-        return Some(match f {
-            "sse" | "sse2" | "avx2_0" | "mmx" | "floatingpoint" | "x86_64" | "sse3"
-            | "supplementalsse3" | "sse4_1" | "sse4_2" | "avx1_0" | "aes" | "rdrand" | "f16c"
-            | "enfstrg" | "fma" | "bmi1" | "bmi2" | "rtm" | "hle" | "adx" | "mpx" | "sgx"
-            | "avx512f" | "avx512cd" | "avx512dq" | "avx512bw" | "avx512vl" | "avx512ifma"
-            | "avx512vbmi" => flag(match f {
-                "floatingpoint" => "fpu",
-                "x86_64" => "lm",
-                "sse3" => "pni",
-                "supplementalsse3" => "ssse3",
-                "avx1_0" => "avx",
-                "avx2_0" => "avx2",
-                "enfstrg" => "erms",
-                "avx512ifma" => "avx512ifma",
-                "avx512vbmi" => "avx512vbmi",
-                f => f,
-            }),
-            _ => return None,
-        });
+    if let Some(value) = facts::value(name, c) {
+        return Some(value);
     }
     Some(match name {
         "hw.ncpu"
@@ -279,12 +264,9 @@ fn sysctl_value(name: &str) -> Option<Value> {
         "machdep.cpu.cores_per_package" => I(c.physical / c.packages),
         "hw.memsize" => Q(memory()),
         "hw.physmem" | "hw.usermem" => I(memory().min(u32::MAX as u64) as u32),
-        "hw.pagesize" | "vm.pagesize" => Q(4096),
-        "hw.pagesize32" => Q(4096),
+        "hw.pagesize" | "vm.pagesize" | "hw.pagesize32" => Q(sys::page_size() as u64),
         "hw.byteorder" => I(1234),
-        "hw.model" | "hw.machine" | "hw.target" => S("x86_64".into()),
-        "hw.cputype" => I(7),
-        "hw.cpusubtype" => I(if c.flags.contains(" avx2 ") { 8 } else { 3 }),
+        "hw.model" | "hw.machine" | "hw.target" => S(NAME.into()),
         "hw.cpu64bit_capable" | "hw.vectorunit" | "hw.epoch" => I(1),
         "hw.cpufamily" => I(0),
         "hw.cpufrequency" | "hw.cpufrequency_max" => Q(c.hz),
@@ -309,59 +291,6 @@ fn sysctl_value(name: &str) -> Option<Value> {
         ]),
         "hw.cachesize" => long(&[memory(), c.l1d, c.l2, c.l3, 0, 0, 0, 0, 0, 0]),
         "machdep.cpu.brand_string" => S(c.name.clone()),
-        "machdep.cpu.vendor" => S(c.vendor.clone()),
-        "machdep.cpu.family" => I(c.family),
-        "machdep.cpu.model" => I(c.model),
-        "machdep.cpu.stepping" => I(c.stepping),
-        "machdep.cpu.signature" => I(leaf(1).eax),
-        "machdep.cpu.brand" => I(leaf(1).ebx & 255),
-        "machdep.cpu.max_basic" => I(leaf(0).eax),
-        "machdep.cpu.cache.linesize" => I(c.line as u32),
-        "machdep.cpu.cache.size" => I((c.l2 / 1024) as u32),
-        "machdep.cpu.feature_bits" => {
-            let l = leaf(1);
-            Q(l.edx as u64 | (l.ecx as u64) << 32)
-        }
-        "machdep.cpu.extfeature_bits" => {
-            let l = leaf(0x8000_0001);
-            Q(l.edx as u64 | (l.ecx as u64) << 32)
-        }
-        "machdep.cpu.leaf7_feature_bits" => {
-            let l = leaf(7);
-            Q(l.ebx as u64 | (l.ecx as u64) << 32)
-        }
-        "machdep.cpu.features" => S([
-            ("fpu", "FPU"),
-            ("mmx", "MMX"),
-            ("sse", "SSE"),
-            ("sse2", "SSE2"),
-            ("pni", "SSE3"),
-            ("ssse3", "SSSE3"),
-            ("fma", "FMA"),
-            ("sse4_1", "SSE4.1"),
-            ("sse4_2", "SSE4.2"),
-            ("popcnt", "POPCNT"),
-            ("aes", "AES"),
-            ("f16c", "F16C"),
-            ("avx", "AVX1.0"),
-        ]
-        .iter()
-        .filter(|x| c.flags.contains(&format!(" {} ", x.0)))
-        .map(|x| x.1)
-        .collect::<Vec<_>>()
-        .join(" ")),
-        "machdep.cpu.leaf7_features" => S([
-            ("bmi1", "BMI1"),
-            ("avx2", "AVX2"),
-            ("bmi2", "BMI2"),
-            ("adx", "ADX"),
-            ("avx512f", "AVX512F"),
-        ]
-        .iter()
-        .filter(|x| c.flags.contains(&format!(" {} ", x.0)))
-        .map(|x| x.1)
-        .collect::<Vec<_>>()
-        .join(" ")),
         "kern.ostype" => S("Darwin".into()),
         "kern.osrelease" => S(KERNEL.into()),
         "kern.osversion" => S(BUILD.into()),
@@ -372,7 +301,7 @@ fn sysctl_value(name: &str) -> Option<Value> {
         "kern.boottime" => long(&[table("/proc/stat").get("btime").copied().unwrap_or(0), 0]),
         "kern.argmax" => I(1 << 20),
         "kern.ngroups" => I(16),
-        "kern.nx" => I(flag_on(c, "nx")),
+        "kern.nx" => I(c.has("nx") as u32),
         "kern.posix1version" => I(200112),
         "kern.job_control" | "kern.saved_ids" => I(1),
         "kern.maxfiles" => I(file("/proc/sys/fs/file-max")
@@ -396,7 +325,7 @@ fn sysctl_value(name: &str) -> Option<Value> {
         }
         "kern.ipc.somaxconn" => I(file("/proc/sys/net/core/somaxconn").parse().unwrap_or(0)),
         "kern.ipc.maxsockbuf" => I(file("/proc/sys/net/core/rmem_max").parse().unwrap_or(0)),
-        "kern.hv_vmm_present" => I(flag_on(c, "hypervisor")),
+        "kern.hv_vmm_present" => I(c.has("hypervisor") as u32),
         "vm.loadavg" => {
             let list = load();
             B([list[0] as u32, list[1] as u32, list[2] as u32, 0]
@@ -411,14 +340,10 @@ fn sysctl_value(name: &str) -> Option<Value> {
                 map.get("SwapTotal").copied().unwrap_or(0),
                 map.get("SwapFree").copied().unwrap_or(0),
             );
-            long(&[a, f, a - f, 4096])
+            long(&[a, f, a - f, sys::page_size() as u64])
         }
         _ => return None,
     })
-}
-
-fn flag_on(c: &Cpu, f: &str) -> u32 {
-    c.flags.contains(&format!(" {f} ")) as u32
 }
 
 pub fn version() -> String {
@@ -569,7 +494,7 @@ fn memory_counts() -> ([u32; 15], [u32; 38]) {
         }
     }
     let (map, v) = (table("/proc/meminfo"), table("/proc/vmstat"));
-    let pg = |k: &str| (map.get(k).copied().unwrap_or(0) / 4096) as u32;
+    let pg = |k: &str| (map.get(k).copied().unwrap_or(0) / sys::page_size() as u64) as u32;
     let n = |k: &str| v.get(k).copied().unwrap_or(0);
     let wired = pg("Unevictable") + pg("Slab") + pg("KernelStack") + pg("PageTables");
     let (z, i, o, f, r) = (
@@ -749,7 +674,7 @@ crate::apis_c! {
             host_name(),
             KERNEL.into(),
             kernel(),
-            "x86_64".into(),
+            NAME.into(),
         ]
         .iter()
         .enumerate()
@@ -789,7 +714,7 @@ crate::apis_c! {
     }
 
     fn host_page_size(h: u32, o: *mut usize) -> c_int {
-        *o = 4096;
+        *o = sys::page_size() as _;
         0
     }
 
@@ -921,7 +846,7 @@ crate::apis_c! {
                     0x7fff_ffff_f000,
                 ];
                 let mut w: Vec<u32> = q.iter().flat_map(|x| two(*x)).collect();
-                w[3] = 4096;
+                w[3] = sys::page_size() as _;
                 words(&w, o, c)
             }
             _ => 4,
@@ -1095,7 +1020,13 @@ static NAMES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 pub fn more(map: &mut HashMap<&'static str, usize>) {
     map.insert("host_statistics64", host_statistics as *const () as usize);
-    map.insert("vm_page_mask", crate::mac::objc::cell(4095));
-    map.insert("vm_kernel_page_size", crate::mac::objc::cell(4096));
-    map.insert("vm_kernel_page_mask", crate::mac::objc::cell(4095));
+    map.insert("vm_page_mask", crate::mac::objc::cell(sys::page_size() - 1));
+    map.insert(
+        "vm_kernel_page_size",
+        crate::mac::objc::cell(sys::page_size()),
+    );
+    map.insert(
+        "vm_kernel_page_mask",
+        crate::mac::objc::cell(sys::page_size() - 1),
+    );
 }

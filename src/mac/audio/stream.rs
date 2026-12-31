@@ -1,13 +1,14 @@
+use crate::order::*;
 use std::cell::Cell;
-use std::ffi::CString;
+use std::ffi::{c_char, CString};
 use std::io::Write;
-use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::pipewire;
 use crate::gl::{c, library, symbol};
+use crate::mac::cpu::clock;
 use crate::mac::system::{thread_start, uptime};
 use crate::sys;
 
@@ -107,7 +108,7 @@ impl Stamp {
     pub fn stamp_at(sample: f64, host: u64) -> Stamp {
         Stamp {
             sample,
-            host,
+            host: clock::from_uptime(host),
             scale: 1.0,
             flags: 7,
             ..Default::default()
@@ -400,7 +401,7 @@ unsafe fn sink(stream: &Arc<Stream>, quit: &AtomicBool, dev: &str) {
     if l == 0
         || c!(
             symbol(l, "snd_pcm_open"),
-            (*mut usize, *const i8, i32, i32) -> i32,
+            (*mut usize, *const c_char, i32, i32) -> i32,
             &mut pcm,
             name.as_ptr(),
             0,

@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::ffi::c_int;
 use std::sync::{OnceLock, RwLock};
 
+use super::cpu::unwind::*;
+use super::cpu::LINUX_LOADER;
 use crate::util::*;
 
 extern "C" {
@@ -30,12 +32,6 @@ struct Search {
     pc: usize,
     found: Option<Object>,
 }
-
-type Regs = [usize; 17];
-
-const BP: usize = 6;
-const SP: usize = 7;
-const IP: usize = 16;
 
 struct Image {
     base: usize,
@@ -154,6 +150,7 @@ struct Dwarf {
 enum How {
     Compact(u32),
     Dwarf(Dwarf),
+    Signal,
 }
 
 #[derive(Clone, Copy)]
@@ -293,7 +290,7 @@ impl Image {
         };
         match enc >> 24 & 15 {
             0 => return None,
-            4 => return dwarf(self.eh_frame?.0 + (enc & 0xff_ffff)),
+            DWARF_MODE => return dwarf(self.eh_frame?.0 + (enc & 0xff_ffff)),
             _ => {}
         }
         let k2 = enc >> 28 & 3;
@@ -376,7 +373,7 @@ unsafe fn ask_loader(find: usize, pc: usize) -> Option<Object> {
 fn loader_function() -> usize {
     static FIND: OnceLock<usize> = OnceLock::new();
     *FIND.get_or_init(|| {
-        let loader = crate::gl::library("ld-linux-x86-64.so.2");
+        let loader = crate::gl::library(LINUX_LOADER);
         crate::gl::symbol(loader, "_dl_find_object")
     })
 }
@@ -436,10 +433,11 @@ enum Rule {
 
 #[derive(Clone, Copy)]
 struct Row {
-    rules: [Rule; 17],
+    rules: [Rule; COUNT],
     cfa: (usize, isize),
     expr: usize,
     args: usize,
+    signed: bool,
 }
 
 unsafe fn run(
@@ -453,7 +451,7 @@ unsafe fn run(
     let mut kept: Vec<Row> = vec![];
     let reset = |r: usize| {
         first
-            .and_then(|f| f.rules.get(r))
+            .and_then(|f| f.rules.get(place(r)))
             .copied()
             .unwrap_or(Rule::Same)
     };
@@ -462,8 +460,8 @@ unsafe fn run(
         let byte: u8 = take(&mut p);
         let low = (byte & 63) as usize;
         let mut set = |r: usize, rule: Rule| {
-            if r < 17 {
-                row.rules[r] = rule;
+            if let Some(kept) = row.rules.get_mut(place(r)) {
+                *kept = rule;
             }
         };
         match byte >> 6 {
@@ -523,6 +521,7 @@ unsafe fn run(
                 let n = ruleb(&mut p);
                 p += n;
             }
+            0x2d => row.signed = !row.signed,
             0x2e => row.args = ruleb(&mut p),
             5..=9 | 0x10 | 0x11 | 0x14..=0x16 | 0x2f => {
                 let r = ruleb(&mut p);
@@ -569,7 +568,7 @@ unsafe fn expr(mut p: usize, regs: &Regs, start: usize) -> usize {
                 s.push(f(a, b));
             }};
         }
-        let reg = |i: usize| regs.get(i).copied().unwrap_or(0);
+        let reg = |i: usize| regs.get(place(i)).copied().unwrap_or(0);
         match op {
             3 | 0xe | 0xf => s.push(take(&mut p)),
             8 => s.push(take::<u8>(&mut p) as usize),
@@ -665,10 +664,11 @@ unsafe fn expr(mut p: usize, regs: &Regs, start: usize) -> usize {
 
 unsafe fn row(frame: &Frame, dwarf: &Dwarf, pc: usize) -> Row {
     let mut w = Row {
-        rules: [Rule::Same; 17],
-        cfa: (SP, 8),
+        rules: [Rule::Same; COUNT],
+        cfa: (FIRST_CFA, 8),
         expr: 0,
         args: 0,
+        signed: false,
     };
     run(dwarf, dwarf.common, 0, !0, &mut w, None);
     let first = w;
@@ -714,73 +714,33 @@ impl Ctx {
                 true
             }
             None => {
+                let interrupted = before_signal(&self.regs).is_some();
                 self.frame = Ctx::new(&self.regs).frame;
-                false
+                if interrupted {
+                    self.frame.signal = true;
+                    self.frame.how = How::Signal;
+                }
+                interrupted
             }
         }
     }
 
     unsafe fn step_up(&mut self) {
-        const NUMBER: [usize; 7] = [0, 3, 12, 13, 14, 15, BP];
         let old = self.regs;
         let regs = &mut self.regs;
         match self.frame.how {
-            How::Compact(e) if e >> 24 & 15 == 1 => {
-                let bp = old[BP];
-                let at = bp - (e >> 16 & 0xff) as usize * 8;
-                for i in 0..5 {
-                    let index = (e >> (i * 3) & 7) as usize;
-                    if (1..6).contains(&index) {
-                        regs[NUMBER[index]] = read_at(at + i * 8);
-                    }
-                }
-                regs[SP] = bp + 16;
-                regs[IP] = read_at(bp + 8);
-                regs[BP] = read_at(bp);
-            }
-            How::Compact(e) => {
-                let imm = (e >> 16 & 0xff) as usize;
-                let count = (e >> 10 & 7) as usize;
-                let size = if e >> 24 & 15 == 2 {
-                    imm * 8
-                } else {
-                    read_at::<u32>(self.frame.start + imm) as usize + (e >> 13 & 7) as usize * 8
-                };
-                let top = old[SP] + size;
-                let mut perm = (e & 0x3ff) as usize;
-
-                let f: &[usize] = match count {
-                    5 | 6 => &[120, 24, 6, 2, 1],
-                    4 => &[60, 12, 3, 1],
-                    3 => &[20, 4, 1],
-                    2 => &[5, 1],
-                    1 => &[1],
-                    _ => &[],
-                };
-                let mut free = 0b111_1110u32;
-                for i in 0..count.min(6) {
-                    let d = f.get(i).map_or(0, |f| {
-                        let d = perm / f;
-                        perm %= f;
-                        d
-                    });
-                    let k = (1..7).filter(|k| free >> k & 1 != 0).nth(d).unwrap_or(1);
-                    free &= !(1 << k);
-                    regs[NUMBER[k]] = read_at(top - 8 - 8 * (count - i));
-                }
-                regs[SP] = top;
-                regs[IP] = read_at(top - 8);
-            }
+            How::Compact(encoding) => step(encoding, self.frame.start, &old, regs),
+            How::Signal => *regs = before_signal(&old).unwrap_or(old),
             How::Dwarf(dwarf) => {
                 let pc = old[IP].wrapping_sub(!self.exact as usize);
                 let w = row(&self.frame, &dwarf, pc);
                 let cfa = if w.expr != 0 {
                     expr(w.expr, &old, 0)
                 } else {
-                    old[w.cfa.0.min(16)].wrapping_add_signed(w.cfa.1)
+                    old[place(w.cfa.0).min(COUNT - 1)].wrapping_add_signed(w.cfa.1)
                 };
                 regs[SP] = cfa;
-                for i in 0..17 {
+                for i in 0..COUNT {
                     regs[i] = match w.rules[i] {
                         Rule::Same => {
                             if i == SP {
@@ -792,18 +752,21 @@ impl Ctx {
                         Rule::None => 0,
                         Rule::At(o) => read_at(cfa.wrapping_add_signed(o)),
                         Rule::Is(o) => cfa.wrapping_add_signed(o),
-                        Rule::Copy(k) => old[k.min(16)],
+                        Rule::Copy(k) => old[place(k).min(COUNT - 1)],
                         Rule::AtExpr(e) => read_at(expr(e, &old, cfa)),
                         Rule::IsExpr(e) => expr(e, &old, cfa),
                     };
                 }
-                if dwarf.return_register != IP {
-                    regs[IP] = regs[dwarf.return_register.min(16)];
-                }
-                if matches!(w.rules[dwarf.return_register.min(16)], Rule::Same) {
-                    regs[IP] = 0;
-                }
+                let back = place(dwarf.return_register).min(COUNT - 1);
+                regs[IP] = match w.rules[back] {
+                    Rule::Same if !RETURNS_IN_A_REGISTER => 0,
+                    _ if w.signed => without_signature(regs[back]),
+                    _ => regs[back],
+                };
             }
+        }
+        if (regs[IP], regs[SP]) == (old[IP], old[SP]) {
+            regs[IP] = 0;
         }
         self.exact = self.frame.signal;
     }
@@ -823,29 +786,6 @@ impl Ctx {
         }
         install(&self.regs)
     }
-}
-
-#[unsafe(naked)]
-unsafe extern "C" fn install(regs: *const Regs) -> ! {
-    std::arch::naked_asm!(
-        "mov rax, [rdi]",
-        "mov rdx, [rdi+8]",
-        "mov rbx, [rdi+24]",
-        "mov rsi, [rdi+32]",
-        "mov rbp, [rdi+48]",
-        "mov r8, [rdi+64]",
-        "mov r9, [rdi+72]",
-        "mov r10, [rdi+80]",
-        "mov r11, [rdi+56]",
-        "mov r12, [rdi+96]",
-        "mov r13, [rdi+104]",
-        "mov r14, [rdi+112]",
-        "mov r15, [rdi+120]",
-        "mov rcx, [rdi+128]",
-        "mov rdi, [rdi+40]",
-        "mov rsp, r11",
-        "jmp rcx"
-    )
 }
 
 unsafe extern "C" fn raise(e: usize, _: usize, _: usize, regs: *const Regs) -> i32 {
@@ -959,11 +899,11 @@ unsafe extern "C" fn delete(e: usize) {
 }
 
 unsafe extern "C" fn get_gr(c: *const Ctx, i: c_int) -> usize {
-    (*c).regs.get(i as usize).copied().unwrap_or(0)
+    (*c).regs.get(place(i as usize)).copied().unwrap_or(0)
 }
 
 unsafe extern "C" fn set_gr(context: *mut Ctx, i: c_int, v: usize) {
-    if let Some(r) = (*context).regs.get_mut(i as usize) {
+    if let Some(r) = (*context).regs.get_mut(place(i as usize)) {
         *r = v;
     }
 }
@@ -1016,52 +956,8 @@ unsafe extern "C" fn deregister_frame(f: usize) {
 
 macro_rules! names {
     ($($n:ident $f:path,)* ; $($m:ident $g:path,)*) => {
-        $(
-            std::arch::global_asm!(
-                ".text",
-                concat!(".globl ", stringify!($n)),
-                concat!(".hidden ", stringify!($n)),
-                concat!(".type ", stringify!($n), ",@function"),
-                concat!(stringify!($n), ":"),
-                "sub rsp, 152",
-                "mov [rsp], rax",
-                "mov [rsp+8], rdx",
-                "mov [rsp+16], rcx",
-                "mov [rsp+24], rbx",
-                "mov [rsp+32], rsi",
-                "mov [rsp+40], rdi",
-                "mov [rsp+48], rbp",
-                "lea rcx, [rsp+160]",
-                "mov [rsp+56], rcx",
-                "mov [rsp+64], r8",
-                "mov [rsp+72], r9",
-                "mov [rsp+80], r10",
-                "mov [rsp+88], r11",
-                "mov [rsp+96], r12",
-                "mov [rsp+104], r13",
-                "mov [rsp+112], r14",
-                "mov [rsp+120], r15",
-                "mov rcx, [rsp+152]",
-                "mov [rsp+128], rcx",
-                "mov rcx, rsp",
-                "call {f}",
-                "add rsp, 152",
-                "ret",
-                concat!(".size ", stringify!($n), ", .-", stringify!($n)),
-                f = sym $f
-            );
-        )*
-        $(
-            std::arch::global_asm!(
-                ".text",
-                concat!(".globl ", stringify!($m)),
-                concat!(".hidden ", stringify!($m)),
-                concat!(".type ", stringify!($m), ",@function"),
-                concat!(stringify!($m), ": jmp {f}"),
-                concat!(".size ", stringify!($m), ", .-", stringify!($m)),
-                f = sym $g
-            );
-        )*
+        $(entry!($n, $f);)*
+        $(same!($m, $g);)*
 
         #[allow(clashing_extern_declarations)]
         mod all {
@@ -1216,6 +1112,7 @@ mod tests {
                             let (e, d) = match f.how {
                                 How::Compact(e) => (e, 0),
                                 How::Dwarf(_) => (0x400_0000, f.end),
+                                How::Signal => unreachable!("a signal has no table"),
                             };
                             if f.start == a || a == text.0 {
                                 l += &format!(

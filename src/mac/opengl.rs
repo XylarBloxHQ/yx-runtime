@@ -1,6 +1,6 @@
+use crate::order::*;
 use std::cell::RefCell;
 use std::ffi::c_int;
-use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 

@@ -1,9 +1,10 @@
+use crate::order::*;
 use std::collections::HashMap;
 use std::ffi::c_int;
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering::*;
 use std::sync::{Mutex, OnceLock};
 
+use crate::mac::cpu::arguments::{printing, reading};
 use crate::mac::system::{fail, give};
 use crate::mac::{self, dispatch};
 use crate::sys;
@@ -358,11 +359,11 @@ crate::apis_c! {
     }
 
     fn vfprintf(f: usize, t: *const u8, v: usize) -> c_int {
-        c::vfprintf(real(f), t, v)
+        printing(t, v, |t, v| c::vfprintf(real(f), t, v))
     }
 
     fn vfscanf(f: usize, t: *const u8, v: usize) -> c_int {
-        c::vfscanf(real(f), t, v)
+        reading(t, v, |t, v| c::vfscanf(real(f), t, v))
     }
 
     fn getdelim(l: *mut usize, n: *mut usize, d: c_int, f: usize) -> isize {
@@ -429,7 +430,7 @@ crate::apis_c! {
 
     fn vasprintf(o: *mut usize, t: *const u8, v: usize) -> c_int {
         let mut pointer = 0;
-        let n = c::vasprintf(&mut pointer, t, v);
+        let n = printing(t, v, |t, v| c::vasprintf(&mut pointer, t, v));
         if n < 0 {
             *o = 0;
             return n;
@@ -440,15 +441,15 @@ crate::apis_c! {
     }
 
     fn vsscanf_l(s: *const u8, l: usize, t: *const u8, v: usize) -> c_int {
-        c::vsscanf(s, t, v)
+        reading(t, v, |t, v| c::vsscanf(s, t, v))
     }
 
     fn vsnprintf_l(b: usize, n: usize, l: usize, t: *const u8, v: usize) -> c_int {
-        c::vsnprintf(b, n, t, v)
+        printing(t, v, |t, v| c::vsnprintf(b, n, t, v))
     }
 
     fn __vsprintf_chk(b: usize, f: c_int, n: usize, t: *const u8, v: usize) -> c_int {
-        let result = c::vsnprintf(b, n, t, v);
+        let result = vsnprintf_l(b, n, 0, t, v);
         if result >= 0 && result as usize >= n {
             too_long("sprintf")
         }
@@ -459,7 +460,7 @@ crate::apis_c! {
         if n > m {
             too_long("snprintf")
         }
-        c::vsnprintf(b, n, t, v)
+        vsnprintf_l(b, n, 0, t, v)
     }
 
     fn __strcpy_chk(d: *mut u8, s: *const u8, m: usize) -> *mut u8 {
@@ -731,7 +732,7 @@ crate::apis_c! {
     fn vsyslog(p: c_int, t: *const u8, v: usize) {
         if log_on() {
             let mut pointer = 0;
-            c::vasprintf(&mut pointer, t, v);
+            printing(t, v, |t, v| c::vasprintf(&mut pointer, t, v));
             eprintln!("log: {}", astr(pointer as *const u8));
             sys::free(pointer as *mut _);
         }

@@ -1,11 +1,12 @@
+use crate::order::*;
 use std::collections::HashMap;
-use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::pipewire;
 use super::stream::{self, Kind, List, Spec, Stamp, Stream};
+use crate::mac::cpu::clock;
 use crate::mac::objc::{self, cfstr};
 use crate::mac::system::uptime;
 use crate::util::*;
@@ -620,27 +621,27 @@ unsafe fn copy_out(bytes: &[u8], size: *mut u32, out: usize) {
 
 crate::apis_c! {
     fn AudioGetCurrentHostTime() -> u64 {
-        uptime()
+        clock::now()
     }
 
     fn AudioConvertHostTimeToNanos(t: u64) -> u64 {
-        t
+        clock::nanoseconds(t)
     }
 
     fn AudioConvertNanosToHostTime(t: u64) -> u64 {
-        t
+        clock::ticks(t as i64) as u64
     }
 
     fn AudioGetHostClockFrequency() -> f64 {
-        1e9
+        clock::frequency()
     }
 
     fn AudioHardwareUnload() -> i32 {
         0
     }
 
-    fn AudioObjectHasProperty(o: u32, a: *const Address) -> u8 {
-        (settable(o, &*a) || property(o, &*a, 0).is_ok()) as u8
+    fn AudioObjectHasProperty(o: u32, a: *const Address) -> u32 {
+        (settable(o, &*a) || property(o, &*a, 0).is_ok()) as u8 as u32
     }
 
     fn AudioObjectIsPropertySettable(o: u32, a: *const Address, r: *mut u8) -> i32 {

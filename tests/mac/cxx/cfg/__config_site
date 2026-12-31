@@ -23,3 +23,6 @@
 #define _LIBCPP_LIBC_PICOLIBC 0
 #define _LIBCPP_LIBC_NEWLIB 0
 #define _LIBCPP_LIBC_LLVM_LIBC 0
+#if defined(__APPLE__) && defined(__aarch64__)
+#define _LIBCPP_ABI_ALTERNATE_STRING_LAYOUT
+#endif

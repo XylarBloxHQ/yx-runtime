@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::ffi::c_char;
 use std::os::fd::RawFd;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64};
 use std::sync::Condvar;
@@ -305,7 +306,7 @@ unsafe fn launch(me: Id) -> Result<(), i32> {
     if let Some(d) = &dir {
         c!(
             f("_posix_spawn_file_actions_addchdir_np"),
-            (usize, *const i8) -> i32,
+            (usize, *const c_char) -> i32,
             a,
             d.as_ptr()
         );
@@ -313,7 +314,7 @@ unsafe fn launch(me: Id) -> Result<(), i32> {
     let mut pid = 0i32;
     let result = c!(
         f("_posix_spawn"),
-        (*mut i32, *const i8, usize, usize, *const usize, *const usize) -> i32,
+        (*mut i32, *const c_char, usize, usize, *const usize, *const usize) -> i32,
         &mut pid,
         path.as_ptr(),
         a,

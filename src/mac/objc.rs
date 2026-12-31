@@ -1,12 +1,13 @@
+use crate::order::*;
 use std::any::TypeId;
-use std::arch::naked_asm;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
-use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{fence, AtomicI64, AtomicU32, AtomicUsize};
 use std::sync::{Condvar, Mutex, OnceLock, RwLock};
 
+use super::cpu::message;
+pub use super::cpu::message::objc_msgSend;
 use crate::sys;
 use crate::util::*;
 
@@ -103,11 +104,7 @@ macro_rules! msg {
         if o == 0 {
             std::mem::zeroed::<$r>()
         } else {
-            let f = if std::mem::size_of::<$r>() > 16 {
-                $crate::mac::objc::objc_msgSend_stret as *const ()
-            } else {
-                $crate::mac::objc::objc_msgSend as *const ()
-            };
+            let f = $crate::mac::cpu::message::sender(std::mem::size_of::<$r>());
             std::mem::transmute::<*const (), unsafe extern "C" fn(
                 $crate::mac::objc::Id,
                 $crate::mac::objc::Sel $(, $t)*
@@ -614,7 +611,7 @@ unsafe extern "C" fn nothing() -> usize {
     0
 }
 
-unsafe extern "C" fn slow(object: Id, selector: Sel, class: Class) -> Imp {
+pub unsafe extern "C" fn slow(object: Id, selector: Sel, class: Class) -> Imp {
     let ready = initialize(class);
     if let Some(f) = method(class, selector) {
         if ready {
@@ -669,109 +666,6 @@ unsafe extern "C" fn slow(object: Id, selector: Sel, class: Class) -> Imp {
     let _ = object;
     nothing as *const () as usize
 }
-
-macro_rules! send {
-    ($n:ident, $o:literal, $s:literal, $first:literal, $nil:literal) => {
-        #[allow(non_snake_case)]
-        #[unsafe(naked)]
-        pub unsafe extern "C" fn $n() {
-            naked_asm!(
-                $first,
-                concat!("mov r11, ", $s),
-                "shr r11, 4",
-                "and r11, [r10]",
-                "shl r11, 4",
-                "lea r11, [r10+r11+16]",
-                "2:",
-                concat!("cmp ", $s, ", [r11]"),
-                "jne 3f",
-                "jmp [r11+8]",
-                "3:",
-                "cmp qword ptr [r11], 0",
-                "je 4f",
-                "add r11, 16",
-                "jmp 2b",
-                "4:",
-                "push rbp",
-                "mov rbp, rsp",
-                "push rdi",
-                "push rsi",
-                "push rdx",
-                "push rcx",
-                "push r8",
-                "push r9",
-                "push rax",
-                "sub rsp, 136",
-                "movups [rsp], xmm0",
-                "movups [rsp+16], xmm1",
-                "movups [rsp+32], xmm2",
-                "movups [rsp+48], xmm3",
-                "movups [rsp+64], xmm4",
-                "movups [rsp+80], xmm5",
-                "movups [rsp+96], xmm6",
-                "movups [rsp+112], xmm7",
-                concat!("mov rax, ", $o),
-                concat!("mov rsi, ", $s),
-                "mov rdi, rax",
-                "mov rdx, [r10+8]",
-                "call {f}",
-                "mov r11, rax",
-                "movups xmm0, [rsp]",
-                "movups xmm1, [rsp+16]",
-                "movups xmm2, [rsp+32]",
-                "movups xmm3, [rsp+48]",
-                "movups xmm4, [rsp+64]",
-                "movups xmm5, [rsp+80]",
-                "movups xmm6, [rsp+96]",
-                "movups xmm7, [rsp+112]",
-                "add rsp, 136",
-                "pop rax",
-                "pop r9",
-                "pop r8",
-                "pop rcx",
-                "pop rdx",
-                "pop rsi",
-                "pop rdi",
-                "pop rbp",
-                "jmp r11",
-                "5:",
-                $nil,
-                "ret",
-                f = sym slow
-            )
-        }
-    };
-}
-send!(
-    objc_msgSend,
-    "rdi",
-    "rsi",
-    "test rdi, rdi\njz 5f\nmov r10, [rdi]\nmov r10, [r10+16]",
-    "xor eax, eax\nxor edx, edx\nxorps xmm0, xmm0\nxorps xmm1, xmm1"
-);
-
-send!(
-    objc_msgSend_stret,
-    "rsi",
-    "rdx",
-    "test rsi, rsi\njz 5f\nmov r10, [rsi]\nmov r10, [r10+16]",
-    "mov rax, rdi"
-);
-
-send!(
-    objc_msgSendSuper2,
-    "rdi",
-    "rsi",
-    "mov r10, [rdi+8]\nmov r10, [r10+8]\nmov r10, [r10+16]\nmov rdi, [rdi]",
-    ""
-);
-send!(
-    objc_msgSendSuper2_stret,
-    "rsi",
-    "rdx",
-    "mov r10, [rsi+8]\nmov r10, [r10+8]\nmov r10, [r10+16]\nmov rsi, [rsi]",
-    ""
-);
 
 const WEAK: u32 = 1;
 const LINKED: u32 = 2;
@@ -1506,23 +1400,7 @@ crate::apis_c! {
 
 pub fn functions(map: &mut HashMap<&'static str, usize>) {
     list(map);
-    for (name, f) in [
-        ("objc_msgSend", objc_msgSend as *const () as usize),
-        (
-            "objc_msgSend_stret",
-            objc_msgSend_stret as *const () as usize,
-        ),
-        (
-            "objc_msgSendSuper2",
-            objc_msgSendSuper2 as *const () as usize,
-        ),
-        (
-            "objc_msgSendSuper2_stret",
-            objc_msgSendSuper2_stret as *const () as usize,
-        ),
-    ] {
-        map.insert(name, f);
-    }
+    message::list(map);
 
     map.insert(
         "_objc_empty_cache",

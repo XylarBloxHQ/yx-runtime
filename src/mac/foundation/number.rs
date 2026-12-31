@@ -708,23 +708,23 @@ crate::classes! {
         }
 
         - "charValue" "c@:"
-        fn(me: Id, s: Sel) -> i8 {
-            val(me).as_i64() as i8
+        fn(me: Id, s: Sel) -> i32 {
+            val(me).as_i64() as i32
         }
 
         - "unsignedCharValue" "C@:"
-        fn(me: Id, s: Sel) -> u8 {
-            val(me).as_u64() as u8
+        fn(me: Id, s: Sel) -> u32 {
+            val(me).as_u64() as u8 as u32
         }
 
         - "shortValue" "s@:"
-        fn(me: Id, s: Sel) -> i16 {
-            val(me).as_i64() as i16
+        fn(me: Id, s: Sel) -> i32 {
+            val(me).as_i64() as i16 as i32
         }
 
         - "unsignedShortValue" "S@:"
-        fn(me: Id, s: Sel) -> u16 {
-            val(me).as_u64() as u16
+        fn(me: Id, s: Sel) -> u32 {
+            val(me).as_u64() as u16 as u32
         }
 
         - "intValue" "i@:"

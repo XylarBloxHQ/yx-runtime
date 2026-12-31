@@ -265,7 +265,7 @@ unsafe fn page(me: Id) -> std::cell::RefMut<'static, Page> {
 }
 
 unsafe fn redraw(me: Id) {
-    msg!(me, "setNeedsDisplay:", (i8) -> (), 1);
+    msg!(me, "setNeedsDisplay:", (i32) -> (), 1);
 }
 
 unsafe fn size(me: Id) -> (f64, f64) {

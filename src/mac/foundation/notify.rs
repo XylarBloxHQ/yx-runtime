@@ -163,7 +163,7 @@ unsafe fn deliver(c: Id, n: Id) {
                 msg!(
                     *q,
                     "addOperations:waitUntilFinished:",
-                    (Id, i8) -> (),
+                    (Id, i32) -> (),
                     array(&[o]),
                     1
                 );

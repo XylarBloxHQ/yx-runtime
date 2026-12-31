@@ -64,7 +64,7 @@ crate::classes! {
             let y = status(t) == 3;
             let b = _Block_copy(b);
             on_queue(global(), move || {
-                call_block!(b, (i8) -> (), y as i8);
+                call_block!(b, (i32) -> (), y as i32);
                 _Block_release(b);
             })
         }
@@ -126,7 +126,7 @@ crate::classes! {
 
     class AVCaptureSession: NSObject [Outputs] {
         - "canAddInput:" "c@:@"
-        fn(me: Id, s: Sel, i: Id) -> i8 {
+        fn(me: Id, s: Sel, i: Id) -> i32 {
             0
         }
 
@@ -142,8 +142,8 @@ crate::classes! {
         }
 
         - "canAddOutput:" "c@:@"
-        fn(me: Id, s: Sel, o: Id) -> i8 {
-            is!(o, "AVCaptureOutput") as i8
+        fn(me: Id, s: Sel, o: Id) -> i32 {
+            is!(o, "AVCaptureOutput") as i32
         }
 
         - "addOutput:" "v@:@"
@@ -170,7 +170,7 @@ crate::classes! {
         fn(me: Id, s: Sel) {}
 
         - "canSetSessionPreset:" "c@:@"
-        fn(me: Id, s: Sel, p: Id) -> i8 {
+        fn(me: Id, s: Sel, p: Id) -> i32 {
             0
         }
 
@@ -189,7 +189,7 @@ crate::classes! {
         fn(me: Id, s: Sel) {}
 
         - "isRunning" "c@:"
-        fn(me: Id, s: Sel) -> i8 {
+        fn(me: Id, s: Sel) -> i32 {
             0
         }
     }

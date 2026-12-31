@@ -115,7 +115,7 @@ unsafe fn build(object: Id) -> Id {
         2,
         0
     );
-    msg!(win, "setReleasedWhenClosed:", (i8) -> (), 0);
+    msg!(win, "setReleasedWhenClosed:", (i32) -> (), 0);
     msg!(win, "setTitle:", (Id) -> (), string(&app::name()));
     let content = window::content(win);
     let mut y = high - M;

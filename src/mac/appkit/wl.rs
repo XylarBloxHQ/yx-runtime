@@ -1,6 +1,6 @@
-use std::ffi::CString;
+use crate::order::*;
+use std::ffi::{c_char, CString};
 use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering::*;
 use std::sync::OnceLock;
 
 use super::ui::x11;
@@ -9,7 +9,7 @@ use crate::util::*;
 
 #[repr(C)]
 pub struct Iface {
-    name: *const i8,
+    name: *const c_char,
     version: i32,
     nreq: i32,
     req: *const Msg,
@@ -19,8 +19,8 @@ pub struct Iface {
 
 #[repr(C)]
 pub struct Msg {
-    name: *const i8,
-    sig: *const i8,
+    name: *const c_char,
+    sig: *const c_char,
     types: *const usize,
 }
 

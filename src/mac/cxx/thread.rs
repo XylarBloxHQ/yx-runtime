@@ -1,5 +1,5 @@
+use crate::order::*;
 use std::collections::HashMap;
-use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{fence, AtomicI64, AtomicU32};
 
 use super::errors::*;
@@ -684,12 +684,12 @@ symbols! { list;
     }
 
     "_ZNSt3__17promiseIvE10get_futureEv"
-    fn promise_future(r: *mut usize, p: *const usize) -> *mut usize {
+    fn promise_future(result: *mut usize, p: *const usize) -> *mut usize {
         if *p == 0 {
             throw_future(3)
         }
-        future_new(r, *p);
-        r
+        future_new(result, *p);
+        result
     }
 
     "_ZNSt3__17promiseIvE9set_valueEv"

@@ -1,14 +1,15 @@
+use crate::order::*;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering::*;
 use std::sync::{Mutex, OnceLock};
 
+use super::cpu::{self, Code};
 use super::objc::{isa, runtime_of, sel_name};
 use crate::sys::*;
 use crate::util::*;
 
 #[repr(C)]
-struct Gate {
+pub struct Gate {
     to: usize,
     kind: usize,
     name: String,
@@ -16,7 +17,7 @@ struct Gate {
 
 type Key = (usize, usize, usize, usize, bool);
 
-static ON: AtomicBool = AtomicBool::new(false);
+pub static ON: AtomicBool = AtomicBool::new(false);
 static SEEN: Mutex<Option<HashMap<Key, (u64, [usize; 4])>>> = Mutex::new(None);
 
 fn file() -> Option<&'static String> {
@@ -24,7 +25,7 @@ fn file() -> Option<&'static String> {
     F.get_or_init(|| std::env::var("YX_TRACE").ok()).as_ref()
 }
 
-unsafe extern "C" fn note(gate: *const Gate, fp: usize) {
+pub unsafe extern "C" fn note(gate: *const Gate, fp: usize) {
     let r = |k: usize| read_at::<usize>(fp - 8 * k);
     let (object, s) = match (*gate).kind {
         1 => (r(1), r(2)),
@@ -49,59 +50,6 @@ unsafe extern "C" fn note(gate: *const Gate, fp: usize) {
         ))
         .or_insert((0, [r(1), r(2), r(3), r(4)]))
         .0 += 1;
-}
-
-#[unsafe(naked)]
-unsafe extern "C" fn pass() {
-    std::arch::naked_asm!(
-        "cmp byte ptr [rip + {on}], 0",
-        "jne 2f",
-        "jmp [r11]",
-        "2:",
-        "push rbp",
-        "mov rbp, rsp",
-        "push rdi",
-        "push rsi",
-        "push rdx",
-        "push rcx",
-        "push r8",
-        "push r9",
-        "push rax",
-        "push r11",
-        "sub rsp, 128",
-        "movups [rsp], xmm0",
-        "movups [rsp+16], xmm1",
-        "movups [rsp+32], xmm2",
-        "movups [rsp+48], xmm3",
-        "movups [rsp+64], xmm4",
-        "movups [rsp+80], xmm5",
-        "movups [rsp+96], xmm6",
-        "movups [rsp+112], xmm7",
-        "mov rdi, r11",
-        "mov rsi, rbp",
-        "call {note}",
-        "movups xmm0, [rsp]",
-        "movups xmm1, [rsp+16]",
-        "movups xmm2, [rsp+32]",
-        "movups xmm3, [rsp+48]",
-        "movups xmm4, [rsp+64]",
-        "movups xmm5, [rsp+80]",
-        "movups xmm6, [rsp+96]",
-        "movups xmm7, [rsp+112]",
-        "add rsp, 128",
-        "pop r11",
-        "pop rax",
-        "pop r9",
-        "pop r8",
-        "pop rcx",
-        "pop rdx",
-        "pop rsi",
-        "pop rdi",
-        "pop rbp",
-        "jmp [r11]",
-        on = sym ON,
-        note = sym note
-    )
 }
 
 fn code(a: usize) -> bool {
@@ -136,9 +84,11 @@ pub fn gate(name: &str, to: usize) -> usize {
         return to;
     }
 
-    static G: Mutex<(usize, usize, Option<HashMap<usize, usize>>)> = Mutex::new((0, 0, None));
-    let mut g = G.lock().unwrap();
-    if let Some(a) = g.2.get_or_insert_default().get(&to) {
+    static CODE: Mutex<Code> = Mutex::new(Code::new());
+    static GATES: Mutex<Option<HashMap<usize, usize>>> = Mutex::new(None);
+    let mut gates = GATES.lock().unwrap();
+    let gates = gates.get_or_insert_default();
+    if let Some(a) = gates.get(&to) {
         return *a;
     }
     let kind = match name {
@@ -152,30 +102,10 @@ pub fn gate(name: &str, to: usize) -> usize {
         kind,
         name: name.into(),
     })) as *const Gate as usize;
-    unsafe {
-        if g.1 < 32 {
-            g.0 = mmap(
-                std::ptr::null_mut(),
-                0x10000,
-                PROT_RWX,
-                MAP_PRIVATE_ANON,
-                -1,
-                0,
-            ) as usize;
-            g.1 = 0x10000;
-        }
-        let address = g.0;
-        let mut bytes = vec![0x49, 0xbb];
-        bytes.extend(r.to_le_bytes());
-        bytes.extend([0x49, 0xba]);
-        bytes.extend((pass as *const () as usize).to_le_bytes());
-        bytes.extend([0x41, 0xff, 0xe2]);
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), address as *mut u8, bytes.len());
-        g.0 += 32;
-        g.1 -= 32;
-        g.2.as_mut().unwrap().insert(to, address);
-        address
-    }
+    let code = cpu::stubs::gate(r, cpu::trace::pass as *const () as usize);
+    let address = unsafe { CODE.lock().unwrap().add(code) };
+    gates.insert(to, address);
+    address
 }
 
 pub fn command(what: &str, name: &str) {

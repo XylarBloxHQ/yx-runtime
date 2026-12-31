@@ -1,9 +1,11 @@
 use std::cell::Cell;
+use std::ffi::c_char;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32};
 use std::sync::Condvar;
 use std::time::Duration;
 
 use super::*;
+use crate::mac::cpu::leave::{enter, leave};
 use crate::mac::{dispatch, system};
 use crate::{call_block, sys};
 
@@ -264,46 +266,6 @@ extern "C" {
     ) -> i32;
 }
 
-#[unsafe(naked)]
-unsafe extern "C" fn enter(f: extern "C" fn(usize), a: usize, save: *mut usize) {
-    std::arch::naked_asm!(
-        "push rbp",
-        "push rbx",
-        "push r12",
-        "push r13",
-        "push r14",
-        "push r15",
-        "sub rsp, 8",
-        "mov [rdx], rsp",
-        "mov rax, rdi",
-        "mov rdi, rsi",
-        "call rax",
-        "add rsp, 8",
-        "pop r15",
-        "pop r14",
-        "pop r13",
-        "pop r12",
-        "pop rbx",
-        "pop rbp",
-        "ret"
-    )
-}
-
-#[unsafe(naked)]
-unsafe extern "C" fn leave(save: usize) -> ! {
-    std::arch::naked_asm!(
-        "mov rsp, rdi",
-        "add rsp, 8",
-        "pop r15",
-        "pop r14",
-        "pop r13",
-        "pop r12",
-        "pop rbx",
-        "pop rbp",
-        "ret"
-    )
-}
-
 thread_local! {
     static WAY_OUT: Cell<usize> = const { Cell::new(0) };
 }
@@ -331,7 +293,7 @@ extern "C" fn entry(t: usize) -> usize {
 
 unsafe fn system_name(name: &str) {
     let n = std::ffi::CString::new(name.replace('\0', "")).unwrap();
-    std::mem::transmute::<usize, extern "C" fn(*const i8) -> i32>(c_call("pthread_setname_np"))(
+    std::mem::transmute::<usize, extern "C" fn(*const c_char) -> i32>(c_call("pthread_setname_np"))(
         n.as_ptr(),
     );
 }

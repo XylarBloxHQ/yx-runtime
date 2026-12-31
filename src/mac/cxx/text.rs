@@ -1,3 +1,4 @@
+use crate::mac::cpu::string as layout;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::marker::PhantomData;
@@ -12,6 +13,7 @@ pub trait Letter: Copy + PartialEq + Ord + Default + 'static {
     fn from_byte(c: u8) -> Self;
     fn code(self) -> u32;
     fn int(self) -> i32;
+    fn as_result(self) -> i32;
     fn from(i: i32) -> Self;
 }
 
@@ -31,6 +33,11 @@ impl Letter for u8 {
     #[inline]
     fn int(self) -> i32 {
         self as i32
+    }
+
+    #[inline]
+    fn as_result(self) -> i32 {
+        self as i8 as i32
     }
 
     #[inline]
@@ -54,6 +61,11 @@ impl Letter for i32 {
 
     #[inline]
     fn int(self) -> i32 {
+        self
+    }
+
+    #[inline]
+    fn as_result(self) -> i32 {
         self
     }
 
@@ -99,13 +111,14 @@ fn outside() -> ! {
 impl<T: Letter> Str<T> {
     pub const EMPTY: Self = Str([0; 3], PhantomData);
     const Z: usize = size_of::<T>();
+    const SHORT_START: usize = layout::short_start(size_of::<T>());
 
     const SHORT: usize = if size_of::<T>() == 1 { 23 } else { 5 };
     const MAX: usize = usize::MAX / 2 / size_of::<T>() - 16;
 
     #[inline]
     fn long(&self) -> bool {
-        self.0[0] & 1 != 0
+        layout::is_long(&self.0)
     }
 
     #[inline]
@@ -113,16 +126,16 @@ impl<T: Letter> Str<T> {
         if self.long() {
             self.0[1]
         } else {
-            (self.0[0] as u8 >> 1) as usize
+            layout::short_size(&self.0)
         }
     }
 
     #[inline]
     pub fn data(&self) -> *const T {
         if self.long() {
-            self.0[2] as *const T
+            layout::pointer(&self.0) as *const T
         } else {
-            (self as *const Self as usize + Self::Z) as *const T
+            (self as *const Self as usize + Self::SHORT_START) as *const T
         }
     }
 
@@ -134,7 +147,7 @@ impl<T: Letter> Str<T> {
     #[inline]
     fn room(&self) -> usize {
         if self.long() {
-            (self.0[0] & !1) - 1
+            layout::long_room(&self.0) - 1
         } else {
             Self::SHORT - 1
         }
@@ -150,7 +163,7 @@ impl<T: Letter> Str<T> {
         if self.long() {
             self.0[1] = count;
         } else {
-            *(self as *mut Self as *mut u8) = (count as u8) << 1;
+            layout::set_short_size(&mut self.0, count);
         }
         *self.start().add(count) = T::default();
     }
@@ -166,12 +179,12 @@ impl<T: Letter> Str<T> {
 
     unsafe fn drop_memory(&mut self) {
         if self.long() {
-            delete(self.0[2]);
+            delete(layout::pointer(&self.0));
         }
     }
 
     unsafe fn adopt(&mut self, p: *mut T, room: usize, n: usize) {
-        self.0 = [room | 1, n, p as usize];
+        self.0 = layout::long(p as usize, n, room);
         *p.add(n) = T::default();
     }
 
@@ -215,11 +228,15 @@ impl<T: Letter> Str<T> {
     #[inline]
     fn look(&mut self) -> (*mut T, usize, usize) {
         if self.long() {
-            (self.0[2] as *mut T, self.0[1], (self.0[0] & !1) - 1)
+            (
+                layout::pointer(&self.0) as *mut T,
+                self.0[1],
+                layout::long_room(&self.0) - 1,
+            )
         } else {
             (
-                (self as *mut Self as usize + Self::Z) as *mut T,
-                (self.0[0] as u8 >> 1) as usize,
+                (self as *mut Self as usize + Self::SHORT_START) as *mut T,
+                layout::short_size(&self.0),
                 Self::SHORT - 1,
             )
         }
@@ -228,8 +245,8 @@ impl<T: Letter> Str<T> {
     #[inline]
     unsafe fn close(&mut self, p: *mut T, count: usize) {
         *p.add(count) = T::default();
-        if p as usize == self as *mut Self as usize + Self::Z {
-            *(self as *mut Self as *mut u8) = (count as u8) << 1;
+        if p as usize == self as *mut Self as usize + Self::SHORT_START {
+            layout::set_short_size(&mut self.0, count);
         } else {
             self.0[1] = count;
         }
@@ -358,6 +375,18 @@ pub unsafe fn put_as<T: Letter>(string: *mut Str<T>, bytes: &[u8]) -> *mut Str<T
     for c in bytes {
         (*string).push(T::from_byte(*c));
     }
+    string
+}
+
+pub unsafe fn made(text: &str) -> Str<u8> {
+    let mut string = Str::EMPTY;
+    put(&mut string, text);
+    string
+}
+
+pub unsafe fn made_as<T: Letter>(bytes: &[u8]) -> Str<T> {
+    let mut string = Str::EMPTY;
+    put_as(&mut string, bytes);
     string
 }
 
@@ -887,7 +916,7 @@ impl<T: Letter> Str<T> {
         if self.long() && Self::good(n) < self.room() + 1 {
             let old = std::ptr::read(self);
             Self::init(self, old.data(), n);
-            delete(old.0[2]);
+            delete(layout::pointer(&old.0));
         }
     }
 
@@ -1075,33 +1104,33 @@ unsafe fn put_float(string: StringPointer<u8>, value: f64) -> StringPointer<u8> 
 
 symbols! { numbers;
     "_ZNSt3__19to_stringEi"
-    fn to_string_i(r: StringPointer<u8>, v: i32) -> StringPointer<u8> {
-        put_int(r, v.unsigned_abs() as u64, v < 0)
+    fn to_string_i(result: StringPointer<u8>, v: i32) -> StringPointer<u8> {
+        put_int(result, v.unsigned_abs() as u64, v < 0)
     }
 
     "_ZNSt3__19to_stringEj"
-    fn to_string_j(r: StringPointer<u8>, v: u32) -> StringPointer<u8> {
-        put_int(r, v as u64, false)
+    fn to_string_j(result: StringPointer<u8>, v: u32) -> StringPointer<u8> {
+        put_int(result, v as u64, false)
     }
 
     "_ZNSt3__19to_stringEl" | "_ZNSt3__19to_stringEx"
-    fn to_string_l(r: StringPointer<u8>, v: i64) -> StringPointer<u8> {
-        put_int(r, v.unsigned_abs(), v < 0)
+    fn to_string_l(result: StringPointer<u8>, v: i64) -> StringPointer<u8> {
+        put_int(result, v.unsigned_abs(), v < 0)
     }
 
     "_ZNSt3__19to_stringEm" | "_ZNSt3__19to_stringEy"
-    fn to_string_m(r: StringPointer<u8>, v: u64) -> StringPointer<u8> {
-        put_int(r, v, false)
+    fn to_string_m(result: StringPointer<u8>, v: u64) -> StringPointer<u8> {
+        put_int(result, v, false)
     }
 
     "_ZNSt3__19to_stringEf"
-    fn to_string_f(r: StringPointer<u8>, v: f32) -> StringPointer<u8> {
-        put_float(r, v as f64)
+    fn to_string_f(result: StringPointer<u8>, v: f32) -> StringPointer<u8> {
+        put_float(result, v as f64)
     }
 
     "_ZNSt3__19to_stringEd"
-    fn to_string_d(r: StringPointer<u8>, v: f64) -> StringPointer<u8> {
-        put_float(r, v)
+    fn to_string_d(result: StringPointer<u8>, v: f64) -> StringPointer<u8> {
+        put_float(result, v)
     }
 
     "_ZNSt3__14stoiERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi"
@@ -1203,40 +1232,40 @@ symbols! { numbers;
     }
 
     "_ZNSt3__110to_wstringEi"
-    fn to_wstring_i(r: StringPointer<i32>, v: i32) -> StringPointer<i32> {
+    fn to_wstring_i(result: StringPointer<i32>, v: i32) -> StringPointer<i32> {
         let mut b = [0; 24];
         let i = digits(&mut b, v.unsigned_abs() as u64, v < 0);
-        put_as(r, &b[i..])
+        put_as(result, &b[i..])
     }
 
     "_ZNSt3__110to_wstringEj"
-    fn to_wstring_j(r: StringPointer<i32>, v: u32) -> StringPointer<i32> {
+    fn to_wstring_j(result: StringPointer<i32>, v: u32) -> StringPointer<i32> {
         let mut b = [0; 24];
         let i = digits(&mut b, v as u64, false);
-        put_as(r, &b[i..])
+        put_as(result, &b[i..])
     }
 
     "_ZNSt3__110to_wstringEl" | "_ZNSt3__110to_wstringEx"
-    fn to_wstring_l(r: StringPointer<i32>, v: i64) -> StringPointer<i32> {
+    fn to_wstring_l(result: StringPointer<i32>, v: i64) -> StringPointer<i32> {
         let mut b = [0; 24];
         let i = digits(&mut b, v.unsigned_abs(), v < 0);
-        put_as(r, &b[i..])
+        put_as(result, &b[i..])
     }
 
     "_ZNSt3__110to_wstringEm" | "_ZNSt3__110to_wstringEy"
-    fn to_wstring_m(r: StringPointer<i32>, v: u64) -> StringPointer<i32> {
+    fn to_wstring_m(result: StringPointer<i32>, v: u64) -> StringPointer<i32> {
         let mut b = [0; 24];
         let i = digits(&mut b, v, false);
-        put_as(r, &b[i..])
+        put_as(result, &b[i..])
     }
 
     "_ZNSt3__1plIcNS_11char_traitsIcEENS_9allocatorIcEEEENS_12basic_stringIT_T0_T1_EEPKS6_RKS9_"
-    fn plus(r: StringPointer<u8>, p: *const u8, s: StringPointer<u8>) -> StringPointer<u8> {
+    fn plus(result: StringPointer<u8>, p: *const u8, s: StringPointer<u8>) -> StringPointer<u8> {
         let n = length(p);
-        (*r).0 = [0; 3];
-        (*r).reserve(n + (*s).len());
-        (*r).append(p, n);
-        (*r).append((*s).data(), (*s).len());
-        r
+        (*result).0 = [0; 3];
+        (*result).reserve(n + (*s).len());
+        (*result).append(p, n);
+        (*result).append((*s).data(), (*s).len());
+        result
     }
 }

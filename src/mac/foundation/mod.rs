@@ -1,6 +1,6 @@
+use crate::order::*;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering::*;
 use std::sync::{Mutex, OnceLock};
 
 use super::objc::*;
@@ -43,10 +43,8 @@ macro_rules! variadic {
                 let mut inst: Vec<$crate::mac::objc::Method> = vec![];
                 let mut class: Vec<$crate::mac::objc::Method> = vec![];
                 $({
-                    #[allow(unused_variables)]
-                    unsafe extern "C" fn f($($a: $t),*, mut $v: ...) $(-> $r)? {
-                        let mut $v = $crate::mac::foundation::VarArgs(&mut $v as *mut _ as usize);
-                        $b
+                    $crate::mac::cpu::arguments::variadic_function! {
+                        fn f, with_list($($a: $t),*; $v) $(-> $r)? $b
                     }
                     $crate::classes!(@ $k inst class).push($crate::mac::objc::Method {
                         sel: $sel,
@@ -93,6 +91,7 @@ mod thread;
 mod types;
 mod url;
 
+pub use super::cpu::arguments::VarArgs;
 pub use array::*;
 pub use bundle::{main_bundle, program_path};
 pub use charset::*;
@@ -100,11 +99,12 @@ pub use data::*;
 pub use date::{date, languages, time_of};
 pub use dict::*;
 pub use exception::*;
-pub use format::VarArgs;
 pub use kvc::{did_change, will_change};
 pub use notify::post;
 pub use number::*;
 pub use plist::{plist_binary, plist_read, plist_xml, uid, Uid};
+#[cfg(target_arch = "aarch64")]
+pub use process::constant_uuid;
 pub use runloop::{
     absolute_now, adopt_loop, current_loop, main_loop, new_loop, perform_on, run_mode, stop_main,
     timer, unwatch, wake_main, watch, watch_on, watch_shared, EPOCH_2001,

@@ -1,12 +1,12 @@
+use crate::order::*;
 use std::fs::{self, DirBuilder, File};
 use std::io::{PipeReader, PipeWriter, Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command, Stdio};
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering::*;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -21,13 +21,13 @@ use super::{desk, Fallible};
 use crate::mac::appkit::door::{self, State};
 use crate::mac::net::data_dir;
 use crate::mac::net::games::Game;
+use crate::sys::file_for_the_end_of;
 
 pub const LOOKING: &str = "Looking for updates";
 pub const STARTING: &str = "Starting Roblox";
 const CLOSING: &str = "Closing the last Roblox";
 
 const F_SETFD: i32 = 2;
-const PIDFD_OPEN: i64 = 434;
 const SIGKILL: i32 = 9;
 const SIGTERM: i32 = 15;
 
@@ -35,15 +35,12 @@ extern "C" {
     fn fcntl(fd: i32, op: i32, ...) -> i32;
     fn kill(pid: i32, signal: i32) -> i32;
     fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32;
-    fn syscall(number: i64, ...) -> i64;
 }
 
 fn wait_for_the_end_of(pid: i32) {
-    let file = unsafe { syscall(PIDFD_OPEN, pid, 0) };
-    if file < 0 {
+    let Ok(file) = file_for_the_end_of(pid) else {
         return std::thread::sleep(Duration::from_secs(1));
-    }
-    let file = unsafe { OwnedFd::from_raw_fd(file as i32) };
+    };
     let mut event = PollFd {
         fd: file.as_raw_fd(),
         want: POLLIN,

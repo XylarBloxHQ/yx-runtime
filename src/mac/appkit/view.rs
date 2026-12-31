@@ -268,7 +268,7 @@ unsafe fn insert(me: Id, object: Id, at: Option<usize>) {
     ivars::<Responder>(object).next.set(me);
     let (a, b) = (view_of(me).layer.get(), view_of(object).layer.get());
     if a != 0 && b == 0 {
-        msg!(object, "setWantsLayer:", (i8) -> (), 1);
+        msg!(object, "setWantsLayer:", (i32) -> (), 1);
     } else if a != 0 {
         layer::adopt(a, b);
     }
@@ -925,7 +925,7 @@ mod inner {
                 if view_of(me).hidden.replace(on != 0) != (on != 0) {
                     let layer = view_of(me).layer.get();
                     if layer != 0 {
-                        msg!(layer, "setHidden:", (i8) -> (), on);
+                        msg!(layer, "setHidden:", (i32) -> (), on as i32);
                     }
                     if on != 0 {
                         msg!(me, "viewDidHide", () -> ())

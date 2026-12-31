@@ -1,5 +1,5 @@
+use crate::order::Relaxed;
 use std::sync::atomic::AtomicIsize;
-use std::sync::atomic::Ordering::Relaxed;
 use std::sync::OnceLock;
 
 use super::*;
@@ -92,7 +92,7 @@ crate::classes! {
         }
 
         - "enumerateContactsWithFetchRequest:error:usingBlock:" "c@:@^@@?"
-        fn(me: Id, s: Sel, r: Id, e: usize, b: Id) -> i8 {
+        fn(me: Id, s: Sel, r: Id, e: usize, b: Id) -> i32 {
             put_error(e, || error("CNErrorDomain", 100, NO_PEOPLE));
             0
         }
@@ -106,7 +106,7 @@ crate::classes! {
         }
 
         - "isSupported" "c@:"
-        fn(me: Id, s: Sel) -> i8 {
+        fn(me: Id, s: Sel) -> i32 {
             0
         }
 
@@ -149,7 +149,7 @@ crate::classes! {
         }
 
         - "registerAndReturnError:" "c@:^@"
-        fn(me: Id, s: Sel, e: usize) -> i8 {
+        fn(me: Id, s: Sel, e: usize) -> i32 {
             put_error(e, || {
                 error(
                     "SMAppServiceErrorDomain",
@@ -161,7 +161,7 @@ crate::classes! {
         }
 
         - "unregisterAndReturnError:" "c@:^@"
-        fn(me: Id, s: Sel, e: usize) -> i8 {
+        fn(me: Id, s: Sel, e: usize) -> i32 {
             put_error(e, || {
                 error(
                     "SMAppServiceErrorDomain",

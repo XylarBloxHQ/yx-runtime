@@ -421,8 +421,8 @@ pub unsafe fn edit(object: Id) -> bool {
             inside(object)
         );
         field.editor.adopt(e);
-        msg!(e, "setFieldEditor:", (i8) -> (), 1);
-        msg!(e, "setDrawsBackground:", (i8) -> (), 0);
+        msg!(e, "setFieldEditor:", (i32) -> (), 1);
+        msg!(e, "setDrawsBackground:", (i32) -> (), 0);
         msg!(e, "setFont:", (Id) -> (), control_of(object).font.get());
         msg!(e, "setTextColor:", (Id) -> (), field.ink.get());
         msg!(e, "setAutoresizingMask:", (usize) -> (), 18);

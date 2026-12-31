@@ -1,5 +1,5 @@
+use crate::order::*;
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering::*;
 
 use super::base::*;
 use super::{event, ui, wl};

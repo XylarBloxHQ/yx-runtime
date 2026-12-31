@@ -149,7 +149,7 @@ impl Tally {
             self.card / n * 1e3,
             self.waited as f64 / n * 100.0,
             (used() - self.cpu) / (time + self.hidden),
-            pages * 4096.0 / 1e6
+            pages * crate::sys::page_size() as f64 / 1e6
         );
         self.say_where();
     }

@@ -11,7 +11,13 @@ macro_rules! symbols {
         )*
 
         pub fn $list(v: &mut std::collections::HashMap<&'static str, usize>) {
-            $($(v.insert($m, $n as *const () as usize);)+)*
+            $({
+                let function = $crate::mac::cpu::called::from_cxx(
+                    concat!($(stringify!($a), " ",)*),
+                    $n as *const () as usize,
+                );
+                $(v.insert($m, function);)+
+            })*
         }
     };
 }
@@ -66,13 +72,6 @@ macro_rules! virt {
             *((vt + $i * 8) as *const usize)
         )(o $(, $a)*)
     }};
-    ($o:expr, $i:expr, ($($t:ty),*) -> () ; to $r:expr $(, $a:expr)*) => {{
-        let o = $o as usize;
-        let vt: usize = *(o as *const usize);
-        std::mem::transmute::<usize, unsafe extern "C" fn(usize, usize $(, $t)*)>(
-            *((vt + $i * 8) as *const usize)
-        )(&raw mut *$r as usize, o $(, $a)*)
-    }};
 }
 
 pub(crate) use virt;
@@ -89,7 +88,7 @@ pub unsafe fn new(count: usize) -> usize {
 #[cold]
 unsafe fn new_slow(count: usize) -> usize {
     loop {
-        let h = except::NEW_HANDLER.load(std::sync::atomic::Ordering::Relaxed);
+        let h = except::NEW_HANDLER.load(crate::order::Relaxed);
         if h == 0 {
             except::throw_bad_alloc()
         }
@@ -164,5 +163,8 @@ pub fn list(map: &mut HashMap<&'static str, usize>) {
         demangle::list,
     ] {
         f(map);
+    }
+    for (name, function) in map.iter_mut() {
+        *function = super::cpu::called::returns_this(name, *function);
     }
 }

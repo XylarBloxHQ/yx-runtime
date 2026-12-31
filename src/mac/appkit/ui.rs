@@ -1,11 +1,12 @@
+use crate::order::*;
 use std::collections::HashMap;
 use std::ffi::{c_void, CString};
-use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Arc, Mutex, Once};
 
 use super::keys::{self, Keys};
 use super::wl::{self, *};
+use crate::mac::cpu::clock;
 use crate::sys::*;
 use crate::wl_req;
 
@@ -379,11 +380,7 @@ pub fn with<T>(f: impl FnOnce(&mut Ui) -> T) -> T {
 }
 
 pub fn now() -> f64 {
-    let mut t = [0i64; 2];
-    unsafe {
-        crate::mac::ext::clock_gettime(1, &mut t);
-    }
-    t[0] as f64 + t[1] as f64 / 1e9
+    clock::mac_uptime() as f64 / 1e9
 }
 
 pub fn display() -> Option<usize> {

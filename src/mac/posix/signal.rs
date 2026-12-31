@@ -1,9 +1,11 @@
-use std::ffi::{c_int, c_void};
-use std::sync::atomic::Ordering::*;
+use crate::order::*;
+use std::ffi::c_int;
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicUsize};
 use std::sync::{Mutex, OnceLock};
 
-use crate::mac::system::{fail, to_mac};
+use crate::mac::cpu::block;
+use crate::mac::cpu::signals::{self, MACHINE, MACHINE_SIZE, MASK as LINUX_MASK};
+use crate::mac::system::{fail, to_mac, OWN_STACK};
 use crate::sys::{self, SigAction, StackT};
 use crate::util::*;
 
@@ -37,6 +39,7 @@ pub fn set_to_linux(m: u32) -> u64 {
     (1..32)
         .filter(|s| m >> (s - 1) & 1 != 0)
         .map(|s| 1u64 << (MAP[s] - 1))
+        .filter(|bit| bit & signals::NEVER_BLOCKED == 0)
         .sum()
 }
 
@@ -65,6 +68,19 @@ static FLAGS: [AtomicU32; 32] = [const { AtomicU32::new(0) }; 32];
 
 static WATCH: [(AtomicI32, AtomicI32); 16] =
     [const { (AtomicI32::new(0), AtomicI32::new(-1)) }; 16];
+
+const INTERRUPT: i32 = 2;
+const TERMINATE: i32 = 15;
+
+static END_BELL: AtomicI32 = AtomicI32::new(-1);
+
+pub fn ring_when_asked_to_end(bell: i32) {
+    END_BELL.store(bell, Release);
+}
+
+fn asked_to_end_from_outside(m: i32, sender: i32) -> bool {
+    matches!(m, INTERRUPT | TERMINATE) && sender != unsafe { sys::getpid() }
+}
 
 static BEFORE: Mutex<[Option<(usize, i32)>; 32]> = Mutex::new([None; 32]);
 
@@ -120,6 +136,11 @@ unsafe fn apply(l: i32) {
         .filter(|x| flag & x.0 != 0)
         .map(|x| x.1)
         .sum::<i32>();
+        if signals::NEEDS_OWN_STACK {
+            const ON_OWN_STACK: i32 = 0x0800_0000;
+            const MAY_NEST: i32 = 0x4000_0000;
+            action.flags |= ON_OWN_STACK | if l == 11 { MAY_NEST } else { 0 };
+        }
     } else if HANDLER[m].load(Acquire) == 1 {
         action.handler = 1;
     } else if matches!(l, 4 | 5 | 7 | 8 | 11) {
@@ -165,22 +186,21 @@ pub fn unwatch(m: i32, fd: i32) {
     }
 }
 
-pub const REGS: [usize; 18] = [8, 9, 10, 11, 12, 13, 14, 15, 4, 5, 6, 1, 3, 0, 2, 7, 16, 17];
+const CONTEXT_SIZE: usize = MACHINE + MACHINE_SIZE;
 
-pub unsafe fn state64(uc: usize, o: usize) {
-    for (l, m) in REGS.iter().enumerate() {
-        write_at(o + m * 8, read_at::<u64>(uc + 40 + l * 8));
-    }
-    write_at(o + 144, [0x2bu64, 0, 0]);
-}
+#[repr(align(16))]
+struct Context([u8; CONTEXT_SIZE]);
 
 unsafe extern "C" fn deliver(l: c_int, info: usize, uc: usize) {
+    if signals::repair(l, info, uc) {
+        return;
+    }
     let error = sys::errno();
     let mut m = from_linux(l);
     let code: i32 = read_at(info + 8);
     for w in &WATCH {
         if w.0.load(Acquire) == m {
-            sys::write(w.1.load(Acquire), &1u64 as *const u64 as *const c_void, 8);
+            sys::ring(w.1.load(Acquire));
         }
     }
     if matches!(l, 7 | 11) {
@@ -231,6 +251,9 @@ unsafe extern "C" fn deliver(l: c_int, info: usize, uc: usize) {
     if flag & 4 != 0 {
         HANDLER[m as usize].store(0, Release);
     }
+    if asked_to_end_from_outside(m, read_at(info + 16)) {
+        sys::ring(END_BELL.load(Acquire));
+    }
 
     let mut i = [0u64; 13];
     let p = i.as_mut_ptr() as usize;
@@ -256,34 +279,21 @@ unsafe extern "C" fn deliver(l: c_int, info: usize, uc: usize) {
         }
     }
 
-    let mut u = [0u64; 98];
-    let q = u.as_mut_ptr() as usize;
-    let mc = q + 56;
-    write_at(q + 4, set_from_linux(read_at(uc + 296)));
+    let mut u = Context([0; CONTEXT_SIZE]);
+    let q = u.0.as_mut_ptr() as usize;
+    let mc = q + MACHINE;
+    write_at(q + 4, set_from_linux(read_at(uc + LINUX_MASK)));
     write_at(q + 8, read_at::<[u64; 1]>(uc + 16));
     write_at(q + 16, read_at::<u64>(uc + 32));
-    write_at(q + 40, 712u64);
+    write_at(q + 40, MACHINE_SIZE);
     write_at(q + 48, mc);
-    let r = |k: usize| read_at::<u64>(uc + 40 + k * 8);
-    write_at(mc, r(20) as u16);
-    write_at(mc + 4, r(19) as u32);
-    write_at(mc + 8, r(22));
-    state64(uc, mc + 16);
-    let fp: usize = read_at(uc + 224);
-    if fp != 0 {
-        std::ptr::copy_nonoverlapping(fp as *const u8, (mc + 192) as *mut u8, 512);
-    }
+    signals::to_mac(uc, mc);
     std::mem::transmute::<usize, extern "C" fn(c_int, usize, usize)>(h)(m, p, q);
 
-    for (l, m) in REGS.iter().enumerate() {
-        write_at(uc + 40 + l * 8, read_at::<u64>(mc + 16 + m * 8));
-    }
-    if fp != 0 {
-        std::ptr::copy_nonoverlapping((mc + 192) as *const u8, fp as *mut u8, 416);
-    }
+    signals::to_linux(mc, uc);
     write_at(
-        uc + 296,
-        set_to_linux(read_at(q + 4)) | read_at::<u64>(uc + 296) & !set_to_linux(!0),
+        uc + LINUX_MASK,
+        set_to_linux(read_at(q + 4)) | read_at::<u64>(uc + LINUX_MASK) & !set_to_linux(!0),
     );
     *errno_at() = error;
 }
@@ -313,6 +323,31 @@ pub unsafe fn mask(how: i32, new: Option<u32>) -> Result<u32, i32> {
     } else {
         Ok(set_from_linux(o[0]))
     }
+}
+
+pub unsafe fn use_own_stack() {
+    const SIZE: usize = 1 << 17;
+    let place = block::current() + OWN_STACK;
+    if read_at::<usize>(place) == 0 {
+        write_at(place, sys::aligned_alloc(4096, SIZE));
+    }
+    let stack = StackT {
+        sp: read_at(place),
+        flags: 0,
+        size: SIZE,
+    };
+    sys::sigaltstack(&stack, std::ptr::null_mut());
+}
+
+pub unsafe fn drop_own_stack() {
+    const OFF: i32 = 2;
+    let stack = StackT {
+        sp: std::ptr::null_mut(),
+        flags: OFF,
+        size: 0,
+    };
+    sys::sigaltstack(&stack, std::ptr::null_mut());
+    sys::free(read_at(block::current() + OWN_STACK));
 }
 
 crate::apis_c! {
@@ -367,6 +402,10 @@ crate::apis_c! {
             flags: 0,
             size: 0,
         };
+        if signals::NEEDS_OWN_STACK && stack.as_ref().is_some_and(|stack| stack.flags == 2) {
+            use_own_stack();
+            return 0;
+        }
         let result = sys::sigaltstack(stack.as_ref().map_or(std::ptr::null(), |n| n), &mut old);
         if result == 0 && o != 0 {
             write_at(o, old.sp);

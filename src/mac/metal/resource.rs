@@ -1595,10 +1595,10 @@ unsafe fn get(
 
 pub unsafe fn borrow(p: usize, len: usize, opts: usize, done: Id) -> Id {
     let g = gpu();
-    if p & 4095 != 0 || len == 0 {
+    if p != crate::sys::page_start(p) || len == 0 {
         return 0;
     }
-    let size = len.next_multiple_of(4096) as u64;
+    let size = crate::sys::whole_pages(len) as u64;
     let ext = vk::ExternalMemoryBufferCreateInfo {
         types: 0x80,
         ..Default::default()

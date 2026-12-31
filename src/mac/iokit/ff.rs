@@ -1,5 +1,5 @@
+use crate::order::*;
 use std::sync::atomic::AtomicU32;
-use std::sync::atomic::Ordering::*;
 use std::sync::{Arc, Mutex};
 
 use super::pads::Pad;

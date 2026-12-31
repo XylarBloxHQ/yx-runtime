@@ -30,7 +30,7 @@ pub unsafe fn add(view: Id, object: Id) {
     objc_retain(object);
     rule_of(object).on.set(view);
     view_of(view).rules.borrow_mut().push(object);
-    msg!(view, "setNeedsLayout:", (i8) -> (), 1);
+    msg!(view, "setNeedsLayout:", (i32) -> (), 1);
 }
 
 pub unsafe fn remove(view: Id, object: Id) {
@@ -38,7 +38,7 @@ pub unsafe fn remove(view: Id, object: Id) {
         rule_of(object).on.set(0);
         view_of(view).rules.borrow_mut().retain(|x| *x != object);
         objc_autorelease(object);
-        msg!(view, "setNeedsLayout:", (i8) -> (), 1);
+        msg!(view, "setNeedsLayout:", (i32) -> (), 1);
     }
 }
 
@@ -515,7 +515,7 @@ classes! {
             rule_of(me).plus.set(c);
             let object = rule_of(me).on.get();
             if object != 0 {
-                msg!(object, "setNeedsLayout:", (i8) -> (), 1);
+                msg!(object, "setNeedsLayout:", (i32) -> (), 1);
             }
         }
 

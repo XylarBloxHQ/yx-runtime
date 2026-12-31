@@ -5,17 +5,19 @@ use std::os::unix::fs::FileExt;
 use std::sync::{Arc, Condvar, Mutex};
 
 use super::mach::{BOOTSTRAP, CALENDAR, CLOCK, HOST, TASK};
-use crate::sys;
+use crate::sys::{self, EpollEvent};
 use crate::util::*;
 
 mod c {
     use std::ffi::c_int;
 
+    use crate::sys::EpollEvent;
+
     extern "C" {
         pub fn eventfd(v: u32, f: c_int) -> c_int;
         pub fn epoll_create1(f: c_int) -> c_int;
-        pub fn epoll_ctl(e: c_int, o: c_int, f: c_int, v: *const [u32; 3]) -> c_int;
-        pub fn epoll_wait(e: c_int, v: *mut [u32; 3], n: c_int, ms: c_int) -> c_int;
+        pub fn epoll_ctl(e: c_int, o: c_int, f: c_int, v: *const EpollEvent) -> c_int;
+        pub fn epoll_wait(e: c_int, v: *mut EpollEvent, n: c_int, ms: c_int) -> c_int;
         pub fn socket(d: c_int, t: c_int, p: c_int) -> c_int;
         pub fn socketpair(d: c_int, t: c_int, p: c_int, o: *mut c_int) -> c_int;
         pub fn bind(f: c_int, a: usize, n: u32) -> c_int;
@@ -162,7 +164,7 @@ fn pair() -> Result<(End, End), i32> {
 fn hung_up(end: &End) -> bool {
     let mut p = [end.as_raw_fd(), 0];
     unsafe {
-        sys::syscall(7, p.as_mut_ptr(), 1i64, 0i64);
+        sys::wait_for_files(p.as_mut_ptr() as *mut _, 1, 0);
     }
     p[1] >> 16 & 0x18 != 0
 }
@@ -316,7 +318,11 @@ impl Parcel {
                     11 => {
                         let mut p = [to.as_raw_fd(), 4];
                         if ms == Some(0)
-                            || sys::syscall(7, p.as_mut_ptr(), 1i64, ms.unwrap_or(0) as i64) == 0
+                            || sys::wait_for_files(
+                                p.as_mut_ptr() as *mut _,
+                                1,
+                                ms.unwrap_or(0) as i32,
+                            ) == 0
                         {
                             return 0x1000_0004;
                         }
@@ -631,10 +637,10 @@ impl Ports {
             let raw_fd = x.wait.as_ref().unwrap().epoll.as_raw_fd();
             unsafe {
                 for f in x.watch.keys().filter(|f| new.get(f) != x.watch.get(f)) {
-                    c::epoll_ctl(raw_fd, 2, *f, &[0; 3]);
+                    c::epoll_ctl(raw_fd, 2, *f, &EpollEvent::default());
                 }
                 for (f, w) in new.iter().filter(|(f, w)| x.watch.get(f) != Some(w)) {
-                    c::epoll_ctl(raw_fd, 1, *f, &[*w, 0, 0]);
+                    c::epoll_ctl(raw_fd, 1, *f, &EpollEvent { what: *w, id: 0 });
                 }
             }
             x.watch = new;
@@ -653,7 +659,12 @@ impl Ports {
                 epoll: own(c::epoll_create1(0x80000))?,
                 event: own(c::eventfd(0, 0x80800))?,
             };
-            c::epoll_ctl(w.epoll.as_raw_fd(), 1, w.event.as_raw_fd(), &[1, 0, 0]);
+            c::epoll_ctl(
+                w.epoll.as_raw_fd(),
+                1,
+                w.event.as_raw_fd(),
+                &EpollEvent { what: 1, id: 0 },
+            );
             Arc::new(w)
         };
         x.wait = Some(w.clone());
@@ -1190,7 +1201,7 @@ impl Ports {
 
 pub fn sleep(w: &Wait, ms: i32) {
     unsafe {
-        c::epoll_wait(w.epoll.as_raw_fd(), &mut [0; 3], 1, ms);
+        c::epoll_wait(w.epoll.as_raw_fd(), &mut EpollEvent::default(), 1, ms);
     }
 }
 

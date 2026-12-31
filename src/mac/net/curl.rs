@@ -1,6 +1,6 @@
+use crate::order::*;
 use std::collections::HashMap;
-use std::ffi::CString;
-use std::sync::atomic::Ordering::*;
+use std::ffi::{c_char, CString};
 use std::sync::atomic::{AtomicU64, AtomicUsize};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, OnceLock};
@@ -71,7 +71,7 @@ crate::dynlib! { Lib "curl_" ["libcurl.so.4", "libcurl.so"] {
     easy_setopt: fn(usize, u32, ...) -> i32,
     easy_pause: fn(usize, i32) -> i32,
     easy_strerror: fn(i32) -> *const u8,
-    slist_append: fn(usize, *const i8) -> usize,
+    slist_append: fn(usize, *const c_char) -> usize,
     slist_free_all: fn(usize),
     multi_init: fn() -> usize,
     multi_setopt: fn(usize, u32, ...) -> i32,

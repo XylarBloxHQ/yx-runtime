@@ -3,6 +3,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
 use super::*;
+use crate::mac::cpu::message::large_result;
 
 pub fn types(e: &str) -> Vec<&str> {
     let bytes = e.as_bytes();
@@ -122,11 +123,7 @@ pub unsafe fn get_boxed(object: Id, selector: Sel, text: &str) -> Id {
             let bytes: Vec<u8> = if selector == 0 {
                 std::slice::from_raw_parts(object as *const u8, count).to_vec()
             } else if count > 16 {
-                let mut data = vec![0u8; count];
-                std::mem::transmute::<*const (), unsafe extern "C" fn(*mut u8, Id, Sel)>(
-                    objc_msgSend_stret as *const (),
-                )(data.as_mut_ptr(), object, selector);
-                data
+                large_result(object, selector, count, floats(text))
             } else if floats(text) {
                 let r: Pair = call(object, selector);
                 [r.0.to_le_bytes(), r.1.to_le_bytes()].concat()[..count].to_vec()

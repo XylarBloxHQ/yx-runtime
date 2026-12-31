@@ -23,6 +23,13 @@ check() {
     fi
 }
 
+PROCESSOR=${PROCESSOR:-x86_64}
+if [ -f "changes_$PROCESSOR.sed" ]; then
+    sed -f "changes_$PROCESSOR.sed" stream.txt > "$work/stream.txt"
+else
+    cp stream.txt "$work/stream.txt"
+fi
+
 for name in throw text thread stream lib file rest; do
     for kind in 0 2 _own; do
         rm -rf "$work/files"
@@ -30,7 +37,9 @@ for name in throw text thread stream lib file rest; do
             file | rest) run "out/$name$kind" "$work/files" ;;
             *) run "out/$name$kind" ;;
         esac
-        check "$name$kind" 0 "$name.txt"
+        wanted=$name.txt
+        [ "$name" = stream ] && wanted=$work/stream.txt
+        check "$name$kind" 0 "$wanted"
     done
 done
 

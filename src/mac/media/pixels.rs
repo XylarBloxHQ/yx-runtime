@@ -1,6 +1,6 @@
+use crate::order::*;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering::*;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::mac::net::cookies::items;
@@ -83,8 +83,9 @@ fn memory(count: usize, home: Option<Spare>) -> Option<Arc<Memory>> {
             .position(|b| b.1 == count)
             .map(|i| l.swap_remove(i).0)
     });
-    let a =
-        old.unwrap_or_else(|| unsafe { sys::aligned_alloc(4096, (count + 4095) & !4095) as usize });
+    let a = old.unwrap_or_else(|| unsafe {
+        sys::aligned_alloc(sys::page_size(), sys::whole_pages(count)) as usize
+    });
     if a == 0 {
         None
     } else {

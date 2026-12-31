@@ -2,6 +2,7 @@ pub mod air;
 pub mod appkit;
 pub mod audio;
 mod boost;
+pub mod cpu;
 pub mod cxx;
 pub mod dispatch;
 mod ext;
@@ -21,12 +22,15 @@ pub mod trace;
 mod unwind;
 pub mod vk;
 
+use crate::order::*;
+use crate::sys;
 use std::collections::HashMap;
 use std::ffi::{c_void, CString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering::*;
 use std::sync::{Mutex, OnceLock};
+
+use cpu::{crash, Code, MAC_PROCESSOR, NOT_FOR_US};
 
 use crate::gl::{library, symbol};
 use crate::sys::*;
@@ -161,7 +165,8 @@ impl File {
             return Ok(());
         }
         let at = self.off + segment.file_offset;
-        if (to | at) & 0xfff != 0
+        let page = sys::page_size();
+        if (to | at) & (page - 1) != 0
             || mmap(
                 to as *mut c_void,
                 file_size,
@@ -173,10 +178,12 @@ impl File {
                 != to
         {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), to as *mut u8, file_size);
+            cpu::code_changed(to, file_size);
             return Ok(());
         }
-        if segment.memory_size > file_size && file_size & 0xfff != 0 {
-            std::ptr::write_bytes((to + file_size) as *mut u8, 0, 0x1000 - (file_size & 0xfff));
+        let rest = sys::whole_pages(file_size) - file_size;
+        if segment.memory_size > file_size && rest > 0 {
+            std::ptr::write_bytes((to + file_size) as *mut u8, 0, rest);
         }
         Ok(())
     }
@@ -249,8 +256,8 @@ fn parse(path: &Path) -> Fallible<(File, Info)> {
                 .map(|b| u32::from_be_bytes(b.try_into().unwrap()) as usize)
         };
         let i = (0..be(4)?.min(64))
-            .find(|i| be(8 + i * 20) == Ok(0x0100_0007))
-            .ok_or("no Intel version inside this Mac program")?;
+            .find(|i| be(8 + i * 20) == Ok(MAC_PROCESSOR))
+            .ok_or(NOT_FOR_US)?;
         let (o, n) = (be(16 + i * 20)?, be(20 + i * 20)?);
         file.slice_at(o, n)?;
         file.off = o;
@@ -259,8 +266,8 @@ fn parse(path: &Path) -> Fallible<(File, Info)> {
     if file.u32_at(0)? != 0xfeed_facf {
         return Err("not a 64-bit Mac program".into());
     }
-    if file.u32_at(4)? != 0x0100_0007 {
-        return Err("this Mac program is for Apple chips only".into());
+    if file.u32_at(4)? != MAC_PROCESSOR {
+        return Err(NOT_FOR_US.into());
     }
     let mut i = Info::default();
     let mut o = 32;
@@ -506,35 +513,21 @@ fn fflush_all() {
 }
 
 fn stub(name: &str) -> usize {
-    static S: Mutex<(usize, usize, Option<HashMap<String, usize>>)> = Mutex::new((0, 0, None));
-    let mut s = S.lock().unwrap();
-    if let Some(a) = s.2.get_or_insert_default().get(name) {
-        return *a;
+    static CODE: Mutex<Code> = Mutex::new(Code::new());
+    static STUBS: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
+    let mut stubs = STUBS.lock().unwrap();
+    let stubs = stubs.get_or_insert_default();
+    if let Some(address) = stubs.get(name) {
+        return *address;
     }
-    unsafe {
-        if s.1 < 32 {
-            s.0 = mmap(
-                std::ptr::null_mut(),
-                0x10000,
-                PROT_RWX,
-                MAP_PRIVATE_ANON,
-                -1,
-                0,
-            ) as usize;
-            s.1 = 0x10000;
-        }
-        let address = s.0;
-        let mut bytes = vec![0x48, 0xbf];
-        bytes.extend((CString::new(name).unwrap().into_raw() as usize).to_le_bytes());
-        bytes.extend([0x48, 0xb8]);
-        bytes.extend((missing as *const () as usize).to_le_bytes());
-        bytes.extend([0x48, 0x83, 0xe4, 0xf0, 0xff, 0xd0]);
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), address as *mut u8, bytes.len());
-        s.0 += 32;
-        s.1 -= 32;
-        s.2.as_mut().unwrap().insert(name.into(), address);
-        address
+    if std::env::var_os("YX_STRICT").is_some() {
+        eprintln!("yx: {} is not written yet", missing_report(name));
     }
+    let text = CString::new(name).unwrap().into_raw() as usize;
+    let code = cpu::stubs::missing(text, missing as *const () as usize);
+    let address = unsafe { CODE.lock().unwrap().add(code) };
+    stubs.insert(name.into(), address);
+    address
 }
 
 type List = fn(&mut HashMap<&'static str, usize>);
@@ -554,6 +547,7 @@ const LISTS: &[List] = &[
     iokit::list,
     media::list,
     misc::list,
+    cpu::names::list,
 ];
 
 fn boot() {
@@ -744,7 +738,7 @@ pub fn load(path: &Path) -> Fallible<usize> {
         .map(|s| s.address + s.memory_size)
         .max()
         .unwrap();
-    let size = (hi - lo + 0xfff) & !0xfff;
+    let size = sys::whole_pages(hi - lo);
     unsafe {
         let mut base = mmap(
             lo as *mut c_void,
@@ -964,7 +958,7 @@ pub fn load(path: &Path) -> Fallible<usize> {
         let tls = area(0x11..=0x12).map(|(a, e)| (a + slide, data.unwrap_or(a) - a, e - a));
         for section in i.sects.iter().filter(|s| s.kind == 0x13) {
             for a in (section.addr + slide..section.addr + slide + section.size).step_by(24) {
-                write_at(a, system::tlv as *const () as usize);
+                write_at(a, cpu::block::variable as *const () as usize);
                 write_at(a + 8, id);
             }
         }
@@ -994,7 +988,7 @@ pub fn load(path: &Path) -> Fallible<usize> {
         for segment in &segs {
             mprotect(
                 (segment.address + slide) as *mut c_void,
-                (segment.memory_size + 0xfff) & !0xfff,
+                sys::whole_pages(segment.memory_size),
                 segment.prot & 7,
             );
             if segment.prot & PROT_EXEC != 0 {
@@ -1050,7 +1044,11 @@ fn pread_self(a: usize, bytes: &mut [u8]) -> usize {
 }
 
 unsafe extern "C" fn on_signal(s: i32, info: *const u8, uc: *const u8) {
-    let pc: usize = read_at(uc as usize + 40 + 16 * 8);
+    let context = uc as usize;
+    if cpu::signals::repair(s, info as usize, context) {
+        return;
+    }
+    let pc = crash::program_counter(context);
     let place = |pc: usize| {
         image_at(pc).map_or_else(
             || {
@@ -1075,34 +1073,26 @@ unsafe extern "C" fn on_signal(s: i32, info: *const u8, uc: *const u8) {
         )
     };
     let at = place(pc);
-    let reg = |k: usize| read_at::<usize>(uc as usize + 40 + k * 8);
-    let sp = reg(15);
-    eprintln!(
-        "yx: {}",
-        [
-            "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "rdi", "rsi", "rbp", "rbx",
-            "rdx", "rax", "rcx", "rsp"
-        ]
+    let sp = crash::stack_pointer(context);
+    let registers: Vec<String> = crash::registers(context)
         .iter()
-        .enumerate()
-        .map(|(k, n)| format!("{n} {:x}", reg(k)))
-        .collect::<Vec<_>>()
-        .join(", ")
-    );
+        .map(|(name, value)| format!("{name} {value:x}"))
+        .collect();
+    eprintln!("yx: {}", registers.join(", "));
 
-    if (objc::objc_msgSend as *const () as usize..objc::objc_msgSend as *const () as usize + 512)
-        .contains(&pc)
-    {
+    let sending = cpu::message::objc_msgSend as *const () as usize;
+    if (sending..sending + 512).contains(&pc) {
+        let (object, message) = crash::object_and_message(context);
         let mut b = [0u8; 80];
         let peek = |a: usize, b: &mut [u8]| pread_self(a, b);
-        let count = peek(reg(9), &mut b);
+        let count = peek(message, &mut b);
         let end = b[..count].iter().position(|c| *c == 0).unwrap_or(count);
         let mut w = [0u8; 40];
-        let k = peek(reg(8), &mut w);
+        let k = peek(object, &mut w);
         eprintln!(
             "yx: message {:?} to {:#x}, which holds {:x?}",
             String::from_utf8_lossy(&b[..end]),
-            reg(8),
+            object,
             w[..k]
                 .chunks(8)
                 .map(|c| usize::from_le_bytes(c.try_into().unwrap_or_default()))
@@ -1111,19 +1101,16 @@ unsafe extern "C" fn on_signal(s: i32, info: *const u8, uc: *const u8) {
     }
 
     let called = |a: &usize| {
-        image_at(*a - 7).is_some()
+        image_at(*a - crash::LONGEST_CALL).is_some()
             && image_at(*a).is_some()
-            && (read_at::<u8>(a - 5) == 0xe8
-                || [2, 3, 4, 6, 7].iter().any(|k| {
-                    read_at::<u8>(a - k) == 0xff && read_at::<u8>(a - k + 1) >> 3 & 7 == 2
-                }))
+            && crash::follows_a_call(*a)
     };
     let mut stack = vec![0u8; 16384];
     let count = pread_self(sp, &mut stack);
     let trail: Vec<_> = stack[..count]
         .chunks_exact(8)
         .map(|c| usize::from_le_bytes(c.try_into().unwrap()))
-        .filter(|a| *a > 7 && called(a))
+        .filter(|a| *a > crash::LONGEST_CALL && called(a))
         .take(12)
         .map(place)
         .collect();
@@ -1150,6 +1137,19 @@ fn run_here(args: &[String]) -> ! {
         eprintln!("yx: {e}");
         std::process::exit(1)
     };
+    const LARGEST_PAGE: usize = 1 << 14;
+    if sys::page_size() > LARGEST_PAGE {
+        fail(format!(
+            "this Linux kernel uses memory pages of {} KB, Mac programs need 16 KB or less",
+            sys::page_size() / 1024
+        ));
+    }
+    if let Some(missing) = cpu::facts::missing(posix::info::cpu()) {
+        fail(format!(
+            "this processor is too old for Roblox's ARM app, it lacks {missing}: \
+             a Cortex-A55, Cortex-A76, Neoverse N1, Apple M1 or newer is needed"
+        ));
+    }
     let path = program(Path::new(&args[0])).unwrap_or_else(|e| fail(e));
     unsafe {
         appkit::door::prepare();

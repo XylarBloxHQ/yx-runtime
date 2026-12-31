@@ -1,4 +1,4 @@
-use std::ffi::{c_void, CString};
+use std::ffi::{c_char, c_void, CString};
 use std::sync::OnceLock;
 
 use crate::gl::{c, library, symbol};
@@ -186,7 +186,7 @@ impl Keys {
                 let l = CString::new(line).unwrap();
                 let t = xkb!(
                     "xkb_compose_table_new_from_locale",
-                    (usize, *const i8, i32) -> usize,
+                    (usize, *const c_char, i32) -> usize,
                     self.ctx,
                     l.as_ptr(),
                     0
@@ -277,12 +277,12 @@ impl Keys {
                 }
             }
             if map == 0 {
-                let names: [*const i8; 5] = std::array::from_fn(|place| {
+                let names: [*const c_char; 5] = std::array::from_fn(|place| {
                     names.get(place).map_or(std::ptr::null(), |n| n.as_ptr())
                 });
                 map = xkb!(
                     "xkb_keymap_new_from_names",
-                    (usize, *const *const i8, i32) -> usize,
+                    (usize, *const *const c_char, i32) -> usize,
                     self.ctx,
                     names.as_ptr(),
                     0
@@ -379,7 +379,7 @@ impl Keys {
             );
             xkb!(
                 "xkb_state_mod_name_is_active",
-                (usize, *const i8, i32) -> i32,
+                (usize, *const c_char, i32) -> i32,
                 self.state,
                 c"Lock".as_ptr(),
                 8

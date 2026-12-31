@@ -2,11 +2,19 @@
 
 dispatch_queue_t dispatch_get_global_queue(long, unsigned long);
 int atoi(const char *);
+long write(int, const void *, unsigned long);
+void (*signal(int, void (*)(int)))(int);
 
 #define MAIN (&_dispatch_main_q)
 
+#define SIGTERM 15
+
 static int way;
 static NSWindow *w;
+
+static void swallow(int number) {
+    write(1, "signal\n", 7);
+}
 
 @interface NSApplication (Later)
 - (void)replyToApplicationShouldTerminate:(BOOL)y;
@@ -34,6 +42,8 @@ static NSWindow *w;
             printf("closed\n");
             fflush(0);
         });
+    if (way == 5)
+        signal(SIGTERM, swallow);
     if (way == 2)
         dispatch_async(MAIN, ^{ [[NSApplication sharedApplication] terminate:nil]; });
 }

@@ -348,7 +348,7 @@ symbols! { list;
     }
 
     "_ZNSt3__120__get_collation_nameEPKc"
-    fn collation_name(r: *mut Str<u8>, n: *const u8) -> *mut Str<u8> {
+    fn collation_name(result: *mut Str<u8>, n: *const u8) -> *mut Str<u8> {
         let text = astr(n);
         let names = NAMES
             .iter()
@@ -357,11 +357,11 @@ symbols! { list;
             .or_else(|| ALSO.iter().find(|x| x.0 == text).map(|x| x.1));
         match names {
             Some(letter) => {
-                *r = Str::EMPTY;
-                (*r).push(letter);
-                r
+                *result = Str::EMPTY;
+                (*result).push(letter);
+                result
             }
-            None => put(r, if text.len() == 1 { &text } else { "" }),
+            None => put(result, if text.len() == 1 { &text } else { "" }),
         }
     }
 

@@ -1,6 +1,7 @@
 #!/bin/sh
 cd "$(dirname "$0")/.." || exit
-yx=target/release/yx
+yx=${YX:-target/release/yx}
+PROCESSOR=${PROCESSOR:-x86_64}
 bad=0
 home=$(mktemp -d)
 trap 'rm -rf "$home"' EXIT
@@ -21,11 +22,17 @@ check() {
     fi
 }
 
-check win/basic.exe 5 "args 2 hello world" "hello world"
-check win/basic.exe 5 "scan 77 atoi 123"
-check win/std.exe 3 "panic caught true"
-check win/cpp.exe 9 "again 5"
-check dx/dx11.exe 0 "all good"
+if [ "$PROCESSOR" = x86_64 ]; then
+    check win/basic.exe 5 "args 2 hello world" "hello world"
+    check win/basic.exe 5 "scan 77 atoi 123"
+    check win/std.exe 3 "panic caught true"
+    check win/cpp.exe 9 "again 5"
+    check dx/dx11.exe 0 "all good"
+fi
+
+if [ "$PROCESSOR" = arm64 ]; then
+    check mac/instructions 0 "instructions ok"
+fi
 
 check mac/basic 6 "args 2 hello world" "hello world"
 check mac/basic 6 "threads 80000 tls 34 main 7"

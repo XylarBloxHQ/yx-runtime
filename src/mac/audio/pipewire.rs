@@ -1,5 +1,5 @@
+use crate::order::*;
 use std::ffi::{c_char, CString};
-use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Arc, Mutex, OnceLock};
 

@@ -1,4 +1,5 @@
 use std::cell::OnceCell;
+use std::ffi::c_char;
 use std::path::{Path, PathBuf};
 
 use super::*;
@@ -406,8 +407,10 @@ unsafe fn load(object: Id) -> bool {
     };
     let path = std::ffi::CString::new(program.to_string_lossy().as_bytes()).unwrap();
     crate::mac::api("_dlopen").is_some_and(|f| {
-        std::mem::transmute::<usize, extern "C" fn(*const i8, i32) -> usize>(f)(path.as_ptr(), 2)
-            != 0
+        std::mem::transmute::<usize, extern "C" fn(*const c_char, i32) -> usize>(f)(
+            path.as_ptr(),
+            2,
+        ) != 0
     })
 }
 

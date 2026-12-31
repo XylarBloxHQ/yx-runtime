@@ -100,7 +100,7 @@ fn table() -> &'static HashMap<&'static str, usize> {
         crate::crt::table(&mut map);
         crate::seh::table(&mut map);
         crate::gui::table(&mut map);
-        crate::gl::table(&mut map);
+        crate::wgl::table(&mut map);
         crate::audio::table(&mut map);
         crate::d3d::table(&mut map);
         map

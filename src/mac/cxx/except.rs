@@ -1,9 +1,9 @@
+use crate::order::*;
 use std::cell::UnsafeCell;
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::mem::{transmute, MaybeUninit};
 use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering::*;
 
 use super::types::{self, catches, TypeInfo};
 use super::virt;
@@ -183,10 +183,10 @@ unsafe extern "C" fn default_terminate() {
             }
             eprintln!(
                 "libc++abi: terminating due to uncaught exception of type {}",
-                text(read_at(t + 8))
+                text(types::name_address(t))
             );
         } else {
-            let name = text(read_at(t + 8));
+            let name = text(types::name_address(t));
             let n = super::demangle::demangle(&name).unwrap_or(name);
             let mut at = object;
             if catches(&raw const super::errors::TI_EXCEPTION as usize, t, &mut at) {
@@ -202,37 +202,13 @@ unsafe extern "C" fn default_terminate() {
     abort()
 }
 
-std::arch::global_asm!(
-    ".text",
-    ".p2align 4",
-    ".globl fb_try",
-    ".hidden fb_try",
-    ".type fb_try,@function",
-    "fb_try:",
-    ".cfi_startproc",
-    ".cfi_personality 0x1b, {p}",
-    "push rax",
-    ".cfi_def_cfa_offset 16",
-    "mov rax, rdi",
-    "mov rdi, rsi",
-    "call rax",
-    "xor eax, eax",
-    "pop rcx",
-    ".cfi_def_cfa_offset 8",
-    "ret",
-    ".globl fb_try_land",
-    ".hidden fb_try_land",
-    "fb_try_land:",
-    ".cfi_def_cfa_offset 16",
-    "pop rcx",
-    ".cfi_def_cfa_offset 8",
-    "ret",
-    ".cfi_endproc",
-    ".size fb_try, .-fb_try",
-    p = sym try_personality
-);
-
-unsafe extern "C" fn try_personality(_v: i32, act: i32, _class: u64, u: usize, ctx: usize) -> i32 {
+pub unsafe extern "C" fn try_personality(
+    _v: i32,
+    act: i32,
+    _class: u64,
+    u: usize,
+    ctx: usize,
+) -> i32 {
     if act & 8 != 0 {
         return 8;
     }
@@ -261,23 +237,6 @@ pub unsafe fn attempt<R, F: FnOnce() -> R>(f: F) -> Result<R, usize> {
         Err(e)
     }
 }
-std::arch::global_asm!(
-    ".globl fb_bottom",
-    ".hidden fb_bottom",
-    ".type fb_bottom,@function",
-    "fb_bottom:",
-    ".cfi_startproc",
-    ".cfi_undefined rip",
-    "push rax",
-    ".cfi_def_cfa_offset 16",
-    "mov rax, rdi",
-    "mov rdi, rsi",
-    "call rax",
-    "ud2",
-    ".cfi_endproc",
-    ".size fb_bottom, .-fb_bottom"
-);
-
 pub fn bottom<F: FnOnce() -> std::convert::Infallible>(f: F) -> ! {
     extern "C" {
         fn fb_bottom(f: usize, a: usize) -> !;
@@ -910,9 +869,9 @@ symbols! { list;
     }
 
     "_ZSt17current_exceptionv"
-    fn current_exception(r: *mut usize) -> *mut usize {
-        *r = current_primary();
-        r
+    fn current_exception(result: *mut usize) -> *mut usize {
+        *result = current_primary();
+        result
     }
 
     "_ZSt17rethrow_exceptionSt13exception_ptr"
@@ -945,10 +904,10 @@ symbols! { list;
     }
 
     "_ZNSt13exception_ptr31__from_native_exception_pointerEPv"
-    fn ptr_from(r: *mut usize, o: usize) -> *mut usize {
-        *r = o;
+    fn ptr_from(result: *mut usize, o: usize) -> *mut usize {
+        *result = o;
         take_ref(o);
-        r
+        result
     }
 
     "__cxa_guard_acquire"

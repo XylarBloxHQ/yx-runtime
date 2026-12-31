@@ -1,27 +1,20 @@
+use crate::order::*;
 use std::collections::HashMap;
 use std::ffi::CString;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64};
 use std::sync::{Arc, Mutex, Once, Weak};
 
 use crate::mac::system::thread_start;
-use crate::sys;
+use crate::sys::{self, EpollEvent};
 
 extern "C" {
     fn epoll_create1(f: i32) -> i32;
-    fn epoll_ctl(e: i32, op: i32, fd: i32, ev: *const Event) -> i32;
-    fn epoll_wait(e: i32, ev: *mut Event, n: i32, ms: i32) -> i32;
+    fn epoll_ctl(e: i32, op: i32, fd: i32, ev: *const EpollEvent) -> i32;
+    fn epoll_wait(e: i32, ev: *mut EpollEvent, n: i32, ms: i32) -> i32;
     fn inotify_init1(f: i32) -> i32;
     fn inotify_add_watch(fd: i32, p: *const u8, mask: u32) -> i32;
     fn ioctl(fd: i32, r: usize, a: usize) -> i32;
-}
-
-#[repr(C, packed)]
-#[derive(Clone, Copy)]
-struct Event {
-    what: u32,
-    id: u64,
 }
 
 pub const A: usize = 0;
@@ -296,7 +289,7 @@ pub fn read_with(fd: i32, reader: Weak<dyn Reader>) {
     readers.push((id, reader));
     drop(readers);
     unsafe {
-        epoll_ctl(EPOLL.load(Relaxed), 1, fd, &Event { what: 1, id });
+        epoll_ctl(EPOLL.load(Relaxed), 1, fd, &EpollEvent { what: 1, id });
     }
 }
 
@@ -308,7 +301,7 @@ pub fn all() -> Vec<Arc<Pad>> {
         let n = inotify_init1(0x80800);
         let d = CString::new(dirs().1.to_string_lossy().as_bytes()).unwrap();
         inotify_add_watch(n, d.as_ptr() as *const u8, 0x100 | 0x200 | 0x40 | 0x80 | 4);
-        epoll_ctl(error, 1, n, &Event { what: 1, id: 0 });
+        epoll_ctl(error, 1, n, &EpollEvent { what: 1, id: 0 });
         scan();
         std::thread::Builder::new()
             .name("controllers".into())
@@ -321,7 +314,7 @@ pub fn all() -> Vec<Arc<Pad>> {
 
 unsafe fn run(e: i32, inotify: i32) {
     thread_start();
-    let mut events = [Event { what: 0, id: 0 }; 8];
+    let mut events = [EpollEvent::default(); 8];
     let mut b = [0u8; 4096];
     loop {
         let count = epoll_wait(e, events.as_mut_ptr(), 8, -1);
@@ -561,7 +554,7 @@ unsafe fn open(
             EPOLL.load(Relaxed),
             1,
             f,
-            &Event {
+            &EpollEvent {
                 what: 1,
                 id: f as u32 as u64,
             },

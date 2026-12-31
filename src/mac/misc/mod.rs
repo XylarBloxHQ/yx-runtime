@@ -67,7 +67,7 @@ pub unsafe fn answer(b: Id, yes: bool, object: Id) {
     let b = _Block_copy(b);
     objc_retain(object);
     on_queue(super::net::global(), move || {
-        call_block!(b, (i8, Id) -> (), yes as i8, object);
+        call_block!(b, (i32, Id) -> (), yes as i32, object);
         objc_release(object);
         _Block_release(b);
     });

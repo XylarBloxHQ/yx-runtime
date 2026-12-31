@@ -1,70 +1,10 @@
 use std::ffi::c_int;
 
 use super::*;
+use crate::mac::cpu::arguments::variadic_function;
 
 extern "C" {
     fn snprintf(b: *mut u8, n: usize, f: *const u8, ...) -> c_int;
-}
-
-#[derive(Clone, Copy)]
-pub struct VarArgs(pub usize);
-
-impl VarArgs {
-    unsafe fn stack(&self, size: usize, align: usize) -> usize {
-        let a = (read_at::<usize>(self.0 + 8) + align - 1) & !(align - 1);
-        write_at(self.0 + 8, a + size);
-        a
-    }
-
-    pub unsafe fn int(&self) -> usize {
-        let o: u32 = read_at(self.0);
-        if o < 48 {
-            write_at(self.0, o + 8);
-            read_at(read_at::<usize>(self.0 + 16) + o as usize)
-        } else {
-            read_at(self.stack(8, 8))
-        }
-    }
-
-    pub unsafe fn float(&self) -> f64 {
-        let o: u32 = read_at(self.0 + 4);
-        if o < 176 {
-            write_at(self.0 + 4, o + 16);
-            read_at(read_at::<usize>(self.0 + 16) + o as usize)
-        } else {
-            read_at(self.stack(8, 8))
-        }
-    }
-
-    pub unsafe fn long(&self) -> f64 {
-        let stack = self.stack(16, 16);
-        let (m, e): (u64, u16) = (read_at(stack), read_at(stack + 8));
-        let value = match e & 0x7fff {
-            0x7fff => {
-                if m << 1 == 0 {
-                    f64::INFINITY
-                } else {
-                    f64::NAN
-                }
-            }
-            x => m as f64 * 2f64.powi(x as i32 - 16383 - 63),
-        };
-        if e >> 15 != 0 {
-            -value
-        } else {
-            value
-        }
-    }
-
-    pub unsafe fn objects(&self, first: Id) -> Vec<Id> {
-        let mut list = vec![];
-        let mut o = first;
-        while o != 0 {
-            list.push(o);
-            o = self.int();
-        }
-        list
-    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -512,12 +452,12 @@ crate::variadic! { register_more,
 
         - "initWithFormat:arguments:" "@@:@[1{__va_list_tag=II^v^v}]"
         fn(me: Id, s: Sel, f: Id, a: usize; va) -> Id {
-            init(me, checked(f, VarArgs(a)))
+            init(me, checked(f, VarArgs::from_list(a)))
         }
 
         - "initWithFormat:locale:arguments:" "@@:@@[1{__va_list_tag=II^v^v}]"
         fn(me: Id, s: Sel, f: Id, l: Id, a: usize; va) -> Id {
-            init(me, checked(f, VarArgs(a)))
+            init(me, checked(f, VarArgs::from_list(a)))
         }
 
         - "stringByAppendingFormat:" "@@:@"
@@ -536,29 +476,35 @@ crate::variadic! { register_more,
     }
 }
 
-unsafe extern "C" fn ns_log(f: Id, mut a: ...) {
-    log(f, VarArgs(&mut a as *mut _ as usize))
+variadic_function! {
+    fn ns_log, ns_log_list(f: Id; list) {
+        log(f, list)
+    }
 }
 
 unsafe extern "C" fn ns_logv(f: Id, a: usize) {
-    log(f, VarArgs(a))
+    log(f, VarArgs::from_list(a))
 }
 
-unsafe extern "C" fn cf_format(_a: Id, _o: Id, f: Id, mut a: ...) -> Id {
-    make(checked(f, VarArgs(&mut a as *mut _ as usize)))
+variadic_function! {
+    fn cf_format, cf_format_list(_a: Id, _o: Id, f: Id; list) -> Id {
+        make(checked(f, list))
+    }
 }
 
 unsafe extern "C" fn cf_formatv(_a: Id, _o: Id, f: Id, a: usize) -> Id {
-    make(checked(f, VarArgs(a)))
+    make(checked(f, VarArgs::from_list(a)))
 }
 
-unsafe extern "C" fn cf_append(s: Id, _o: Id, f: Id, mut a: ...) {
-    let t = body(checked(f, VarArgs(&mut a as *mut _ as usize)));
-    msg!(s, "appendString:", (Id) -> (), t);
+variadic_function! {
+    fn cf_append, cf_append_list(s: Id, _o: Id, f: Id; list) {
+        let t = body(checked(f, list));
+        msg!(s, "appendString:", (Id) -> (), t);
+    }
 }
 
 unsafe extern "C" fn cf_appendv(s: Id, _o: Id, f: Id, a: usize) {
-    let t = body(checked(f, VarArgs(a)));
+    let t = body(checked(f, VarArgs::from_list(a)));
     msg!(s, "appendString:", (Id) -> (), t);
 }
 

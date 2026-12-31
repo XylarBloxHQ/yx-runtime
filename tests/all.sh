@@ -56,6 +56,7 @@ wait
 start env YX_HEAP=off YX_BAR=off tests/mac/metal.sh
 start env DESK=x11 tests/mac/metal.sh metalwin
 start tests/mac/drivers.sh
+start tests/old_kernel.sh
 start tests/mac/near.sh
 wait
 

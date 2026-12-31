@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::mac::metal::{self, Card};
+use crate::mac::posix::info;
 
 const GIGABYTE: u64 = 1 << 30;
 
@@ -19,29 +20,6 @@ pub struct Hardware {
     pub processor: String,
     pub cores: usize,
     pub memory: u64,
-}
-
-fn processor(cpuinfo: &str) -> (String, usize) {
-    let mut name = "";
-    let mut cores = vec![];
-    let mut package = "";
-    for (key, value) in cpuinfo.lines().filter_map(|line| line.split_once(':')) {
-        match (key.trim(), value.trim()) {
-            ("model name", value) => name = value,
-            ("physical id", value) => package = value,
-            ("core id", value) if !cores.contains(&(package, value)) => {
-                cores.push((package, value));
-            }
-            _ => {}
-        }
-    }
-    let threads = cpuinfo.matches("processor\t").count();
-    let count = if cores.is_empty() {
-        threads
-    } else {
-        cores.len()
-    };
-    (short_name(name), count)
 }
 
 pub fn short_name(name: &str) -> String {
@@ -121,11 +99,11 @@ fn ask_for_card() -> Option<Card> {
 impl Hardware {
     pub fn read() -> Hardware {
         let text = |path| fs::read_to_string(path).unwrap_or_default();
-        let (processor, cores) = processor(&text("/proc/cpuinfo"));
+        let processor = info::cpu();
         Hardware {
             card: ask_for_card(),
-            processor,
-            cores,
+            processor: short_name(&processor.name),
+            cores: processor.physical as usize,
             memory: memory(&text("/proc/meminfo")),
         }
     }
@@ -215,15 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn processors_and_memory() {
-        let thread = |number: usize, core: usize| {
-            format!(
-                "processor\t: {number}\nmodel name\t: AMD Ryzen 5 5600 6-Core Processor\n\
-                 physical id\t: 0\ncore id\t\t: {core}\n\n"
-            )
-        };
-        let info: String = (0..12).map(|number| thread(number, number % 6)).collect();
-        assert_eq!(processor(&info), ("Ryzen 5 5600".into(), 6));
+    fn sizes_of_memory() {
         assert_eq!(
             memory("MemFree: 1 kB\nMemTotal:       15942396 kB\n"),
             15942396 << 10

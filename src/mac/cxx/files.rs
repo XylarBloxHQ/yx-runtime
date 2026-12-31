@@ -667,7 +667,13 @@ macro_rules! file_symbols {
         $(#[allow(clippy::too_many_arguments)] unsafe extern "C" fn $f($($a: $t),*) $(-> $r)? $b)*
 
         pub fn list(v: &mut HashMap<&'static str, usize>) {
-            $(v.insert($n, $f as *const () as usize);)*
+            $(v.insert(
+                $n,
+                $crate::mac::cpu::called::from_cxx(
+                    concat!($(stringify!($a), " ",)*),
+                    $f as *const () as usize,
+                ),
+            );)*
             for (n, a) in [
                 ("_ZTINSt3__14__fs10filesystem16filesystem_errorE", &raw const TI_ERROR as usize),
                 ("_ZTVNSt3__14__fs10filesystem16filesystem_errorE", &raw const VT_ERROR as usize),
@@ -714,23 +720,23 @@ file_symbols! {
     }
 
     "_ZNKSt3__14__fs10filesystem4path5beginEv"
-    fn begin(r: *mut usize, p: StringPointer) -> *mut usize {
-        *(r as StringPointer) = Str::EMPTY;
-        *r.add(3) = p as usize;
-        *r.add(4) = (*p).data() as usize;
-        *r.add(5) = 0;
-        write_at(r as usize + 48, 1u8);
-        increment(r)
+    fn begin(result: *mut usize, p: StringPointer) -> *mut usize {
+        *(result as StringPointer) = Str::EMPTY;
+        *result.add(3) = p as usize;
+        *result.add(4) = (*p).data() as usize;
+        *result.add(5) = 0;
+        write_at(result as usize + 48, 1u8);
+        increment(result)
     }
 
     "_ZNKSt3__14__fs10filesystem4path3endEv"
-    fn end(r: *mut usize, p: StringPointer) -> *mut usize {
-        *(r as StringPointer) = Str::EMPTY;
-        *r.add(3) = p as usize;
-        *r.add(4) = (*p).data() as usize + (*p).len();
-        *r.add(5) = 0;
-        write_at(r as usize + 48, 6u8);
-        r
+    fn end(result: *mut usize, p: StringPointer) -> *mut usize {
+        *(result as StringPointer) = Str::EMPTY;
+        *result.add(3) = p as usize;
+        *result.add(4) = (*p).data() as usize + (*p).len();
+        *result.add(5) = 0;
+        write_at(result as usize + 48, 6u8);
+        result
     }
 
     "_ZNSt3__14__fs10filesystem4path8iterator11__incrementEv"
@@ -837,21 +843,21 @@ file_symbols! {
     }
 
     "_ZNKSt3__14__fs10filesystem4path16lexically_normalEv"
-    fn lexically_normal(r: StringPointer, p: StringPointer) -> StringPointer {
-        give(r, &normal(bytes(p)))
+    fn lexically_normal(result: StringPointer, p: StringPointer) -> StringPointer {
+        give(result, &normal(bytes(p)))
     }
 
     "_ZNKSt3__14__fs10filesystem4path18lexically_relativeERKS2_"
-    fn lexically_relative(r: StringPointer, p: StringPointer, o: StringPointer) -> StringPointer {
+    fn lexically_relative(result: StringPointer, p: StringPointer, o: StringPointer) -> StringPointer {
         let (data, b) = (bytes(p), bytes(o));
         let abs = |s: &[u8]| s.first() == Some(&b'/');
         if abs(data) != abs(b) {
-            return give(r, b"");
+            return give(result, b"");
         }
         let (a, b) = (parts(data), parts(b));
         let index = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
         if index == a.len() && index == b.len() {
-            return give(r, b".");
+            return give(result, b".");
         }
         let number: i64 = b[index..]
             .iter()
@@ -862,14 +868,14 @@ file_symbols! {
             })
             .sum();
         if number < 0 {
-            return give(r, b"");
+            return give(result, b"");
         }
         if number == 0 && (index == a.len() || a[index].is_empty()) {
-            return give(r, b".");
+            return give(result, b".");
         }
         let mut v: Vec<&[u8]> = vec![b".."; number as usize];
         v.extend(&a[index..]);
-        give(r, &v.join(&b'/'))
+        give(result, &v.join(&b'/'))
     }
 
     "_ZNSt3__14__fs10filesystem4path17replace_extensionERKS2_"
@@ -888,15 +894,15 @@ file_symbols! {
     }
 
     "_ZNSt3__14__fs10filesystem8__statusERKNS1_4pathEPNS_10error_codeE"
-    fn status(r: *mut Status, p: StringPointer, ec: ErrorCode) -> *mut Status {
-        *r = status_of(call("status", ec, p), fs::metadata(path(p)));
-        r
+    fn status(result: *mut Status, p: StringPointer, ec: ErrorCode) -> *mut Status {
+        *result = status_of(call("status", ec, p), fs::metadata(path(p)));
+        result
     }
 
     "_ZNSt3__14__fs10filesystem16__symlink_statusERKNS1_4pathEPNS_10error_codeE"
-    fn symlink_status(r: *mut Status, p: StringPointer, ec: ErrorCode) -> *mut Status {
-        *r = status_of(call("symlink_status", ec, p), fs::symlink_metadata(path(p)));
-        r
+    fn symlink_status(result: *mut Status, p: StringPointer, ec: ErrorCode) -> *mut Status {
+        *result = status_of(call("symlink_status", ec, p), fs::symlink_metadata(path(p)));
+        result
     }
 
     "_ZNSt3__14__fs10filesystem11__file_sizeERKNS1_4pathEPNS_10error_codeE"
@@ -948,7 +954,8 @@ file_symbols! {
     }
 
     "_ZNSt3__14__fs10filesystem17__last_write_timeERKNS1_4pathENS_6chrono10time_pointINS1_16_FilesystemClockENS5_8durationInNS_5ratioILl1ELl1000000000EEEEEEEPNS_10error_codeE"
-    fn set_last_write_time(p: StringPointer, t: i128, ec: ErrorCode) {
+    fn set_last_write_time(p: StringPointer, low: u64, high: i64, ec: ErrorCode) {
+        let t = (high as i128) << 64 | low as i128;
         let k = [
             [0, 0x3fff_fffei64],
             [
@@ -979,18 +986,18 @@ file_symbols! {
     }
 
     "_ZNSt3__14__fs10filesystem7__spaceERKNS1_4pathEPNS_10error_codeE"
-    fn space(r: *mut [u64; 3], p: StringPointer, ec: ErrorCode) -> *mut [u64; 3] {
+    fn space(result: *mut [u64; 3], p: StringPointer, ec: ErrorCode) -> *mut [u64; 3] {
         let mut b = [0u64; 32];
-        *r = [u64::MAX; 3];
+        *result = [u64::MAX; 3];
         let c = call("space", ec, p);
         match done(statvfs(zero(p).as_ptr(), b.as_mut_ptr())) {
             Ok(()) => {
                 c.clear();
-                *r = [b[2] * b[1], b[3] * b[1], b[4] * b[1]];
+                *result = [b[2] * b[1], b[3] * b[1], b[4] * b[1]];
             }
             Err(e) => c.fail(e),
         }
-        r
+        result
     }
 
     "_ZNSt3__14__fs10filesystem13__fs_is_emptyERKNS1_4pathEPNS_10error_codeE"
@@ -1023,14 +1030,14 @@ file_symbols! {
     }
 
     "_ZNSt3__14__fs10filesystem10__absoluteERKNS1_4pathEPNS_10error_codeE"
-    fn absolute(r: StringPointer, string: StringPointer, ec: ErrorCode) -> StringPointer {
+    fn absolute(result: StringPointer, string: StringPointer, ec: ErrorCode) -> StringPointer {
         let c = call("absolute", ec, string);
         if bytes(string).first() == Some(&b'/') {
             c.clear();
-            return give(r, bytes(string));
+            return give(result, bytes(string));
         }
         c.path(
-            r,
+            result,
             std::env::current_dir().map(|d| {
                 if bytes(string).is_empty() {
                     d
@@ -1042,12 +1049,12 @@ file_symbols! {
     }
 
     "_ZNSt3__14__fs10filesystem11__canonicalERKNS1_4pathEPNS_10error_codeE"
-    fn canonical(r: StringPointer, p: StringPointer, ec: ErrorCode) -> StringPointer {
-        call("canonical", ec, p).path(r, fs::canonicalize(path(p)))
+    fn canonical(result: StringPointer, p: StringPointer, ec: ErrorCode) -> StringPointer {
+        call("canonical", ec, p).path(result, fs::canonicalize(path(p)))
     }
 
     "_ZNSt3__14__fs10filesystem18__weakly_canonicalERKNS1_4pathEPNS_10error_codeE"
-    fn weakly_canonical(r: StringPointer, p: StringPointer, ec: ErrorCode) -> StringPointer {
+    fn weakly_canonical(result: StringPointer, p: StringPointer, ec: ErrorCode) -> StringPointer {
         let data = bytes(p);
         let c = call("weakly_canonical", ec, p);
         let mut end = data.len();
@@ -1061,7 +1068,7 @@ file_symbols! {
                         Ok(p) => p.into_os_string().into_encoded_bytes(),
                         Err(x) => {
                             c.fail::<()>(x);
-                            return give(r, b"");
+                            return give(result, b"");
                         }
                     }
                 };
@@ -1071,7 +1078,7 @@ file_symbols! {
                 }
                 let k = data[end..].iter().take_while(|c| **c == b'/' && end > 0).count();
                 bytes.extend(&data[end + k..]);
-                return give(r, &normal(&bytes));
+                return give(result, &normal(&bytes));
             }
             let a = before(data, end).0;
             end = if a == end { a - 1 } else { before(data, a).1.min(a) };
@@ -1082,8 +1089,8 @@ file_symbols! {
     }
 
     "_ZNSt3__14__fs10filesystem14__current_pathEPNS_10error_codeE"
-    fn current_path(r: StringPointer, ec: ErrorCode) -> StringPointer {
-        call("current_path", ec, std::ptr::null_mut()).path(r, std::env::current_dir())
+    fn current_path(result: StringPointer, ec: ErrorCode) -> StringPointer {
+        call("current_path", ec, std::ptr::null_mut()).path(result, std::env::current_dir())
     }
 
     "_ZNSt3__14__fs10filesystem14__current_pathERKNS1_4pathEPNS_10error_codeE"
@@ -1092,7 +1099,7 @@ file_symbols! {
     }
 
     "_ZNSt3__14__fs10filesystem21__temp_directory_pathEPNS_10error_codeE"
-    fn temp_directory(r: StringPointer, ec: ErrorCode) -> StringPointer {
+    fn temp_directory(result: StringPointer, ec: ErrorCode) -> StringPointer {
         let path = ["TMPDIR", "TMP", "TEMP", "TEMPDIR"]
             .iter()
             .find_map(std::env::var_os)
@@ -1104,12 +1111,12 @@ file_symbols! {
                 Err(io::Error::from_raw_os_error(20))
             }
         });
-        call("temp_directory_path", ec, std::ptr::null_mut()).path(r, is)
+        call("temp_directory_path", ec, std::ptr::null_mut()).path(result, is)
     }
 
     "_ZNSt3__14__fs10filesystem14__read_symlinkERKNS1_4pathEPNS_10error_codeE"
-    fn read_symlink(r: StringPointer, p: StringPointer, ec: ErrorCode) -> StringPointer {
-        call("read_symlink", ec, p).path(r, fs::read_link(path(p)))
+    fn read_symlink(result: StringPointer, p: StringPointer, ec: ErrorCode) -> StringPointer {
+        call("read_symlink", ec, p).path(result, fs::read_link(path(p)))
     }
 
     "_ZNSt3__14__fs10filesystem18__create_directoryERKNS1_4pathEPNS_10error_codeE"
@@ -1329,8 +1336,8 @@ file_symbols! {
     }
 
     "_ZNKSt3__14__fs10filesystem28recursive_directory_iterator7optionsEv"
-    fn tree_options(it: *const usize) -> u8 {
-        walk(*it.add(1)).how
+    fn tree_options(it: *const usize) -> u32 {
+        walk(*it.add(1)).how as u32
     }
 
     "_ZNSt3__14__fs10filesystem28recursive_directory_iterator5__popEPNS_10error_codeE"

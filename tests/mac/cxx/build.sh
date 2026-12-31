@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 
 headers=${CXX_HEADERS:-$(dirname "$CLANG")/../include/c++/v1}
 [ -d "$headers" ] || headers=$(dirname "$CLANG")/../generic-w64-mingw32/include/c++/v1
-cxx_flags="-target x86_64-apple-macos11 -std=c++17 -w -fexceptions -nostdlibinc -nostdinc++"
+cxx_flags="-target $PROCESSOR-apple-macos11 -std=c++17 -w -fexceptions -nostdlibinc -nostdinc++"
 cxx_flags="$cxx_flags -isystem cfg -isystem $headers -isystem inc"
 
 compile() {

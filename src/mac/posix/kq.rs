@@ -1,12 +1,13 @@
+use crate::order::*;
 use std::collections::HashMap;
 use std::ffi::c_int;
+use std::os::fd::IntoRawFd;
 use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering::*;
 use std::sync::{Arc, Mutex};
 
 use super::{mach, signal};
 use crate::mac::system::{fail, to_mac, uptime};
-use crate::sys;
+use crate::sys::{self, EpollEvent};
 use crate::util::*;
 
 mod c {
@@ -24,13 +25,6 @@ mod c {
         pub fn getsockopt(f: c_int, l: c_int, o: c_int, v: usize, n: *mut u32) -> c_int;
         pub fn waitid(k: c_int, i: u32, o: usize, f: c_int) -> c_int;
     }
-}
-
-#[repr(C, packed)]
-#[derive(Clone, Copy)]
-pub struct EpollEvent {
-    what: u32,
-    id: u64,
 }
 
 const READ: i16 = -1;
@@ -288,7 +282,13 @@ impl KernelQueue {
                             c::timerfd_create(if event.fflags & 8 != 0 { 0 } else { 1 }, 0x80800)
                         }
                         USER => c::eventfd(0, 0x80800),
-                        PROC => sys::syscall(434, id as i64, 0i64) as i32,
+                        PROC => match sys::file_for_the_end_of(id) {
+                            Ok(file) => file.into_raw_fd(),
+                            Err(error) => {
+                                self.notes.pop();
+                                return to_mac(error);
+                            }
+                        },
                         PORT => mach::event(event.ident as u32),
                         SIGNAL => {
                             let f = c::eventfd(0, 0x80800);
@@ -474,8 +474,17 @@ impl KernelQueue {
                 event.data = pointer as i64;
             }
             PROC => {
+                const BY_PROCESS_NUMBER: c_int = 1;
+                const HAS_ENDED: c_int = 4;
+                const DO_NOT_WAIT: c_int = 1;
+                const LEAVE_IT_FOR_THE_PROGRAM: c_int = 0x0100_0000;
                 let mut s = [0i32; 32];
-                c::waitid(3, note.fd as u32, s.as_mut_ptr() as usize, 0x0100_0005);
+                c::waitid(
+                    BY_PROCESS_NUMBER,
+                    note.event.ident as u32,
+                    s.as_mut_ptr() as usize,
+                    HAS_ENDED | DO_NOT_WAIT | LEAVE_IT_FOR_THE_PROGRAM,
+                );
                 event.fflags = note.event.fflags & 0x8400_0000;
                 event.flags |= EOF | ONESHOT;
                 note.event.flags |= ONESHOT;
@@ -620,17 +629,9 @@ unsafe fn run(
             return 0;
         }
         first = false;
-        let ts = left.map(time);
-        let mut events = [EpollEvent { what: 0, id: 0 }; 64];
-        let result = sys::syscall(
-            441,
-            ep as i64,
-            events.as_mut_ptr(),
-            (m - got).clamp(1, 64) as i64,
-            ts.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
-            0usize,
-            8i64,
-        );
+        let mut events = [EpollEvent::default(); 64];
+        let room = (m - got).clamp(1, 64);
+        let result = sys::wait_for_events(ep, &mut events[..room], left);
         if result < 0 {
             return if got > 0 { got as i32 } else { -1 };
         }

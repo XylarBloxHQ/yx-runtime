@@ -1,7 +1,7 @@
+use crate::order::*;
 use std::collections::HashMap;
 use std::ffi::{c_int, CString};
 use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering::*;
 use std::sync::{Mutex, OnceLock};
 
 use super::kq;
@@ -640,7 +640,9 @@ crate::apis_c! {
         c::gettimeofday(t, z)
     }
 
-    fn sys_icache_invalidate(a: usize, n: usize) {}
+    fn sys_icache_invalidate(a: usize, n: usize) {
+        mac::cpu::code_changed(a, n)
+    }
 
     fn sys_dcache_flush(a: usize, n: usize) {}
 
@@ -706,7 +708,7 @@ crate::apis_c! {
     }
 
     fn malloc_zone_valloc(z: usize, n: usize) -> usize {
-        mac::aligned(4096, n)
+        mac::aligned(sys::page_size(), n)
     }
 
     fn malloc_zone_memalign(z: usize, a: usize, n: usize) -> usize {
@@ -797,7 +799,7 @@ crate::apis_c! {
     }
 
     fn valloc(n: usize) -> usize {
-        sys::aligned_alloc(4096, (n + 4095) & !4095) as usize
+        sys::aligned_alloc(sys::page_size(), sys::whole_pages(n)) as usize
     }
 
     fn vfree(p: usize) {
@@ -904,23 +906,11 @@ unsafe fn unique(map: &mut HashMap<&'static str, usize>) {
                 )
         })
         .collect();
-    let pointer = sys::mmap(
-        std::ptr::null_mut(),
-        4096,
-        sys::PROT_RW,
-        sys::MAP_PRIVATE_ANON,
-        -1,
-        0,
-    ) as usize;
-    assert!(names.len() * 16 <= 4096);
-    for (i, name) in names.iter().enumerate() {
-        let a = pointer + i * 16;
-        write_at(a, 0xb848u16);
-        write_at(a + 2, map[name]);
-        write_at(a + 10, 0xe0ffu16);
-        map.insert(name, a);
+    let mut code = mac::cpu::Code::new();
+    for name in names {
+        let function = map[name];
+        map.insert(name, code.add(mac::cpu::stubs::jump(function)));
     }
-    sys::mprotect(pointer as *mut _, 4096, 5);
 }
 
 pub fn more(map: &mut HashMap<&'static str, usize>) {

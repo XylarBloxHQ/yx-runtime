@@ -1,6 +1,6 @@
+use crate::order::*;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicI32;
-use std::sync::atomic::Ordering::*;
 
 use super::errors::throw_ios_failure;
 use super::except::{self, attempt};
@@ -9,6 +9,7 @@ use super::locale::{self, facet, mask, nr, wide};
 use super::text::{length, name, spell, Letter};
 use super::types::{class, first, single, Class, Single};
 use super::{delete, virt, Pointer, Shared, Var};
+use crate::mac::cpu::long::{self, Long};
 use crate::util::*;
 
 pub const BAD: u32 = 1;
@@ -381,14 +382,12 @@ unsafe extern "C" fn setbuf(p: usize, _s: usize, _n: i64) -> usize {
     p
 }
 
-unsafe extern "C" fn seekoff(r: *mut Pos, _p: usize, _o: i64, _way: i32, _m: u32) -> *mut Pos {
-    *r = Pos::position(-1);
-    r
+unsafe extern "C" fn seekoff(_p: usize, _o: i64, _way: i32, _m: u32) -> Pos {
+    Pos::position(-1)
 }
 
-unsafe extern "C" fn seekpos(r: *mut Pos, _p: usize, _at: Pos, _m: u32) -> *mut Pos {
-    *r = Pos::position(-1);
-    r
+unsafe extern "C" fn seekpos(_p: usize, _at: Pos, _m: u32) -> Pos {
+    Pos::position(-1)
 }
 
 unsafe extern "C" fn uflow(p: usize) -> i32 {
@@ -1361,21 +1360,18 @@ unsafe extern "C" fn sync_in<T: Letter>(s: usize) -> i32 {
     result
 }
 
-unsafe fn sync_pos(r: *mut Pos, p: usize, off: i64, way: i32, m: u32) {
-    virt!(p, 4, (i64, i32, u32) -> (); to r, off, way, m)
+unsafe fn sync_pos(p: usize, off: i64, way: i32, m: u32) -> Pos {
+    virt!(p, 4, (i64, i32, u32) -> Pos, off, way, m)
 }
 
-unsafe fn seek_pos(position: *mut Pos, p: usize, at: Pos, m: u32) {
-    let vt: usize = read_at(p);
-    std::mem::transmute::<usize, unsafe extern "C" fn(*mut Pos, usize, Pos, u32) -> *mut Pos>(
-        read_at(vt + 40),
-    )(position, p, at, m);
+unsafe fn seek_pos(p: usize, at: Pos, m: u32) -> Pos {
+    virt!(p, 5, (Pos, u32) -> Pos, at, m)
 }
 
-unsafe extern "C" fn tellg<T: Letter>(position: *mut Pos, s: usize) -> *mut Pos {
-    *position = Pos::position(-1);
+unsafe extern "C" fn tellg<T: Letter>(s: usize) -> Pos {
+    let mut position = Pos::position(-1);
     input::<T>(s, true, |i| {
-        sync_pos(position, i.buf, 0, 1, 8);
+        position = sync_pos(i.buf, 0, 1, 8);
         0
     });
     position
@@ -1386,8 +1382,7 @@ unsafe extern "C" fn seekg<T: Letter>(s: usize, at: Pos) -> usize {
     let now = i.state & !EOF;
     clear(i, now);
     input::<T>(s, true, |i| {
-        let mut position = Pos::position(-1);
-        seek_pos(&mut position, i.buf, at, 8);
+        let position = seek_pos(i.buf, at, 8);
         if position.0[16] as i64 == -1 {
             FAIL
         } else {
@@ -1401,8 +1396,7 @@ unsafe extern "C" fn seekg_off<T: Letter>(s: usize, off: i64, way: i32) -> usize
     let now = i.state & !EOF;
     clear(i, now);
     input::<T>(s, true, |i| {
-        let mut position = Pos::position(-1);
-        sync_pos(&mut position, i.buf, off, way, 8);
+        let position = sync_pos(i.buf, off, way, 8);
         if position.0[16] as i64 == -1 {
             FAIL
         } else {
@@ -1490,8 +1484,8 @@ unsafe extern "C" fn in_f64<T: Letter>(s: usize, v: *mut f64) -> usize {
     take::<T, f64>(s, 11, v)
 }
 
-unsafe extern "C" fn in_f80<T: Letter>(s: usize, v: *mut u128) -> usize {
-    take::<T, u128>(s, 12, v)
+unsafe extern "C" fn in_f80<T: Letter>(s: usize, v: *mut long::Stored) -> usize {
+    take::<T, long::Stored>(s, 12, v)
 }
 
 unsafe extern "C" fn in_pointer<T: Letter>(s: usize, v: *mut usize) -> usize {
@@ -1542,20 +1536,19 @@ unsafe extern "C" fn write<T: Letter>(s: usize, d: *const T, count: i64) -> usiz
     s
 }
 
-unsafe extern "C" fn tellp(position: *mut Pos, s: usize) -> *mut Pos {
-    *position = Pos::position(-1);
+unsafe extern "C" fn tellp(s: usize) -> Pos {
     let i = ios(s);
     if i.state & (FAIL | BAD) == 0 {
-        sync_pos(position, i.buf, 0, 1, 16);
+        sync_pos(i.buf, 0, 1, 16)
+    } else {
+        Pos::position(-1)
     }
-    position
 }
 
 unsafe extern "C" fn seekp(s: usize, at: Pos) -> usize {
     if ready(s) {
         let i = ios(s);
-        let mut position = Pos::position(-1);
-        seek_pos(&mut position, i.buf, at, 16);
+        let position = seek_pos(i.buf, at, 16);
         if position.0[16] as i64 == -1 {
             set_state(i, FAIL);
         }
@@ -1567,8 +1560,7 @@ unsafe extern "C" fn seekp(s: usize, at: Pos) -> usize {
 unsafe extern "C" fn seekp_off(s: usize, off: i64, way: i32) -> usize {
     if ready(s) {
         let i = ios(s);
-        let mut position = Pos::position(-1);
-        sync_pos(&mut position, i.buf, off, way, 16);
+        let position = sync_pos(i.buf, off, way, 16);
         if position.0[16] as i64 == -1 {
             set_state(i, FAIL);
         }
@@ -1779,17 +1771,17 @@ symbols! { list;
     }
 
     "_ZNKSt3__18ios_base6getlocEv"
-    fn getloc(r: *mut usize, i: *const Ios) -> *mut usize {
-        *r = locale::hold((*i).loc);
-        r
+    fn getloc(result: *mut usize, i: *const Ios) -> *mut usize {
+        *result = locale::hold((*i).loc);
+        result
     }
 
     "_ZNSt3__18ios_base5imbueERKNS_6localeE"
-    fn imbue(r: *mut usize, i: *mut Ios, l: *const usize) -> *mut usize {
-        *r = (*i).loc;
+    fn imbue(result: *mut usize, i: *mut Ios, l: *const usize) -> *mut usize {
+        *result = (*i).loc;
         (*i).loc = locale::hold(*l);
         call_back(i as usize, 1);
-        r
+        result
     }
 
     "_ZNSt3__18ios_base16__call_callbacksENS0_5eventE"

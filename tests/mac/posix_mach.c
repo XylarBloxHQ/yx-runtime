@@ -1,5 +1,11 @@
 #include "posix.h"
 
+#ifdef __aarch64__
+#define PROCESSOR "arm64"
+#else
+#define PROCESSOR "x86_64"
+#endif
+
 extern u32 mach_task_self_;
 extern u32 bootstrap_port;
 extern u32 vm_page_size;
@@ -171,7 +177,7 @@ static void machine(void) {
     n = 3;
     OK(sysctlbyname("kern.osproductversion", s, &n, 0, 0) == -1 && errno == 12);
     n = 256;
-    OK(sysctlbyname("hw.model", s, &n, 0, 0) == 0 && !strcmp(s, "x86_64"));
+    OK(sysctlbyname("hw.model", s, &n, 0, 0) == 0 && !strcmp(s, PROCESSOR));
 
     const char *none[] = {
         "hw.uuid",     "kern.uuid", "kern.bootsessionuuid", "hw.serialno", "sysctl.proc_translated",
@@ -236,7 +242,7 @@ static void machine(void) {
         char f[5][256];
     } u;
 
-    OK(uname(&u) == 0 && !strcmp(u.f[0], "Darwin") && !strcmp(u.f[4], "x86_64"));
+    OK(uname(&u) == 0 && !strcmp(u.f[0], "Darwin") && !strcmp(u.f[4], PROCESSOR));
     i64 ru[18];
     OK(getrusage(0, ru) == 0 && ru[4] > 1 << 20);
 }
@@ -431,10 +437,25 @@ static void semaphores(void) {
 
 static _Atomic int stage;
 
+#ifdef __aarch64__
+#define PAUSE "yield"
+#define KEEP_BUSY                                                                             \
+    __asm__ volatile("movz x27, #0x7788\n movk x27, #0x5566, lsl #16\n movk x27, #0x3344, lsl #32\n" \
+                     "movk x27, #0x1122, lsl #48\n yield" ::                                \
+                         : "x27")
+enum { GENERAL = 6, GENERAL_WORDS = 68, FLOATS = 17, FLOAT_WORDS = 132, UNIFIED = 1 };
+enum { MARKED = 27, STACK = 31, PROGRAM = 32 };
+#else
+#define PAUSE "pause"
+#define KEEP_BUSY __asm__ volatile("movabs $0x1122334455667788, %%r15; pause" ::: "r15")
+enum { GENERAL = 4, GENERAL_WORDS = 42, FLOATS = 5, FLOAT_WORDS = 131, UNIFIED = 7 };
+enum { MARKED = 15, STACK = 7, PROGRAM = 16 };
+#endif
+
 static __attribute__((noinline)) void spin(void) {
     stage = 1;
     while (stage == 1)
-        __asm__ volatile("movabs $0x1122334455667788, %%r15; pause" ::: "r15");
+        KEEP_BUSY;
 }
 
 static void *spinner(void *p) {
@@ -475,6 +496,8 @@ static void memory(void) {
     mach_timebase_info(tb);
     u64 now = mach_absolute_time() * tb[0] / tb[1];
     i64 diff = now - (t[0] * 1000000000ull + t[1]);
+    if (diff < 0 || diff >= 10 * MS)
+        printf("clocks are %lld ns apart, base %u/%u\n", diff, tb[0], tb[1]);
     OK(diff >= 0 && diff < 10 * MS);
     u64 w = mach_absolute_time() + 5 * MS;
     mach_wait_until(w);
@@ -487,23 +510,27 @@ static void memory(void) {
         usleep(100);
     usleep(20000);
     OK(tid == pthread_mach_thread_np(th) && pthread_from_mach_thread_np(tid) == th);
-    u64 r[21];
-    u32 k = 42;
-    OK(thread_get_state(tid, 4, r, &k) == 0 && k == 42 && r[15] == 0x1122334455667788);
-    OK(r[16] >= (u64)spin && r[16] < (u64)spin + 200);
+    u64 r[GENERAL_WORDS / 2];
+    u32 k = GENERAL_WORDS;
+    OK(thread_get_state(tid, GENERAL, r, &k) == 0 && k == GENERAL_WORDS &&
+       r[MARKED] == 0x1122334455667788);
+    OK(r[PROGRAM] >= (u64)spin && r[PROGRAM] < (u64)spin + 200);
     u64 top = (u64)pthread_get_stackaddr_np(th);
-    OK(r[7] < top && r[7] > top - pthread_get_stacksize_np(th));
-    u32 fl[131];
-    k = 131;
-    OK(thread_get_state(tid, 5, fl, &k) == 0 && k == 131 && (fl[2] & 0xffff) == 0x37f);
+    OK(r[STACK] < top && r[STACK] > top - pthread_get_stacksize_np(th));
+    u32 fl[FLOAT_WORDS];
+    k = FLOAT_WORDS;
+    OK(thread_get_state(tid, FLOATS, fl, &k) == 0 && k == FLOAT_WORDS);
+#ifndef __aarch64__
+    OK((fl[2] & 0xffff) == 0x37f);
+#endif
 
     struct {
         u32 h[2];
-        u64 r[21];
+        u64 r[GENERAL_WORDS / 2];
     } un;
 
-    k = 44;
-    OK(thread_get_state(tid, 7, &un, &k) == 0 && un.h[0] == 4 && un.r[15] == r[15]);
+    k = GENERAL_WORDS + 2;
+    OK(thread_get_state(tid, UNIFIED, &un, &k) == 0 && un.h[0] == GENERAL && un.r[MARKED] == r[MARKED]);
     u32 b[28];
     k = 10;
     OK(thread_info(tid, 3, b, &k) == 0 && k == 10 && b[6] == 1 && (b[0] || b[1] >= 10000));
@@ -564,7 +591,7 @@ static void *worker(void *p) {
         } else {
             pthread_rwlock_rdlock(rw);
             long a = c3;
-            __asm__("pause");
+            __asm__(PAUSE);
             OK(a == c3);
             pthread_rwlock_unlock(rw);
         }

@@ -1,5 +1,5 @@
+use crate::order::Relaxed;
 use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering::Relaxed;
 use std::sync::OnceLock;
 
 use super::*;
@@ -217,7 +217,7 @@ unsafe fn explain(me: Id, page: &str) {
     }
     set(me, "notice", object);
     place(me);
-    msg!(me, "setNeedsDisplay:", (i8) -> (), 1);
+    msg!(me, "setNeedsDisplay:", (i32) -> (), 1);
 }
 
 unsafe fn place(me: Id) {
@@ -589,17 +589,17 @@ crate::classes! {
         }
 
         - "isLoading" "c@:"
-        fn(me: Id, s: Sel) -> i8 {
+        fn(me: Id, s: Sel) -> i32 {
             0
         }
 
         - "canGoBack" "c@:"
-        fn(me: Id, s: Sel) -> i8 {
+        fn(me: Id, s: Sel) -> i32 {
             0
         }
 
         - "canGoForward" "c@:"
-        fn(me: Id, s: Sel) -> i8 {
+        fn(me: Id, s: Sel) -> i32 {
             0
         }
 

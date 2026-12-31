@@ -529,8 +529,8 @@ unsafe fn parsed(bytes: &[u8], o: usize, e: usize) -> Id {
 crate::classes! {
     class NSJSONSerialization: NSObject [()] {
         + "isValidJSONObject:" "c@:@"
-        fn(me: Id, s: Sel, v: Id) -> i8 {
-            (v != 0 && top(v) && write(v, 0, 1, &mut vec![]).is_ok()) as i8
+        fn(me: Id, s: Sel, v: Id) -> i32 {
+            (v != 0 && top(v) && write(v, 0, 1, &mut vec![]).is_ok()) as i32
         }
 
         + "dataWithJSONObject:options:error:" "@@:@Q^@"
