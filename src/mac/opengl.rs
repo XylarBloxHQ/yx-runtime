@@ -438,10 +438,27 @@ impl Drawable {
         true
     }
 
+    unsafe fn let_go(&self, s: &Screen) {
+        const DRAWN_ON: i32 = 0x3059;
+        let current = s.egl.function("eglGetCurrentSurface");
+        if c!(current, (i32) -> usize, DRAWN_ON) == self.surface {
+            let context = c!(s.egl.function("eglGetCurrentContext"), () -> usize,);
+            c!(
+                s.make,
+                (usize, usize, usize, usize) -> u32,
+                s.egl.dpy,
+                0,
+                0,
+                context
+            );
+        }
+    }
+
     unsafe fn clear(&mut self) {
         let Some(s) = screen() else { return };
         self.pace = None;
         if self.surface != 0 {
+            self.let_go(s);
             c!(
                 s.egl.function("eglDestroySurface"),
                 (usize, usize) -> u32,
@@ -692,6 +709,12 @@ impl Ctx {
         c!(s.egl.function("eglBindAPI"), (u32) -> u32, 0x30A2);
 
         let on = n != 0 && make(n);
+        if n != 0 && !on {
+            eprintln!(
+                "yx: OpenGL does not reach the window (error {:#x})",
+                egl_error(s)
+            );
+        }
         if !on && !make(0) {
             eprintln!(
                 "yx: the OpenGL context cannot be used in this thread (error {:#x})",
@@ -749,13 +772,14 @@ impl Ctx {
                     p.wait();
                     p.ask();
                 }
-                if c!(s.swap, (usize, usize) -> u32, s.egl.dpy, d.surface) == 0 {
-                    eprintln!("yx: showing the picture failed (error {:#x})", egl_error(s));
-                } else if d.on.is_some() {
+                let shown = c!(s.swap, (usize, usize) -> u32, s.egl.dpy, d.surface) != 0;
+                if shown && d.on.is_some() {
                     crate::mac::appkit::door::shown();
                 }
                 drop(d);
-                if self.moved.load(Relaxed) {
+                if !shown {
+                    self.start_over(s, drawable);
+                } else if self.moved.load(Relaxed) {
                     self.bind();
                 }
                 return;
@@ -771,6 +795,17 @@ impl Ctx {
             && target.is_some()
             && (self.moved.load(Relaxed) || screen().is_some_and(|s| s.window))
         {
+            self.bind();
+        }
+    }
+
+    unsafe fn start_over(&self, s: &Screen, drawable: &Shared) {
+        const BAD_NATIVE_WINDOW: i32 = 0x300b;
+        const BAD_SURFACE: i32 = 0x300d;
+        let error = egl_error(s);
+        eprintln!("yx: showing the picture failed (error {error:#x})");
+        if matches!(error, BAD_NATIVE_WINDOW | BAD_SURFACE) {
+            drawable.lock().unwrap().clear();
             self.bind();
         }
     }

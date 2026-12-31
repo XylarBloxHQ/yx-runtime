@@ -749,7 +749,12 @@ impl Desk {
     pub fn child(&self, parent: usize) -> usize {
         let child = self.create(parent, (0, 0), (1, 1), 0);
         x!("XMapWindow", (usize, usize) -> i32, self.display, child);
+        self.let_other_connections_see_it();
         child
+    }
+
+    fn let_other_connections_see_it(&self) {
+        x!("XSync", (usize, i32) -> i32, self.display, 0);
     }
 
     pub fn place(&self, window: usize, at: (i32, i32), size: (u32, u32)) {
