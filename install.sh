@@ -107,7 +107,7 @@ install_on_void() {
     ! card_made_by 0x1002 || drivers=mesa-vulkan-radeon
     ! card_made_by 0x8086 || drivers="$drivers mesa-vulkan-intel"
     ask_or -y xbps-install -S libcurl wayland libxkbcommon freetype fontconfig zlib \
-        vulkan-loader libjpeg-turbo libwebp libpipewire alsa-lib libglvnd libavcodec \
+        vulkan-loader libjpeg-turbo libwebp libpipewire alsa-lib libglvnd libavcodec6 \
         liberation-fonts-ttf $drivers
 }
 

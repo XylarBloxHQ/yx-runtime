@@ -36,7 +36,9 @@ It downloads yx (4 MB), checks it, puts it into `~/.local/bin` and into your men
 | Fedora and based on it | `dnf` | current |
 | Void | `xbps` | current, with glibc (not musl) |
 
-Start it without `sudo`. It asks for your password only if something has to be installed.
+Start it without `sudo`. It asks for your password only if something has to be installed. On Debian, also look at the [graphics driver](#graphics-cards): its own is too old.
+
+Before every release, the installer is tried on Arch, Debian 12 and 13, Ubuntu 24.04 and 26.04, Fedora, Void and Nix. That proves the libraries are right, not the picture, because those machines have no screen.
 
 ### NixOS
 
@@ -137,7 +139,9 @@ Roblox alone decides which server you get. It measures how far you are from its 
 | AMD | Mesa 25.0 or newer | **never run on a real card.** AMD's driver accepts everything yx sends it for 17 generations of cards |
 | Intel and others | OpenGL 4.1 | slower, through OpenGL |
 
-`yx check` says whether your PC has everything.
+`yx check` says whether your PC has everything. With an older driver, yx uses OpenGL, which is slower.
+
+**Debian** has older drivers than that. For NVIDIA, take the driver from [NVIDIA's own repository](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/debian.html). For AMD on Debian 12, take Mesa from [backports](https://backports.debian.org/Instructions/).
 
 ## Fair play
 
