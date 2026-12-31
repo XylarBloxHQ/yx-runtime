@@ -144,7 +144,7 @@ fn example() -> Shown {
     };
     Shown {
         view: View::Ready,
-        note: say!("Roblox {}", "0.751"),
+        note: "Roblox 0.751".into(),
         news: None,
         past: Past {
             game: Some(Game {
