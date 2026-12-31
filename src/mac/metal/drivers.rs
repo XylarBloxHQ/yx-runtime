@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 const LIST: &str = "__EGL_VENDOR_LIBRARY_FILENAMES";
 const FOLDERS: [&str; 3] = [
@@ -7,6 +8,9 @@ const FOLDERS: [&str; 3] = [
     "/run/opengl-driver/share/glvnd/egl_vendor.d",
 ];
 const NVIDIA: &str = "0x10de";
+const NVIDIAS_OWN_KERNEL_DRIVER: &str = "/proc/driver/nvidia/version";
+
+static SET: AtomicBool = AtomicBool::new(false);
 
 fn only_nvidia(cards: &Path) -> bool {
     let vendors: Vec<String> = std::fs::read_dir(cards)
@@ -36,17 +40,17 @@ pub fn only_for_these_cards() {
     if chosen.iter().any(|name| std::env::var_os(name).is_some()) {
         return;
     }
-    if let Some(file) = nvidia_driver(&FOLDERS).filter(|_| only_nvidia(Path::new("/sys/class/drm")))
-    {
+    if !Path::new(NVIDIAS_OWN_KERNEL_DRIVER).exists() || !only_nvidia(Path::new("/sys/class/drm")) {
+        return;
+    }
+    if let Some(file) = nvidia_driver(&FOLDERS) {
         std::env::set_var(LIST, file);
-        SET.store(true, std::sync::atomic::Ordering::Relaxed);
+        SET.store(true, Relaxed);
     }
 }
 
-static SET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 pub fn all_welcome() {
-    if SET.swap(false, std::sync::atomic::Ordering::Relaxed) {
+    if SET.swap(false, Relaxed) {
         std::env::remove_var(LIST);
     }
 }

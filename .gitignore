@@ -16,3 +16,4 @@ tests/mac/posix_own
 tests/mac/posix_unwind
 tests/mac/posix_ipc
 tests/mac/cxx/out/
+__pycache__/

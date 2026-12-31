@@ -12,7 +12,7 @@ The code has no comments. This is what is worth knowing before changing a file; 
 | `d3d_list.rs` | Method names of each interface, in order (from the public headers) |
 | `dxbc.rs` | DirectX shader programs (DXBC, shader model 4 and 5) -> GLSL. Registers hold raw bits (uvec4); every instruction reads them as the type it needs. |
 | `files.rs` | Files and folders. C: is a private folder, Z: is the whole Linux disk. |
-| `gl.rs` | opengl32 and the WGL extensions. Windows calls go to the Linux graphics driver (EGL); each window gets an off-screen picture that is copied to the screen on SwapBuffers. |
+| `gl.rs` | opengl32 and the WGL extensions. Windows calls go to the Linux graphics driver (EGL); each window gets an off-screen picture that is copied to the screen on SwapBuffers. `library` opens system libraries, first the system's own, then those the installer put into `~/.local/share/yx/lib`. |
 | `gl_list.rs` | OpenGL functions, generated from the system headers: name (arguments) result |
 | `gui.rs` | user32 and gdi32: windows, messages, input and simple drawing. |
 | `json.rs` | A small JSON reader for the answers of Roblox's servers that yx itself asks for. Programs get `mac/net/json.rs`. |
@@ -31,12 +31,12 @@ The code has no comments. This is what is worth knowing before changing a file; 
 | File | What |
 |---|---|
 | `launcher/mod.rs` | The launcher's commands. It keeps the official, unchanged Roblox app up to date and starts it. `yx` opens its window; `yx play`, or a Play link from the website, goes straight to the app and shows the window only when there is a wait. |
-| `launcher/art.rs` | Black and white, a pen that thinks in points, and the name as a drawing. |
+| `launcher/art.rs` | Black and white, the name as a drawing, and the logo: the blocks as an SVG and as pictures for the menus. |
 | `launcher/board.rs` | What the launcher is doing at the moment, shared between its window and the work behind it: looking for an update, downloading, starting, restarting after an update of its own, and what the button does. |
-| `launcher/check.rs` | `yx check`: which system libraries are missing, and whether there is a Wayland desktop and a graphics card that will do. The installer uses its exit code: 1 is a missing library, 2 a missing desktop or card. |
-| `launcher/desk.rs` | yx in the desktop's menu, and as the program that opens the Play links of Roblox's website. |
+| `launcher/check.rs` | `yx check`: which system libraries are missing, and whether there is a desktop and a graphics card that will do. `yx check all` asks for Wayland and X11 at once. The installer uses the exit code: 0 all there, 1 Roblox cannot start, 2 no desktop or card, 3 something will not work. |
+| `launcher/desk.rs` | yx in the desktop's menu, and as the program that opens the Play links of Roblox's website. It also writes the logo into the icon folders. |
 | `launcher/hardware.rs` | What the PC is made of: graphics card, processor and memory, as the kernel and Vulkan report them. `class` sorts cards by their own memory; a card that shares the RAM counts as weak. |
-| `launcher/roblox.rs` | The official Roblox app for Intel Macs, exactly as Roblox's own servers hand it out: which version is current, which one is here, and the way from one to the other. The new app is complete and checked before the old one goes away. |
+| `launcher/roblox.rs` | The official Roblox app for Intel Macs, exactly as Roblox's own servers hand it out: which version is current, which one is here, and the way from one to the other. The new app is complete and checked before the old one goes away. The version before stays until the new one has shown its window. If that fails, `go_back` puts the old one back and notes the bad one, so it is not tried again. |
 | `launcher/settings.rs` | The settings file, and lifting the limit of 240 pictures a second in Roblox's own settings. |
 | `launcher/tune.rs` | Quality, Balanced and Max FPS: the graphics settings in Roblox's own settings file, and the file with fast flags. Only flags from the list Roblox allows. What the user had before is noted in `tuned` and comes back when no mode is chosen. A flags file that yx did not write is never touched. |
 | `launcher/wall.rs` | The launcher's picture: a wall of small lamps, black and white, on which blocks fall onto a heap. The heap turns with the mouse, opens up when that is on the button, and circles while there is work to do. |
@@ -125,9 +125,9 @@ The code has no comments. This is what is worth knowing before changing a file; 
 | `mac/graphics/cg.rs` | CoreGraphics objects: color spaces, colors, pictures, data providers and drawing contexts. |
 | `mac/graphics/codec.rs` | Picture files. PNG is read and written here; JPEG and WebP go through the system's libraries when they are installed. |
 | `mac/graphics/draw.rs` | Drawing without the graphics card: areas, pictures and text on 32-bit pixels. Used for dialogs, cursors and small images. |
-| `mac/graphics/font.rs` | Letters through the system's FreeType, with fontconfig to find the files. Loaded when text is first drawn. |
+| `mac/graphics/font.rs` | Letters through the system's FreeType, with fontconfig to find the files. Loaded when text is first drawn. After the desktop's own choice come well-known families, because some systems answer "sans-serif" with a typewriter font. |
 | `mac/graphics/io.rs` | ImageIO: reading and writing picture files (PNG, JPEG, WebP). |
-| `mac/graphics/pen.rs` | Rows of text with pictures and buttons, for the pages yx draws itself. |
+| `mac/graphics/pen.rs` | A pen that thinks in points, for the launcher and the pages yx draws itself. Text is planned for Liberation Sans; wider fonts are made smaller, so it fits with any. |
 
 ## Metal
 
@@ -137,11 +137,11 @@ The code has no comments. This is what is worth knowing before changing a file; 
 | `mac/metal/classic.rs` | For drivers without descriptor heaps (NVIDIA before 595, Mesa before 26.2): one descriptor set holds all textures and samplers, and shaders find theirs in it by the same numbers. The numbers lie in the push constants, where a heap would look for them, so everything else stays as it is; only the finished SPIR-V is rewritten here. |
 | `mac/metal/desc.rs` | Descriptor objects: plain data behind properties. The encoders and pipelines read the Rust fields directly. |
 | `mac/metal/device.rs` | The device object: finds the card, answers what it can do, and makes everything else. |
-| `mac/metal/drivers.rs` | Which graphics drivers get loaded. On a PC with only NVIDIA cards, the others stay out: Mesa and LLVM would take memory for nothing. |
+| `mac/metal/drivers.rs` | Which graphics drivers get loaded. On a PC with only NVIDIA cards and NVIDIA's own kernel driver, the others stay out: Mesa and LLVM would take memory for nothing. |
 | `mac/metal/encode.rs` | Command queues, command buffers, and the encoders for copies and compute. Drawing is in `render`. |
 | `mac/metal/format.rs` | Pixel and vertex formats. |
 | `mac/metal/layer.rs` | CAMetalLayer: a swapchain on the layer's Wayland surface. `nextDrawable` waits for a free picture; the submit thread shows it. The swapchain is made anew when the drawable size, the format or the kind of synchronisation changes, and goes away with its last drawable. |
-| `mac/metal/memory.rs` | Memory: large blocks from the driver, cut into pieces of whole 256-byte units. Every buffer block is one big Vulkan buffer, so making a Metal buffer creates nothing in the driver. |
+| `mac/metal/memory.rs` | Memory: large blocks from the driver, cut into pieces of whole 256-byte units. Every buffer block is one big Vulkan buffer, so making a Metal buffer creates nothing in the driver. Buffers of 1 MB and more in main memory get blocks of their own, and blocks there that stay empty for five seconds go back to the system. |
 | `mac/metal/pace.rs` | Low delay: the next picture starts just in time instead of standing in line for the card. Programs limit how many pictures wait for the card by listening for finished ones. When the card is the slow part, one or two always wait, and each shows what the player did that much earlier. Here the news that a picture is finished comes a little later: just early enough that the work for the next one arrives before the card runs dry. No thread is stopped that could hold a lock. How early that is, the last pictures say (`need`): the time from the news until the next work was there, plus the error in the guess of when the card would be done. When the processor or the screen is the slow part, nothing is held back. |
 | `mac/metal/pipeline.rs` | Pipelines, what they are made of, and the cache on disk that makes them quick the second time. |
 | `mac/metal/render.rs` | Drawing. Setters filter what is already set and either record at once (state) or mark a table entry (resources); a draw pushes the marked entries and records one command. |
@@ -258,7 +258,7 @@ The code has no comments. This is what is worth knowing before changing a file; 
 | `mac/misc/absent.rs` | Machine learning, contacts, photos, login items and DeviceCheck: not here, and the program is told so. |
 | `mac/misc/notes.rs` | UserNotifications through the notification service of the desktop. One sleeping thread per notification that is still on the screen. |
 | `mac/misc/servers.rs` | The page with a game's servers. Roblox opens a web page there; yx has no web engine and draws its own, with Join for private servers, friends and public servers. |
-| `mac/misc/web.rs` | WebKit without a browser engine. A page that is asked for opens in the user's own browser as soon as it would be seen, and the view says so. Nothing of a page is ever filled in, clicked or answered here: a captcha or login page is for the user, in a real browser. |
+| `mac/misc/web.rs` | WebKit without a browser engine. A page that is asked for opens in the user's own browser as soon as it would be seen, and the view says so. Nothing of a page is ever filled in, clicked or answered here: a captcha or login page is for the user, in a real browser. A game's server page is the exception, see `servers.rs`. |
 
 ## Good to know
 
