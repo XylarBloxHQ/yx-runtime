@@ -1008,6 +1008,19 @@ mod tests {
     }
 
     #[test]
+    fn finds_the_functions_around_the_program() {
+        unsafe {
+            for name in ["malloc", "sin", "dlopen", "_Unwind_Resume"] {
+                let pc = crate::mac::native(name) + 4;
+                let frame = outside(pc).expect(name);
+                assert!(frame.start < pc && pc < frame.end, "{name}");
+            }
+            let own = finds_the_functions_around_the_program as *const () as usize;
+            assert_eq!(outside(own + 4).map(|frame| frame.start), Some(own));
+        }
+    }
+
+    #[test]
     fn both_searches_agree() {
         unsafe {
             let find = loader_function();
