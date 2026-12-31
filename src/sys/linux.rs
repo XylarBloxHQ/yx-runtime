@@ -1,6 +1,8 @@
 use std::ffi::{c_char, c_int, c_long, c_ulong, c_void, CString};
 use std::fs::File;
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::OnceLock;
@@ -377,6 +379,10 @@ pub fn unix_address(path: &[u8]) -> ([u8; 110], u32) {
     bytes[0] = super::UNIX as u8;
     bytes[2..2 + count].copy_from_slice(&path[..count]);
     (bytes, count as u32 + 2)
+}
+
+pub fn address_without_a_file(name: &[u8]) -> std::io::Result<SocketAddr> {
+    SocketAddr::from_abstract_name(name)
 }
 
 pub unsafe fn wait_at(address: usize, value: u32, limit: Option<Limit>, shared: bool) -> bool {

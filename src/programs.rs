@@ -2,8 +2,6 @@ use std::path::Path;
 use std::process::exit;
 
 use crate::mac;
-#[cfg(target_arch = "x86_64")]
-use crate::windows::{kernel, pe, seh, thread};
 
 type Functions = Vec<(String, String, bool)>;
 
@@ -12,41 +10,48 @@ pub fn run(args: &[String]) -> ! {
     if mac::is_mac(program) {
         mac::run(args);
     }
-    run_windows_program(program, args)
+    for_windows::run(program, args)
 }
 
-#[cfg(target_arch = "x86_64")]
-fn run_windows_program(program: &Path, args: &[String]) -> ! {
-    kernel::init(args);
-    match pe::load(program) {
-        Ok(module) => unsafe {
-            seh::init();
-            thread::run_main(module)
-        },
-        Err(error) => fail(error),
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod for_windows {
+    use super::*;
+    use crate::windows::{kernel, pe, seh, thread};
+
+    pub fn run(program: &Path, args: &[String]) -> ! {
+        kernel::init(args);
+        match pe::load(program) {
+            Ok(module) => unsafe {
+                seh::init();
+                thread::run_main(module)
+            },
+            Err(error) => fail(error),
+        }
+    }
+
+    pub fn check(program: &Path) -> Result<Functions, String> {
+        pe::check(program)
     }
 }
 
-#[cfg(not(target_arch = "x86_64"))]
-fn run_windows_program(program: &Path, _args: &[String]) -> ! {
-    fail(format!("{}: not a Mac program", program.display()))
-}
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+mod for_windows {
+    use super::*;
 
-#[cfg(target_arch = "x86_64")]
-fn check_windows_program(program: &Path) -> Result<Functions, String> {
-    pe::check(program)
-}
+    pub fn run(program: &Path, _args: &[String]) -> ! {
+        fail(format!("{}: not a Mac program", program.display()))
+    }
 
-#[cfg(not(target_arch = "x86_64"))]
-fn check_windows_program(program: &Path) -> Result<Functions, String> {
-    Err(format!("{}: not a Mac program", program.display()))
+    pub fn check(program: &Path) -> Result<Functions, String> {
+        Err(format!("{}: not a Mac program", program.display()))
+    }
 }
 
 pub fn list_missing(program: &Path) {
     let functions = if mac::is_mac(program) {
         mac::check(program)
     } else {
-        check_windows_program(program)
+        for_windows::check(program)
     }
     .unwrap_or_else(|error| fail(error));
 

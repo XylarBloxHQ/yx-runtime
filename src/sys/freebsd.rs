@@ -1,5 +1,6 @@
 use std::ffi::{c_char, c_int, c_long, c_ulong, c_void, CString};
 use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::unix::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU32;
 
@@ -464,6 +465,10 @@ impl ProcessFacts {
     }
 }
 
+pub fn freebsd_below() -> Option<&'static str> {
+    None
+}
+
 pub fn is_running(process: i32) -> bool {
     ProcessFacts::of(process).is_some_and(|facts| facts.state() != 'Z')
 }
@@ -608,6 +613,10 @@ pub fn unix_address(path: &[u8]) -> ([u8; 110], u32) {
     bytes[1] = super::UNIX as u8;
     bytes[2..2 + count].copy_from_slice(&path[..count]);
     (bytes, size)
+}
+
+pub fn address_without_a_file(_name: &[u8]) -> std::io::Result<SocketAddr> {
+    Err(std::io::ErrorKind::Unsupported.into())
 }
 
 #[repr(C)]

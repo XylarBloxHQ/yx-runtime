@@ -8,6 +8,8 @@ mod freebsd;
 #[cfg(target_os = "linux")]
 mod linux;
 mod mail;
+#[cfg(target_os = "freebsd")]
+mod stand_in;
 
 #[cfg(target_os = "freebsd")]
 pub use freebsd::*;
