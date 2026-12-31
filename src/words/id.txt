@@ -1,0 +1,260 @@
+Sekitar 170 MB, langsung dari server Roblox.
+yx {} sudah ada dan mulai dipakai lain kali.
+yx {} sudah rilis.
+yx tidak menemukan perangkat lunak VR. Siapkan dulu SteamVR, Monado, atau WiVRn.
+Pengaturan desktop tidak bisa diubah: {}
+Roblox {} sudah yang terbaru.
+Pembaruan sudah siap. Dipasang saat dibuka berikutnya.
+Diperbarui ke Roblox {}.
+Pembaruan gagal. "Main" akan mencobanya lagi.
+Memperbarui Roblox
+Memperbarui Roblox: {} dari {} MB
+Memperbarui Roblox: mengekstrak, {} %
+Mengunduh
+Mengunduh {} dari {} MB
+Mengekstrak
+Roblox sudah terbuka
+Roblox berjalan, tapi tidak merespons.
+Roblox masih berjalan sejak sebelum pembaruan yx terakhir. Kalau jendelanya tidak terlihat, mulai ulang.
+Menutup Roblox sebelumnya
+Roblox yang baru tidak terbuka.
+Mencoba Roblox {}
+Mencoba OpenGL
+{} dengan {} GB
+{}, berbagi RAM
+Tidak ada yang mendukung Vulkan 1.3
+{}, {} core, {} thread
+{}, {} core
+{} GB
+Ini pilihanmu.
+Cara tercepat untuk kartu grafismu.
+Headset VR butuh Vulkan.
+yx tidak menemukan kartu grafis dengan driver untuk Vulkan 1.3.
+Vulkan butuh driver yang lebih baru: NVIDIA 550, Mesa 24.0, atau setelahnya.
+Roblox tidak bisa mulai dengan Vulkan di sini, jadi yx memakai OpenGL.
+Kamu mengatur grafis ke otomatis di menu Roblox, dan itu yang berlaku.
+Kamu mengatur grafis {} di menu Roblox, dan itu yang berlaku.
+Yang berlaku adalah pengaturanmu di menu Roblox.
+PC ini punya tenaga lebih.
+Lebih dari ini terlalu berat untuk kartu grafis.
+Lebih dari ini terlalu berat untuk prosesor.
+Untuk lebih tinggi perlu lebih banyak memori.
+Tidak lebih tinggi, karena kamu pernah mengatur grafis {} di menu Roblox. Pilih Otomatis lagi untuk mencabutnya.
+Dipelajari dari game terakhirmu.
+Perkiraan pertama. yx belajar dari setiap game.
+Driver NVIDIA versi {}. Mulai dari 550, yx bisa memakai Vulkan yang lebih cepat.
+Dengan driver grafis yang lebih baru, yx bisa memakai Vulkan yang lebih cepat.
+Kartu NVIDIA-mu memakai driver bebas. Driver dari NVIDIA sendiri lebih cepat untuk game.
+Layarmu berjalan di {} Hz, padahal bisa sampai {}. Naikkan di pengaturan layar.
+PC-mu diatur untuk hemat daya. Pilih mode seimbang atau performa di pengaturan daya.
+Prosesor ditahan di kecepatan terendah (governor powersave). Untuk game, schedutil atau performance lebih baik.
+Hanya {} GB memori yang kosong. Tutup program lain, misalnya browser, sebelum main.
+Memori PC ini sedikit, jadi tutup browser saat main.
+Laptop memakai baterai, jadi 60 fps cukup bagi yx. Colokkan untuk kecepatan penuh.
+Di game-mu, yang lambat adalah kartu grafis. Ketajaman Otomatis paling membantu.
+Di game-mu, yang lambat adalah kartu grafis.
+Di game-mu, yang lambat adalah prosesor. Menutup program lebih membantu daripada menurunkan ketajaman.
+Game terakhirmu
+Setelah game berikutnya, kamu bisa melihat kecepatannya di sini.
+Sebuah game
+rata-rata {} fps, 1% low {}, {} menit
+rata-rata
+1% low
+Main
+Grafis
+Kecepatan
+Online
+Sistem
+Tampilkan Roblox
+Mulai ulang Roblox
+Coba lagi
+Pasang dan main
+Sebentar
+Roblox sudah terbuka
+Tidak berhasil
+Siap main
+Roblox belum ada di sini
+Kembali ke {}
+Otomatis
+Kualitas
+Seimbang
+FPS maks.
+Menu Roblox
+Dipilih untuk PC ini
+Membaca perangkat kerasmu
+Grafis {} dari 10
+Grafis otomatis Roblox
+Grafis dari menu Roblox
+Mode
+Digambar oleh
+Ketajaman
+Target
+Tampilan Roblox, dan apa harganya.
+Apa yang penting bagimu?
+Pilihan terbaik untuk kebanyakan orang. yx mengukur PC-mu dan belajar dari game-mu: lancar dulu, lalu seindah mungkin.
+Seindah yang PC-mu bisa di 60 fps. Untuk game santai yang indah, dan kartu grafis kencang.
+Bagus dengan tenaga cadangan. Lebih senyap dan dingin, dan stabil di game yang ramai.
+Efek sesedikit mungkin. Untuk game tembak-tembakan, layar cepat, dan PC lemah.
+yx tidak mengubah apa pun. Grafis dari menu Roblox yang berlaku, dan yx tidak menambahkan apa pun.
+Seberapa jauh kamu mau melihat?
+Hanya yang dekat
+Fps paling banyak. Yang jauh tidak terlihat.
+Sejauh PC-mu mampu
+Lawan terlihat dari jauh. Mengurangi sedikit fps.
+yx menggambar dengan apa?
+Otomatis: Vulkan di sini
+Otomatis: OpenGL di sini
+yx melihat kartu grafis dan driver-mu, lalu memakai yang paling baik. Kalau Vulkan tidak mau mulai, yx lanjut dengan OpenGL.
+Yang tercepat. Untuk kartu grafis sejak sekitar 2015, dengan driver NVIDIA mulai 550 atau Mesa mulai 24.0.
+Untuk kartu grafis lama, dan kalau ada yang tampil salah dengan Vulkan. Lebih lambat di kebanyakan PC.
+Sekarang: {}. {}
+Di bawah 100 %, game menggambar gambar yang lebih kecil, lalu yx memperbesar dan menajamkannya. Ini paling membantu kartu grafis lemah dan layar 4K. Otomatis melakukannya hanya saat kartu grafismu kewalahan.
+Seberapa cepat Roblox berjalan, dan apa yang menahannya.
+Tips untuk PC ini
+PC ini
+Kartu grafis
+Prosesor
+Memori
+Layar
+Driver
+Terukur
+kartu grafis {}, prosesor {} (1.00 adalah RTX 5050 dengan Ryzen 7 7800X3D)
+prosesor {} (1.00 adalah Ryzen 7 7800X3D)
+Mengukur
+Ukur PC-ku
+Tanpa batas
+Seperti layar
+Frame rate
+Tanpa batas bereaksi paling cepat. Batas membuat PC lebih senyap dan dingin, sehingga laptop bisa tetap lebih cepat di game yang lama.
+Tampilkan frame rate di dalam game
+Fps, 1% low, dan beban kartu grafis. Bisa juga dengan Shift+F8.
+Hemat baterai
+60 fps saat laptop memakai baterai, dan kecepatan penuh saat dicolokkan.
+Server, obrolan suara, dan tautan dari situs web.
+Server yang mana?
+Dekat denganku
+yx mencari server di wilayahmu sebelum game terhubung, supaya ping lebih baik. Teman, server pribadi, dan tautan ke server tertentu tidak berubah.
+Terserah Roblox
+yx tidak mencari server lain. Roblox sendiri yang memutuskan.
+Mikrofon untuk obrolan suara
+Obrolan suara hanya berfungsi kalau aktif di akun Roblox-mu. "Tanya" berarti yx bertanya sekali, saat Roblox pertama kali ingin mendengarkan.
+Tanya
+Izinkan
+Jangan
+Buka tautan "Main" dari situs web
+Saat kamu menekan "Main" di roblox.com, game terbuka di yx.
+Cara yx mulai, bahasanya, dan pembaruannya.
+yx harus membuka apa?
+Launcher
+Jendela ini. Tertutup saat Roblox terbuka.
+Roblox
+Langsung ke Roblox. "yx launcher" memunculkan jendela ini lagi.
+Keduanya
+Roblox terbuka, dan jendela ini tetap di sampingnya.
+Mau main di mana?
+Di jendela
+Di layarmu, seperti biasa.
+Di headset VR
+Di layar besar di depanmu, dan di desktop. Butuh SteamVR, Monado, atau WiVRn.
+Seperti sistem
+Bahasa
+Bahasa yx. Roblox sendiri mengikuti sistem dan akunmu.
+Perbarui yx terus
+yx mencari versi barunya sendiri dan memasangnya. Roblox selalu diperbarui.
+Tentang
+belum terpasang
+Dibuat oleh
+yx dan bukan yang lain
+Independen
+Tidak dibuat atau didukung oleh Roblox.
+Mencari pembaruan
+Memulai Roblox
+Bolehkah Roblox memakai mikrofonmu?
+Ini untuk obrolan suara: pemain lain bisa mendengarmu. Jawabanmu bisa diubah di yx, di bagian "Online".
+Jangan izinkan
+Klik lagi untuk konfirmasi
+Ketik nama lalu tekan Enter
+Tampilkan lagi
+Roblox tidak mengenal game ini.
+Server
+Toko
+{} sedang main
+sedang main
+kunjungan
+suka
+Pembuat
+oleh {}
+Maksimal {} pemain  ·  diperbarui {}
+Pass
+diraih {} kali
+Lencana
+Keluar
+Gabung
+Pemilik
+Forum
+anggota
+Game
+{} anggota
+Peran
+Komunitasmu
+Belum ada apa-apa di sini.
+Teman
+Pengikut
+Mengikuti
+Permintaan
+Belum ada siapa pun.
+Tidak ada permintaan teman.
+Tolak
+Terima
+Cari orang
+Nama minimal tiga huruf.
+Tidak ada yang bernama ini.
+Server pribadi
+Kamu belum punya di game ini. Buka di browser untuk membuatnya.
+Server bersama temanmu
+Server publik
+Saat ini tidak ada yang memainkannya.
+kosong
+{} dari {} pemain
+koneksi bagus
+koneksi sedang
+koneksi lemah
+rata-rata ping {} ms
+Roblox tidak menjawab tepat waktu.
+Roblox tidak bisa dihubungi.
+Roblox memberi jawaban yang tidak masuk akal.
+Roblox hanya menampilkan ini kalau kamu sudah masuk.
+Roblox meminta pemeriksaan keamanan dulu. Lakukan di browser.
+Roblox tidak mengizinkan ini.
+Roblox tidak mengenal halaman ini.
+Roblox minta jeda sebentar sebelum mencoba lagi.
+Roblox menjawab dengan kesalahan {}.
+{} kunjungan
+Pemain ini merahasiakan inventarisnya.
+Milikmu
+{} Robux
+Game ini tidak menjual pass.
+Pass dibeli di halaman Roblox sendiri, di browser.
+Profil
+Inventaris
+Favorit
+Lihat semua
+Main {}
+Di dalam game
+Di Studio
+Hapus teman
+Tambah teman
+Berhenti ikuti
+Ikuti
+teman
+pengikut
+mengikuti
+Gabung ke game
+@{}  ·  sejak {}
+Akun ini diblokir.
+Teman ({})
+Komunitas
+Memuat…
+Buka di browser
+Muat ulang
+Kembali

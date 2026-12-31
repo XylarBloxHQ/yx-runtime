@@ -26,6 +26,7 @@ languages!(
     "de" "Deutsch",
     "es" "Español",
     "fr" "Français",
+    "id" "Bahasa Indonesia",
     "it" "Italiano",
     "nl" "Nederlands",
     "pl" "Polski",
@@ -33,6 +34,11 @@ languages!(
     "ru" "Русский",
     "tr" "Türkçe",
     "uk" "Українська",
+    "vi" "Tiếng Việt",
+    "ja" "日本語",
+    "ko" "한국어",
+    "zh-CN" "简体中文",
+    "zh-TW" "繁體中文",
 );
 
 #[derive(Clone, Copy)]
