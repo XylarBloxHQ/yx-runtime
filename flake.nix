@@ -68,6 +68,9 @@
             env.YX_BUILD = self.shortRev or "nix";
             env.BLOOD = "${blood}/blood";
             env.BLOOD_CC = "${pkgs.clang}/bin/clang";
+            preBuild = ''
+              export BLOOD_CACHE_DIR="$TMPDIR/yx-blood-cache"
+            '';
             doCheck = false;
             postFixup = ''
               patchelf --add-rpath ${pkgs.lib.makeLibraryPath libraries} $out/bin/yx

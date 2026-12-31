@@ -14,6 +14,7 @@ fn main() {
     }
     println!("cargo:rerun-if-env-changed=BLOOD");
     println!("cargo:rerun-if-env-changed=BLOOD_CC");
+    println!("cargo:rerun-if-env-changed=BLOOD_CACHE_DIR");
     println!("cargo:rerun-if-changed=blood/raster");
     let output = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo provides OUT_DIR"));
     let package = output.join("blood-raster");
@@ -35,7 +36,6 @@ fn main() {
     let mut command = Command::new(compiler);
     let status = command
         .current_dir(&package)
-        .env("BLOOD_CACHE_DIR", output.join("blood-cache"))
         .env("BLOOD_CPU", "generic")
         .env("BLOOD_TOOLCHAIN", "local")
         .args([
