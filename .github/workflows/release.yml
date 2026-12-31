@@ -46,6 +46,18 @@ jobs:
           - system: Arch
             image: archlinux:latest
             prepare: pacman -Sy
+          - system: Artix
+            image: artixlinux/artixlinux:base-openrc
+            prepare: pacman -Sy
+          - system: CachyOS
+            image: cachyos/cachyos-v3:latest
+            prepare: pacman -Sy
+          - system: Manjaro
+            image: manjarolinux/base:latest
+            prepare: pacman -Syu --noconfirm
+          - system: Mint 22
+            image: linuxmintd/mint22-amd64:latest
+            prepare: apt-get update && apt-get install -y curl
           - system: Debian 12
             image: debian:12
             prepare: apt-get update && apt-get install -y curl
