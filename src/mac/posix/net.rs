@@ -571,13 +571,13 @@ crate::apis_c! {
                 name: a,
                 namelen: number,
                 iov: read_at(m + 16),
-                iovlen: read_at::<i32>(m + 24) as usize,
+                iovlen: read_at::<i32>(m + 24) as _,
                 ctl: if cl > 0 {
                     list.as_mut_ptr() as *mut _
                 } else {
                     std::ptr::null_mut()
                 },
-                ctllen: cl,
+                ctllen: cl as _,
                 flags: 0,
             },
             msg_in(g),
@@ -605,13 +605,13 @@ crate::apis_c! {
             },
             namelen: if name != 0 { 144 } else { 0 },
             iov: read_at(m + 16),
-            iovlen: read_at::<i32>(m + 24) as usize,
+            iovlen: read_at::<i32>(m + 24) as _,
             ctl: if cp != 0 {
                 list.as_mut_ptr() as *mut _
             } else {
                 std::ptr::null_mut()
             },
-            ctllen: if cp != 0 { (cn * 2).min(4096) } else { 0 },
+            ctllen: if cp != 0 { (cn * 2).min(4096) as _ } else { 0 },
             flags: 0,
         };
         let result = sys::recvmsg(f, &mut h, msg_in(g));
@@ -629,7 +629,7 @@ crate::apis_c! {
         }
         let mut fl = msg_out(h.flags);
         if cp != 0 {
-            let (n, cut) = ctl_out(list.as_ptr() as usize, h.ctllen, cp, cn);
+            let (n, cut) = ctl_out(list.as_ptr() as usize, h.ctllen as usize, cp, cn);
             write_at(m + 40, n as u32);
             if cut {
                 fl |= 0x20;
