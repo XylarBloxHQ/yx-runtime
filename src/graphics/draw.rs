@@ -204,31 +204,86 @@ fn cover(polys: &[Vec<Point>], even: bool, w: i32, h: i32) -> Option<Cover> {
             }
         }
     }
-    let mut list = vec![0f32; (cw * ch) as usize];
-    for y in 0..ch as usize {
-        let mut s = 0f32;
-        for x in 0..cw as usize {
-            s += a[y * row + x];
-            let c = if even {
-                let m = s.abs() % 2.0;
-                if m > 1.0 {
-                    2.0 - m
-                } else {
-                    m
-                }
-            } else {
-                s.abs().min(1.0)
-            };
-            list[y * cw as usize + x] = c;
-        }
-    }
+    let values = raster_coverage(a, cw as usize, ch as usize, even);
     Some(Cover {
         x: x0,
         y: y0,
         w: cw,
         h: ch,
-        values: list,
+        values,
     })
+}
+
+#[cfg(feature = "experimental-blood-raster")]
+unsafe extern "C" {
+    fn yx_blood_cover(
+        deltas: *const f32,
+        delta_count: usize,
+        coverage: *mut f32,
+        coverage_count: usize,
+        width: u64,
+    ) -> i32;
+}
+
+#[cfg(feature = "experimental-blood-raster")]
+fn blood_coverage(deltas: &mut Vec<f32>, width: usize, pixels: usize) -> bool {
+    thread_local! {
+        static SCRATCH: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    SCRATCH.with(|scratch| {
+        let mut output = scratch.borrow_mut();
+        output.resize(pixels, 0.0);
+        let status = unsafe {
+            yx_blood_cover(
+                deltas.as_ptr(),
+                deltas.len(),
+                output.as_mut_ptr(),
+                output.len(),
+                width as u64,
+            )
+        };
+        if status == 1 {
+            std::mem::swap(deltas, &mut *output);
+        }
+        status == 1
+    })
+}
+
+fn raster_coverage(mut deltas: Vec<f32>, width: usize, height: usize, even: bool) -> Vec<f32> {
+    #[cfg(feature = "experimental-blood-raster")]
+    {
+        const MIN_BLOOD_PIXELS: usize = 4096;
+        const MAX_BLOOD_PIXELS: usize = 4 * 1024 * 1024;
+        let pixels = width * height;
+        if !even
+            && height >= 4
+            && (MIN_BLOOD_PIXELS..=MAX_BLOOD_PIXELS).contains(&pixels)
+            && blood_coverage(&mut deltas, width, pixels)
+        {
+            return deltas;
+        }
+    }
+
+    let stride = width + 2;
+    for y in 0..height {
+        let mut sum = 0.0_f32;
+        for x in 0..width {
+            sum += deltas[y * stride + x];
+            let opacity = sum.abs();
+            deltas[y * width + x] = if even {
+                let folded = opacity % 2.0;
+                if folded > 1.0 {
+                    2.0 - folded
+                } else {
+                    folded
+                }
+            } else {
+                opacity.min(1.0)
+            };
+        }
+    }
+    deltas.truncate(width * height);
+    deltas
 }
 
 pub struct Canvas {
@@ -251,6 +306,45 @@ impl Canvas {
             order: [2, 1, 0, 3],
             size: 4,
         }
+    }
+
+    fn paint_opaque_spans(&self, cover: &Cover, color: [f32; 4], copy: bool) -> bool {
+        if self.size != 4
+            || self.order != [2, 1, 0, 3]
+            || !self.pixels.cast::<u32>().is_aligned()
+            || self.stride % size_of::<u32>() != 0
+            || (!copy && color[3] != 1.0)
+        {
+            return false;
+        }
+
+        let byte = |index: usize| (color[index] * 255.0 + 0.5).min(255.0) as u8;
+        let pixel = u32::from_ne_bytes([byte(2), byte(1), byte(0), byte(3)]);
+        for (row_index, row) in cover.values.chunks_exact(cover.w as usize).enumerate() {
+            let y = cover.y + row_index as i32;
+            let mut x = 0;
+            while let Some(&opacity) = row.get(x) {
+                let left = cover.x + x as i32;
+                if opacity == 1.0 {
+                    let count = 1 + row[x + 1..]
+                        .iter()
+                        .take_while(|&&value| value == 1.0)
+                        .count();
+                    let offset = y as usize * self.stride + left as usize * size_of::<u32>();
+                    unsafe {
+                        let start = self.pixels.add(offset).cast::<u32>();
+                        std::slice::from_raw_parts_mut(start, count).fill(pixel);
+                    }
+                    x += count;
+                } else {
+                    if opacity > 0.002 {
+                        self.blend(left, y, color, opacity, copy);
+                    }
+                    x += 1;
+                }
+            }
+        }
+        true
     }
 
     #[inline]
@@ -334,6 +428,9 @@ impl State {
     fn paint(&self, canvas: &Canvas, cover: Option<Cover>, color: Rgba) {
         let Some(c) = cover else { return };
         let color = multiplied(color, self.alpha);
+        if self.clip.is_none() && canvas.paint_opaque_spans(&c, color, self.copy) {
+            return;
+        }
         for y in 0..c.h {
             for x in 0..c.w {
                 let value = c.values[(y * c.w + x) as usize];
@@ -533,6 +630,86 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coverage_resets_each_row_and_preserves_both_fill_rules() {
+        let deltas = vec![0.25, 1.0, -2.0, 9.0, 9.0, 0.5, 1.0, 0.5, 9.0, 9.0];
+        assert_eq!(
+            raster_coverage(deltas.clone(), 3, 2, false),
+            [0.25, 1.0, 0.75, 0.5, 1.0, 1.0]
+        );
+        assert_eq!(
+            raster_coverage(deltas, 3, 2, true),
+            [0.25, 0.75, 0.75, 0.5, 0.5, 0.0]
+        );
+    }
+
+    #[cfg(feature = "experimental-blood-raster")]
+    #[test]
+    fn blood_exports_the_matching_coverage_kernel() {
+        let deltas = [0.25, 1.0, -2.0, 9.0, 9.0, 0.5, 1.0, 0.5, 9.0, 9.0];
+        let mut coverage = [0.0; 6];
+        let status = unsafe {
+            yx_blood_cover(
+                deltas.as_ptr(),
+                deltas.len(),
+                coverage.as_mut_ptr(),
+                coverage.len(),
+                3,
+            )
+        };
+        assert_eq!(status, 1);
+        assert_eq!(coverage, [0.25, 1.0, 0.75, 0.5, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn opaque_spans_match_scalar_blending_at_the_edges() {
+        let coverage = Cover {
+            x: 1,
+            y: 1,
+            w: 6,
+            h: 2,
+            values: vec![
+                0.0, 0.001, 0.25, 1.0, 1.0, 1.0, 1.0, 0.75, 0.0, 1.0, 1.0, 0.5,
+            ],
+        };
+        for (copy, color) in [(false, [0.2, 0.65, 0.3, 1.0]), (true, [0.1, 0.4, 0.3, 0.5])] {
+            let mut fast_pixels = [0x88331577; 40];
+            let mut scalar_pixels = fast_pixels;
+            let fast = Canvas::on_pixels(&mut fast_pixels, 8, 5);
+            let scalar = Canvas::on_pixels(&mut scalar_pixels, 8, 5);
+            assert!(fast.paint_opaque_spans(&coverage, color, copy));
+            for y in 0..coverage.h {
+                for x in 0..coverage.w {
+                    let alpha = coverage.values[(y * coverage.w + x) as usize];
+                    if alpha > 0.002 {
+                        scalar.blend(coverage.x + x, coverage.y + y, color, alpha, copy);
+                    }
+                }
+            }
+            assert_eq!(fast_pixels, scalar_pixels);
+        }
+    }
+
+    #[cfg(feature = "experimental-blood-raster")]
+    #[test]
+    fn interleaved_blood_rows_and_the_tail_match_rust() {
+        let (width, height) = (129, 35);
+        let mut deltas: Vec<_> = (0..(width + 2) * height)
+            .map(|index| (index as i32 % 17 - 8) as f32 / 9.0)
+            .collect();
+        let expected: Vec<_> = deltas
+            .chunks_exact(width + 2)
+            .flat_map(|row| {
+                row[..width].iter().scan(0.0_f32, |sum, &delta| {
+                    *sum += delta;
+                    Some(sum.abs().min(1.0))
+                })
+            })
+            .collect();
+        assert!(blood_coverage(&mut deltas, width, width * height));
+        assert_eq!(deltas, expected);
+    }
 
     #[test]
     fn shapes() {

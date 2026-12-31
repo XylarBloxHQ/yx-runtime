@@ -1,0 +1,39 @@
+priv fn alpha(sum: f32) -> f32 {
+    let opacity = sum.abs()
+    if opacity < 1.0 { opacity } else { 1.0 }
+}
+
+@export("yx_blood_cover")
+pub fn cover(deltas: [f32], mut coverage: [f32], width: u64) -> i32 {
+    if width == 0 || coverage.len() % width != 0 { return 0 }
+    let rows = coverage.len() / width
+    let stride = width + 2
+    if rows > deltas.len() / stride { return 0 }
+    let groups = rows / 4
+    for group in 0..groups {
+        let source = group * 4 * stride
+        let target = group * 4 * width
+        let first: f32 = 0.0
+        let second: f32 = 0.0
+        let third: f32 = 0.0
+        let fourth: f32 = 0.0
+        for x in 0..width {
+            first += deltas[source + x]
+            second += deltas[source + stride + x]
+            third += deltas[source + stride * 2 + x]
+            fourth += deltas[source + stride * 3 + x]
+            coverage[target + x] = alpha(first)
+            coverage[target + width + x] = alpha(second)
+            coverage[target + width * 2 + x] = alpha(third)
+            coverage[target + width * 3 + x] = alpha(fourth)
+        }
+    }
+    for y in groups * 4..rows {
+        let sum: f32 = 0.0
+        for x in 0..width {
+            sum += deltas[y * stride + x]
+            coverage[y * width + x] = alpha(sum)
+        }
+    }
+    1
+}
