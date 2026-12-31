@@ -31,7 +31,7 @@ if [ "$name" = metalwin ]; then
     status=0
     YX_STATS=30 run "${LIMIT:-50}" > "$work/log" 2>&1 || status=$?
     cat "$work/log"
-    if ! tail -n 2 "$work/log" | grep -q "pictures a second"; then
+    if ! tail -n 3 "$work/log" | grep -q "pictures a second"; then
         echo "FAIL: the log does not end with how the program ran"
         status=1
     fi

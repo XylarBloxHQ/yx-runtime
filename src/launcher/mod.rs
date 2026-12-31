@@ -1,11 +1,14 @@
 mod art;
+mod auto;
 mod board;
 mod hardware;
+mod history;
 mod last;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod measure;
 mod renew;
 mod report;
 mod roblox;
@@ -31,7 +34,10 @@ use macos as system;
 use renew::News;
 use roblox::Step;
 use settings::Start;
-use system::{check, hardware::print_card};
+use system::{
+    check,
+    hardware::{print_card, print_speed},
+};
 #[cfg(target_os = "linux")]
 pub use wall::letter;
 
@@ -54,8 +60,8 @@ fn explain(error: &std::io::Error) -> String {
 }
 
 const CLEAR_LINE: &str = "\r\x1b[K";
-const WORDS: [&str; 7] = [
-    "launcher", "play", "update", "setup", "check", "card", "report",
+const WORDS: [&str; 8] = [
+    "launcher", "play", "update", "setup", "check", "card", "measure", "report",
 ];
 
 pub fn wanted(args: &[String]) -> bool {
@@ -82,6 +88,10 @@ pub fn run(args: &[String]) -> ! {
         Some("check") => check::run(args.get(1).is_some_and(|arg| arg == "all")),
         Some("card") => {
             print_card();
+            exit(0)
+        }
+        Some("measure") => {
+            print_speed();
             exit(0)
         }
         Some("update") if args.get(2).is_some_and(|arg| arg == "quietly") => renew::look_quietly(),

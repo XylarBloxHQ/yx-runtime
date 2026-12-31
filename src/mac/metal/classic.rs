@@ -111,7 +111,7 @@ impl Classic {
 
     #[inline(always)]
     pub unsafe fn push(&self, c: usize, at_: u32, size: u32, data: *const u32) {
-        vk::CmdPushConstants(c, self.layout, ALL, at_, size, data);
+        tape::CmdPushConstants(c, self.layout, ALL, at_, size, data);
     }
 
     unsafe fn write(&self, slot: u32, kind: u32, h: Handle, layout: u32) {

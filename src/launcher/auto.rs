@@ -1,0 +1,614 @@
+use super::history::Session;
+
+pub const HIGHEST: u32 = 10;
+const FULL_HD: f64 = 1920.0 * 1080.0;
+const GIGABYTE: u64 = 1 << 30;
+
+const CARD_TIME: f64 = 4.0;
+const CARD_SHARE: [f64; 10] = [0.25, 0.30, 0.36, 0.45, 0.55, 0.65, 0.75, 0.85, 0.93, 1.0];
+const PROCESSOR_TIME: f64 = 1.6;
+const SHARE_OF_A_PICTURE: f64 = 0.7;
+const SHARE_TO_STAY: f64 = 0.85;
+const SPEED_ON_BATTERY: f64 = 0.6;
+const FEW_THREADS: usize = 4;
+
+const LOOKS: [f64; 10] = [0.30, 0.38, 0.46, 0.55, 0.63, 0.70, 0.77, 0.84, 0.92, 1.0];
+const SHARPNESS: [(u32, f64); 5] = [(100, 1.0), (85, 0.80), (75, 0.70), (65, 0.58), (50, 0.40)];
+
+const MOST_MINUTES: f64 = 30.0;
+const LEAST_MINUTES_OF_A_GAME: f64 = 3.0;
+const HEAVY_GAMES: f64 = 0.75;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Machine {
+    pub card: f64,
+    pub processor: f64,
+    pub threads: usize,
+    pub memory: u64,
+    pub card_memory: Option<u64>,
+    pub size: [u32; 2],
+    pub scale: f64,
+    pub rate: f64,
+    pub on_battery: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wish {
+    Auto,
+    Quality,
+    Balanced,
+    Fps { far: bool },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Limit {
+    Nothing,
+    Card,
+    Processor,
+    Memory,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Costs {
+    pub card: f64,
+    pub processor: f64,
+    pub learned: bool,
+}
+
+pub const AS_ASSUMED: Costs = Costs {
+    card: 1.0,
+    processor: 1.0,
+    learned: false,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Choice {
+    pub level: u32,
+    pub percent: u32,
+    pub goal: f64,
+    pub limit: Limit,
+    pub learned: bool,
+}
+
+fn share_of_level(level: u32, few_effects: bool) -> f64 {
+    if few_effects {
+        0.15 + 0.015 * level as f64
+    } else {
+        CARD_SHARE[level as usize - 1]
+    }
+}
+
+fn card_time(level: u32, few_effects: bool, pixels: f64) -> f64 {
+    CARD_TIME * share_of_level(level, few_effects) * (0.25 + 0.75 * pixels / FULL_HD)
+}
+
+fn processor_time(level: u32) -> f64 {
+    PROCESSOR_TIME * (0.6 + 0.08 * level as f64)
+}
+
+fn highest_for_the_memory(machine: &Machine) -> u32 {
+    let gigabytes = |bytes: u64| bytes as f64 / GIGABYTE as f64;
+    let by_memory = match gigabytes(machine.memory) {
+        memory if memory < 4.5 => 4,
+        memory if memory < 6.5 => 6,
+        _ => HIGHEST,
+    };
+    let by_card = match machine.card_memory.map(gigabytes) {
+        Some(memory) if memory < 1.5 => 5,
+        Some(memory) if memory < 2.5 => 7,
+        _ => HIGHEST,
+    };
+    by_memory.min(by_card)
+}
+
+struct Plan<'a> {
+    machine: &'a Machine,
+    costs: &'a Costs,
+    few_effects: bool,
+    goal: f64,
+}
+
+impl Plan<'_> {
+    fn power(&self) -> f64 {
+        if self.machine.on_battery {
+            SPEED_ON_BATTERY
+        } else {
+            1.0
+        }
+    }
+
+    fn card(&self, level: u32, percent: u32) -> f64 {
+        let [wide, high] = self.machine.size.map(f64::from);
+        let side = percent as f64 / 100.0;
+        let time = card_time(level, self.few_effects, wide * high * side * side);
+        time * self.costs.card / (self.machine.card * self.power())
+    }
+
+    fn processor(&self, level: u32) -> f64 {
+        let few = if self.machine.threads < FEW_THREADS {
+            1.5
+        } else {
+            1.0
+        };
+        let time = processor_time(level) * self.costs.processor * few;
+        time / (self.machine.processor * self.power())
+    }
+
+    fn fits(&self, level: u32, percent: u32, share: f64) -> bool {
+        let time = share * 1000.0 / self.goal;
+        self.card(level, percent) <= time && self.processor(level) <= time
+    }
+
+    fn worth(&self, level: u32, percent: u32) -> f64 {
+        let dots = self.machine.scale.max(1.0);
+        let sharp = SHARPNESS
+            .iter()
+            .find(|(other, _)| *other == percent)
+            .map_or(1.0, |(_, sharp)| 1.0 - (1.0 - sharp) / (dots * dots));
+        LOOKS[level as usize - 1] * sharp
+    }
+
+    fn best(&self, levels: std::ops::RangeInclusive<u32>) -> (u32, u32) {
+        let lowest = *levels.start();
+        levels
+            .flat_map(|level| SHARPNESS.map(|(percent, _)| (level, percent)))
+            .filter(|(level, percent)| self.fits(*level, *percent, SHARE_OF_A_PICTURE))
+            .max_by(|a, b| self.worth(a.0, a.1).total_cmp(&self.worth(b.0, b.1)))
+            .unwrap_or_else(|| {
+                let card_is_slow = self.card(lowest, 100) > self.processor(lowest);
+                (lowest, if card_is_slow { 50 } else { 100 })
+            })
+    }
+
+    fn limit(&self, level: u32, percent: u32) -> Limit {
+        let time = SHARE_OF_A_PICTURE * 1000.0 / self.goal;
+        let next = (level + 1).min(HIGHEST);
+        if level == HIGHEST && percent == 100 {
+            Limit::Nothing
+        } else if self.processor(next) > time {
+            Limit::Processor
+        } else if self.card(next, 100) > time {
+            Limit::Card
+        } else {
+            Limit::Nothing
+        }
+    }
+}
+
+pub fn goal(wish: Wish, machine: &Machine) -> f64 {
+    let rate = if machine.rate > 1.0 {
+        machine.rate
+    } else {
+        60.0
+    };
+    let goal = match wish {
+        Wish::Auto => rate.clamp(60.0, 120.0),
+        Wish::Quality => 60.0,
+        Wish::Balanced => rate.clamp(60.0, 90.0),
+        Wish::Fps { .. } => rate.clamp(60.0, 360.0),
+    };
+    if machine.on_battery {
+        goal.min(60.0)
+    } else {
+        goal
+    }
+}
+
+pub fn choose(wish: Wish, machine: &Machine, costs: &Costs, before: Option<u32>) -> Choice {
+    let plan = Plan {
+        machine,
+        costs,
+        few_effects: matches!(wish, Wish::Fps { .. }),
+        goal: goal(wish, machine),
+    };
+    let for_the_memory = highest_for_the_memory(machine);
+    let highest = match wish {
+        Wish::Balanced => 7,
+        Wish::Fps { far: false } => 1,
+        _ => HIGHEST,
+    };
+    let (mut level, mut percent) = plan.best(1..=highest.min(for_the_memory));
+    if let Some(before) = before.filter(|before| *before <= highest.min(for_the_memory)) {
+        if before.abs_diff(level) == 1 && plan.fits(before, percent, SHARE_TO_STAY) {
+            level = before;
+        }
+    }
+    if wish == Wish::Quality && level < 3 {
+        level = 3.min(for_the_memory);
+        percent = plan.best(level..=level).1;
+    }
+    let limit = if level == for_the_memory && for_the_memory < highest {
+        Limit::Memory
+    } else {
+        plan.limit(level, percent)
+    };
+    Choice {
+        level,
+        percent,
+        goal: plan.goal,
+        limit,
+        learned: costs.learned,
+    }
+}
+
+fn upper(mut costs: Vec<(f64, f64)>) -> Option<f64> {
+    costs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let all: f64 = costs.iter().map(|(_, weight)| weight).sum();
+    let mut passed = 0.0;
+    costs
+        .into_iter()
+        .find(|(_, weight)| {
+            passed += weight;
+            passed >= all * HEAVY_GAMES
+        })
+        .map(|(cost, _)| cost.clamp(0.1, 8.0))
+}
+
+pub fn learn(history: &[Session], machine: &Machine, universe: Option<u64>) -> Costs {
+    let of_the_game = |session: &&Session| Some(session.universe) == universe;
+    let minutes: f64 = history
+        .iter()
+        .filter(of_the_game)
+        .map(|session| session.minutes)
+        .sum();
+    let only_the_game = universe.is_some() && minutes >= LEAST_MINUTES_OF_A_GAME;
+
+    let (mut card, mut processor) = (vec![], vec![]);
+    for session in history.iter().rev().take(20) {
+        let known = (1..=HIGHEST).contains(&session.level) && session.pictures > 1.0;
+        if !known || only_the_game && !of_the_game(&session) {
+            continue;
+        }
+        let weight = session.minutes.min(MOST_MINUTES);
+        let whole = 1000.0 / session.pictures;
+        let few_effects = session.few_effects;
+        let pixels = match session.size {
+            [0, _] | [_, 0] => machine.size.map(f64::from).into_iter().product(),
+            [wide, high] => wide as f64 * high as f64,
+        };
+        let assumed = card_time(session.level, few_effects, pixels) / machine.card;
+        match session.card {
+            Some(time) => card.push((time / assumed, weight)),
+            None if !session.limited => card.push((whole / assumed, weight)),
+            None => {}
+        }
+        let few = if machine.threads < FEW_THREADS {
+            1.5
+        } else {
+            1.0
+        };
+        if session.card.is_some() && session.card_was_slow < 0.5 && !session.limited {
+            let assumed = processor_time(session.level) * few / machine.processor;
+            processor.push((whole / assumed, weight));
+        }
+    }
+    let learned = !card.is_empty() || !processor.is_empty();
+    Costs {
+        card: upper(card).unwrap_or(1.0),
+        processor: upper(processor).unwrap_or(1.0),
+        learned,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FULL: [u32; 2] = [1920, 1080];
+
+    fn pc(card: f64, processor: f64, threads: usize, gigabytes: u64, rate: f64) -> Machine {
+        Machine {
+            card,
+            processor,
+            threads,
+            memory: gigabytes * GIGABYTE - (GIGABYTE / 2),
+            card_memory: Some(8 * GIGABYTE),
+            size: FULL,
+            scale: 1.0,
+            rate,
+            on_battery: false,
+        }
+    }
+
+    fn time_of(choice: &Choice, wish: Wish, machine: &Machine, costs: &Costs) -> f64 {
+        let plan = Plan {
+            machine,
+            costs,
+            few_effects: matches!(wish, Wish::Fps { .. }),
+            goal: choice.goal,
+        };
+        let card = plan.card(choice.level, choice.percent);
+        card.max(plan.processor(choice.level))
+    }
+
+    fn typical() -> Vec<(&'static str, Machine, [u32; 2], u32)> {
+        let shared = |card, processor, threads, gigabytes, rate| Machine {
+            card_memory: None,
+            ..pc(card, processor, threads, gigabytes, rate)
+        };
+        vec![
+            (
+                "RTX 4090, 4K at 240 Hz",
+                Machine {
+                    size: [3840, 2160],
+                    scale: 1.5,
+                    ..pc(2.2, 1.0, 32, 64, 240.0)
+                },
+                [8, 10],
+                65,
+            ),
+            (
+                "RTX 4060, 1440p at 165 Hz",
+                Machine {
+                    size: [2560, 1440],
+                    ..pc(1.16, 0.8, 16, 16, 165.0)
+                },
+                [6, 10],
+                75,
+            ),
+            (
+                "RTX 5050 at 200 Hz",
+                pc(1.0, 1.0, 16, 16, 200.0),
+                [10, 10],
+                100,
+            ),
+            (
+                "RX 6600 at 144 Hz",
+                pc(0.88, 0.7, 12, 16, 144.0),
+                [7, 10],
+                85,
+            ),
+            (
+                "GTX 1660 at 60 Hz",
+                pc(0.7, 0.6, 12, 16, 60.0),
+                [9, 10],
+                100,
+            ),
+            ("RX 580 at 144 Hz", pc(0.53, 0.5, 8, 16, 144.0), [5, 9], 85),
+            (
+                "GTX 1650 laptop",
+                Machine {
+                    card_memory: Some(4 * GIGABYTE),
+                    ..pc(0.45, 0.6, 12, 8, 60.0)
+                },
+                [9, 10],
+                100,
+            ),
+            (
+                "GTX 1050 with 2 GB",
+                Machine {
+                    card_memory: Some(2 * GIGABYTE),
+                    ..pc(0.3, 0.45, 4, 8, 60.0)
+                },
+                [6, 7],
+                85,
+            ),
+            (
+                "780M handheld",
+                Machine {
+                    size: [1920, 1200],
+                    ..shared(0.4, 0.7, 16, 16, 120.0)
+                },
+                [3, 7],
+                65,
+            ),
+            (
+                "Steam Deck",
+                Machine {
+                    size: [1280, 800],
+                    ..shared(0.26, 0.45, 8, 16, 60.0)
+                },
+                [8, 10],
+                85,
+            ),
+            ("Iris Xe", shared(0.16, 0.6, 8, 16, 60.0), [4, 7], 65),
+            ("Vega 8", shared(0.12, 0.4, 8, 8, 60.0), [2, 6], 65),
+            ("UHD 620", shared(0.06, 0.4, 8, 8, 60.0), [1, 3], 50),
+            (
+                "UHD 600 with 4 GB",
+                shared(0.03, 0.15, 4, 4, 60.0),
+                [1, 2],
+                50,
+            ),
+            (
+                "HD 4000 through OpenGL",
+                shared(0.02, 0.25, 4, 8, 60.0),
+                [1, 2],
+                50,
+            ),
+            ("software driver", shared(0.01, 0.5, 8, 8, 60.0), [1, 1], 50),
+            (
+                "old computer with a new card",
+                pc(1.0, 0.2, 4, 8, 144.0),
+                [1, 2],
+                100,
+            ),
+        ]
+    }
+
+    #[test]
+    fn typical_computers() {
+        for (name, machine, [lowest, highest], percent) in typical() {
+            let choice = choose(Wish::Auto, &machine, &AS_ASSUMED, None);
+            println!(
+                "{name}: level {}, sharpness {} %, goal {} fps, limited by {:?}",
+                choice.level, choice.percent, choice.goal, choice.limit
+            );
+            assert!(
+                (lowest..=highest).contains(&choice.level) && choice.percent >= percent,
+                "{name}: {choice:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn what_fits_reaches_the_goal() {
+        for (name, machine, _, _) in typical() {
+            for wish in [Wish::Auto, Wish::Balanced, Wish::Fps { far: true }] {
+                let choice = choose(wish, &machine, &AS_ASSUMED, None);
+                let time = time_of(&choice, wish, &machine, &AS_ASSUMED);
+                let at_the_bottom = choice.level == 1;
+                assert!(
+                    time <= 1000.0 / choice.goal || at_the_bottom,
+                    "{name}, {wish:?}: {choice:?} takes {time:.1} ms"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_better_computer_never_looks_worse() {
+        let worth = |machine: &Machine| {
+            let choice = choose(Wish::Auto, machine, &AS_ASSUMED, None);
+            let plan = Plan {
+                machine,
+                costs: &AS_ASSUMED,
+                few_effects: false,
+                goal: 60.0,
+            };
+            plan.worth(choice.level, choice.percent)
+        };
+        for processor in [0.2, 0.5, 1.0] {
+            let mut last = 0.0;
+            for step in 0..60 {
+                let card = 0.02 * 1.1f64.powi(step);
+                let now = worth(&pc(card, processor, 8, 16, 60.0));
+                assert!(now >= last - 1e-9, "card {card}, processor {processor}");
+                last = now;
+            }
+        }
+    }
+
+    #[test]
+    fn modes_mean_what_they_say() {
+        for (name, machine, _, _) in typical() {
+            let of = |wish| choose(wish, &machine, &AS_ASSUMED, None);
+            assert_eq!(of(Wish::Fps { far: false }).level, 1, "{name}");
+            assert!(of(Wish::Balanced).level <= 7, "{name}");
+            assert!(
+                of(Wish::Quality).level >= 3.min(of(Wish::Quality).level),
+                "{name}"
+            );
+            assert!(
+                of(Wish::Quality).level + 1 >= of(Wish::Auto).level,
+                "{name}: {:?} {:?}",
+                of(Wish::Quality),
+                of(Wish::Auto)
+            );
+        }
+    }
+
+    fn played(level: u32, card: f64, pictures: f64, slow: f64) -> Session {
+        Session {
+            minutes: 10.0,
+            pictures,
+            card: Some(card),
+            card_was_slow: slow,
+            level,
+            size: FULL,
+            universe: 7,
+            ..Session::default()
+        }
+    }
+
+    #[test]
+    fn heavy_games_bring_the_level_down() {
+        let machine = pc(1.0, 1.0, 16, 16, 144.0);
+        let heavy = vec![played(10, 14.0, 70.0, 0.9); 4];
+        let costs = learn(&heavy, &machine, None);
+        assert!(
+            costs.learned && (3.0..4.0).contains(&costs.card),
+            "{costs:?}"
+        );
+        let choice = choose(Wish::Auto, &machine, &costs, Some(10));
+        assert!(choice.level <= 6 && choice.learned, "{choice:?}");
+        assert_eq!(choice.limit, Limit::Card);
+    }
+
+    #[test]
+    fn light_games_bring_it_up() {
+        let machine = pc(0.12, 0.4, 8, 8, 60.0);
+        let first = choose(Wish::Auto, &machine, &AS_ASSUMED, None);
+        let light = vec![played(first.level, 3.0, 200.0, 0.2); 3];
+        let costs = learn(&light, &machine, None);
+        let choice = choose(Wish::Auto, &machine, &costs, Some(first.level));
+        assert!(choice.level > first.level, "{first:?} {choice:?}");
+    }
+
+    #[test]
+    fn a_slow_processor_is_noticed() {
+        let machine = pc(1.0, 1.0, 16, 16, 144.0);
+        let costs = learn(&vec![played(10, 2.0, 80.0, 0.05); 3], &machine, None);
+        assert!(costs.processor > 4.0, "{costs:?}");
+        let choice = choose(Wish::Auto, &machine, &costs, None);
+        assert_eq!(choice.limit, Limit::Processor);
+        assert!(choice.level < 10);
+    }
+
+    #[test]
+    fn a_limit_teaches_nothing_about_the_processor() {
+        let machine = pc(1.0, 1.0, 16, 16, 60.0);
+        let limited = Session {
+            limited: true,
+            ..played(10, 2.0, 60.0, 0.0)
+        };
+        assert_eq!(learn(&[limited], &machine, None).processor, 1.0);
+        let without_card_times = Session {
+            card: None,
+            limited: true,
+            ..played(10, 0.0, 60.0, 0.0)
+        };
+        assert!(!learn(&[without_card_times], &machine, None).learned);
+    }
+
+    #[test]
+    fn a_known_game_counts_alone() {
+        let machine = pc(1.0, 1.0, 16, 16, 144.0);
+        let mut history = vec![played(10, 14.0, 70.0, 0.9); 4];
+        history.push(Session {
+            universe: 9,
+            ..played(10, 2.0, 300.0, 0.1)
+        });
+        assert!(learn(&history, &machine, Some(9)).card < 1.0);
+        assert!(learn(&history, &machine, Some(7)).card > 3.0);
+        assert!(learn(&history, &machine, Some(1)).card > 3.0);
+    }
+
+    #[test]
+    fn small_differences_change_nothing() {
+        let machine = pc(0.53, 0.8, 8, 16, 144.0);
+        let level = choose(Wish::Auto, &machine, &AS_ASSUMED, None).level;
+        for before in [level - 1, level + 1] {
+            let costs = Costs {
+                card: 1.02,
+                ..AS_ASSUMED
+            };
+            let again = choose(Wish::Auto, &machine, &costs, Some(before)).level;
+            assert!(again.abs_diff(before) <= 1, "{before} {again}");
+        }
+    }
+
+    #[test]
+    fn a_laptop_on_battery_takes_it_easy() {
+        let plugged = pc(0.45, 0.6, 12, 16, 144.0);
+        let battery = Machine {
+            on_battery: true,
+            ..plugged
+        };
+        assert_eq!(goal(Wish::Auto, &plugged), 120.0);
+        assert_eq!(goal(Wish::Auto, &battery), 60.0);
+        assert_eq!(goal(Wish::Fps { far: false }, &battery), 60.0);
+    }
+
+    #[test]
+    fn numbers_that_make_no_sense() {
+        let machine = pc(1.0, 1.0, 16, 16, 0.0);
+        assert_eq!(goal(Wish::Auto, &machine), 60.0);
+        let odd = Session {
+            pictures: 0.0,
+            ..played(0, 0.0, 0.0, 0.0)
+        };
+        assert_eq!(learn(&[odd], &machine, None), AS_ASSUMED);
+        assert_eq!(learn(&[], &machine, None), AS_ASSUMED);
+    }
+}

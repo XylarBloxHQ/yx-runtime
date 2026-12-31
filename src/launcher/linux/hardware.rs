@@ -3,8 +3,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::launcher::hardware::{short_name, Card, Hardware};
-use crate::mac::metal;
+use crate::launcher::measure::milliseconds_of_work;
 use crate::mac::posix::info;
+use crate::mac::{metal, without_a_program};
 
 fn memory(meminfo: &str) -> u64 {
     meminfo
@@ -29,6 +30,17 @@ pub fn print_card() {
         let kind = if card.shares_memory { "shared" } else { "own" };
         println!("{}\n{kind}\n{}\n{}", card.name, card.memory, card.driver);
     }
+}
+
+pub fn print_speed() {
+    let work = milliseconds_of_work();
+    if metal::card().is_some() {
+        without_a_program();
+        if let Some(time) = metal::measure::milliseconds_for_a_picture() {
+            println!("picture = {time:.4}");
+        }
+    }
+    println!("work = {work:.4}");
 }
 
 fn this_program() -> Option<PathBuf> {

@@ -635,7 +635,7 @@ fn driver_key() -> [u8; 32] {
     key.key
 }
 
-struct Work {
+pub struct Work {
     state: State,
     vk: AtomicU64,
     taken: AtomicBool,
@@ -664,7 +664,26 @@ impl Drop for Work {
     }
 }
 
+pub const NEVER: Handle = !0;
+
 impl Work {
+    #[inline(always)]
+    pub fn ready(&self) -> Handle {
+        self.vk.load(Acquire)
+    }
+
+    pub fn ready_or_hurry(&self) -> Handle {
+        let pipeline = self.ready();
+        if pipeline == 0 && !self.taken.load(Acquire) {
+            let mut waiting = WORK.0.lock().unwrap();
+            let place = waiting.0.iter().position(|w| std::ptr::eq(&**w, self));
+            if let Some(work) = place.and_then(|place| waiting.0.remove(place)) {
+                waiting.0.push_front(work);
+            }
+        }
+        pipeline
+    }
+
     unsafe fn run(&self) {
         if self.taken.swap(true, AcqRel) {
             return;
@@ -676,7 +695,7 @@ impl Work {
         )
         .unwrap_or_else(|e| {
             eprintln!("yx: Metal: {}: {e}", self.state.vertex.name);
-            !0
+            NEVER
         });
         let _l = WORK.0.lock().unwrap();
         self.vk.store(p, Release);
@@ -684,7 +703,7 @@ impl Work {
     }
 
     #[cold]
-    unsafe fn wait(&self) -> Handle {
+    pub unsafe fn wait(&self) -> Handle {
         self.run();
         let mut l = WORK.0.lock().unwrap();
         while self.vk.load(Acquire) == 0 {
@@ -755,18 +774,17 @@ pub struct Pipe {
 }
 
 impl Pipe {
+    pub unsafe fn finish(&self) {
+        if let Some(work) = &self.work {
+            work.wait();
+        }
+    }
+
     #[inline(always)]
-    pub fn handle(&self) -> Handle {
-        let Some(w) = &self.work else { return 0 };
-        let mut p = w.vk.load(Acquire);
-        if p == 0 {
-            p = unsafe { w.wait() };
-        }
-        if p == !0 {
-            0
-        } else {
-            p
-        }
+    pub unsafe fn bind(&self, commands: usize, may_miss: bool) -> bool {
+        self.work
+            .as_ref()
+            .is_some_and(|work| tape::bind_pipeline(commands, work, may_miss))
     }
 }
 

@@ -62,6 +62,28 @@ without FAIL
 run_with
 without "HoldProfile\|RegisterGame\|power\|GameMode"
 
+battery() {
+    mkdir -p "$work/supplies/AC" "$work/supplies/BAT0"
+    echo Mains > "$work/supplies/AC/type"
+    echo "$1" > "$work/supplies/AC/online"
+    echo Battery > "$work/supplies/BAT0/type"
+    echo "$2" > "$work/supplies/BAT0/status"
+}
+
+export YX_SUPPLIES="$work/supplies"
+export YX_BATTERY=save
+battery 0 Discharging
+run_with power game
+expect "60 pictures a second are enough" "$work/log"
+without "HoldProfile\|RegisterGame"
+
+battery 1 Charging
+run_with power game
+expect "HoldProfile performance Roblox is running yx" "$work/said"
+expect "RegisterGame [0-9]" "$work/said"
+without "are enough"
+unset YX_SUPPLIES YX_BATTERY
+
 YX_BOOST='' DBUS_SYSTEM_BUS_ADDRESS="$NO_SESSION_BUS" "$yx" "$work/boost"
 [ $bad != 0 ] || echo "boost ok"
 exit $bad

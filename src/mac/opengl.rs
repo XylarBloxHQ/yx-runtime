@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use super::appkit::{self, ui::x11};
 use super::objc::{self, ivars, Id, Sel};
 use super::system::uptime;
+use super::{boost, metal};
 use crate::gl::{self, Egl};
 use crate::library::{self, c, library};
 use crate::msg;
@@ -282,6 +283,21 @@ struct Drawable {
 }
 
 type Shared = Arc<Mutex<Drawable>>;
+
+fn hold_back_what_nobody_needs() {
+    static DUE: Mutex<f64> = Mutex::new(0.0);
+    let Some(enough) = boost::enough_pictures() else {
+        return;
+    };
+    let time = appkit::ui::now();
+    let at = {
+        let mut due = DUE.lock().unwrap();
+        let at = due.max(time);
+        *due = at + 1.0 / enough;
+        at
+    };
+    std::thread::sleep(std::time::Duration::from_secs_f64((at - time).min(0.1)));
+}
 
 static DRAWABLES: Mutex<Vec<(Id, Weak<Mutex<Drawable>>)>> = Mutex::new(Vec::new());
 
@@ -784,9 +800,12 @@ impl Ctx {
                     p.wait();
                     p.ask();
                 }
+                hold_back_what_nobody_needs();
                 let shown = c!(s.swap, (usize, usize) -> u32, s.egl.dpy, d.surface) != 0;
                 if shown && d.on.is_some() {
                     crate::mac::appkit::door::shown();
+                    metal::drawn_size(d.w.max(0) as u32, d.h.max(0) as u32);
+                    metal::picture_through_opengl(appkit::ui::now());
                 }
                 drop(d);
                 if !shown {

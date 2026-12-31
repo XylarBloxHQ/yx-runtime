@@ -5,7 +5,7 @@ const MADV_HUGEPAGE: i32 = 14;
 const MADV_COLLAPSE: i32 = 25;
 
 pub fn large_for_code(address: usize, size: usize) {
-    if size < 2 * LARGE_PAGE || !boost::wanted() {
+    if size < 2 * LARGE_PAGE || !boost::large_pages() {
         return;
     }
     let ask = move || unsafe {
@@ -19,7 +19,7 @@ pub fn large_for_code(address: usize, size: usize) {
 }
 
 pub fn large_for_memory(address: usize, size: usize) {
-    if size >= LARGE_PAGE && boost::wanted() {
+    if size >= LARGE_PAGE && boost::large_pages() {
         unsafe {
             ext::madvise(address, size, MADV_HUGEPAGE);
         }

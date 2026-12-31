@@ -552,7 +552,7 @@ pub fn object() -> Id {
     OBJECT.load(Relaxed)
 }
 
-fn device() -> Id {
+pub fn device() -> Id {
     static O: std::sync::Once = std::sync::Once::new();
     O.call_once(|| unsafe {
         if std::env::var("YX_METAL").as_deref() == Ok("0") {
@@ -1039,7 +1039,7 @@ crate::classes! {
                     let mut e = 0;
                     let pipeline = pipeline::pipeline(&*data_of::<PipeDesc>(object), &mut e);
                     if pipeline != 0 {
-                        (*data_of::<pipeline::Pipe>(pipeline)).handle();
+                        (*data_of::<pipeline::Pipe>(pipeline)).finish();
                     }
                     call_block!(b, (Id, Id) -> (), pipeline, e);
                     objc_release(pipeline);

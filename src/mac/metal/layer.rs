@@ -9,6 +9,7 @@ use super::*;
 use crate::mac::appkit;
 use crate::mac::appkit::ui::{now, x11};
 use crate::mac::appkit::wl::Eye;
+use crate::mac::boost;
 use crate::mac::net::far;
 use crate::mac::vr;
 
@@ -50,8 +51,10 @@ impl Surf {
             None
         } else if self.unseen.load(Relaxed) {
             Some(WHEN_NOBODY_LOOKS)
+        } else if far::only_menus() {
+            Some((2.0 * self.area.refresh()).max(LEAST_IN_MENUS))
         } else {
-            far::only_menus().then(|| (2.0 * self.area.refresh()).max(LEAST_IN_MENUS))
+            boost::enough_pictures()
         }
     }
 
@@ -631,6 +634,7 @@ unsafe fn next(me: Id) -> Id {
         drop(state);
         let picture = &*c.pics[k as usize] as *const Picture as *mut Picture;
         let (w, h) = size(me);
+        stats::drawn_size(w as u32, h as u32);
         if !(*picture).fit((w as usize, h as usize), c.want.format, c.apart) {
             once!("no memory for the picture before the window's");
             c.state.lock().unwrap().spare.push(k);

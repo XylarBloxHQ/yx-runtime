@@ -16,6 +16,17 @@ struct Tally {
     cpu_before: Option<f64>,
     threads: Vec<Thread>,
     steps: [u32; 96],
+    without_card: bool,
+}
+
+static SIZE: AtomicU64 = AtomicU64::new(0);
+
+pub fn drawn_size(wide: u32, high: u32) {
+    SIZE.store((wide as u64) << 32 | high as u64, Relaxed);
+}
+
+pub fn is_drawn_size(wide: u32, high: u32) -> bool {
+    SIZE.load(Relaxed) == (wide as u64) << 32 | high as u64
 }
 
 static TALLY: Mutex<Tally> = Mutex::new(Tally {
@@ -30,6 +41,7 @@ static TALLY: Mutex<Tally> = Mutex::new(Tally {
     cpu_before: None,
     threads: vec![],
     steps: [0; 96],
+    without_card: false,
 });
 
 struct Thread {
@@ -81,6 +93,11 @@ fn used() -> f64 {
     t[0] as f64 + t[1] as f64 * 1e-9
 }
 
+pub fn picture_through_opengl(time: f64) {
+    TALLY.lock().unwrap().without_card = true;
+    picture(time, time, false);
+}
+
 pub fn picture(start: f64, time: f64, waited: bool) {
     let mut tally = TALLY.lock().unwrap();
     if tally.last == 0.0 {
@@ -125,6 +142,7 @@ impl Tally {
             cpu_before: None,
             threads: threads(),
             steps: [0; 96],
+            without_card: self.without_card,
         };
     }
 
@@ -155,24 +173,42 @@ impl Tally {
             .ok()
             .and_then(|s| s.split(' ').nth(1)?.parse::<f64>().ok())
             .unwrap_or(0.0);
+        let minutes = time / 60.0;
+        let pictures = n / time;
+        let slow = self.slow();
+        let card = self.card / n * 1e3;
+        let waited = self.waited as f64 / n;
+        let processors = (self.cpu_before.unwrap_or_else(used) - self.cpu) / time;
+        let megabytes = pages * crate::sys::page_size() as f64 / 1e6;
+        let percent = screen::render_percent();
+        let about_the_card = if self.without_card {
+            String::new()
+        } else {
+            format!(
+                " The card needed {card:.2} ms for each and was the slow part for {:.0} %.",
+                waited * 100.0
+            )
+        };
         eprintln!(
-            "yx: {:.1} minutes: {:.0} pictures a second, 1 in 100 took longer than {:.1} ms. The \
-             card needed {:.2} ms for each and was the slow part for {:.0} %. {:.1} processors, \
-             {:.0} MB",
-            time / 60.0,
-            n / time,
-            self.slow(),
-            self.card / n * 1e3,
-            self.waited as f64 / n * 100.0,
-            (self.cpu_before.unwrap_or_else(used) - self.cpu) / time,
-            pages * crate::sys::page_size() as f64 / 1e6
+            "yx: {minutes:.1} minutes: {pictures:.0} pictures a second, 1 in 100 took longer than \
+             {slow:.1} ms.{about_the_card} {processors:.1} processors, {megabytes:.0} MB"
         );
-        if screen::render_percent() < 100 {
-            eprintln!(
-                "yx: drawn at {} % of the window's size and made larger by yx",
-                screen::render_percent()
-            );
+        if percent < 100 {
+            eprintln!("yx: drawn at {percent} % of the window's size and made larger by yx");
         }
+        let size = SIZE.load(Relaxed);
+        let (wide, high) = (size >> 32, size & 0xffff_ffff);
+        let low = 1000.0 / slow.max(0.1);
+        let of_the_card = if self.without_card {
+            String::new()
+        } else {
+            format!(" card={card:.4} slow={waited:.3}")
+        };
+        eprintln!(
+            "yx: numbers: minutes={minutes:.2} pictures={pictures:.1} low={low:.1}{of_the_card} \
+             processors={processors:.2} memory={megabytes:.0} size={wide}x{high} \
+             sharpness={percent}"
+        );
         self.say_where();
     }
 

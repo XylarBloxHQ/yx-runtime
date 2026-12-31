@@ -18,6 +18,8 @@ mod mac;
 mod net;
 mod order;
 #[cfg(target_os = "linux")]
+mod power;
+#[cfg(target_os = "linux")]
 mod programs;
 #[cfg(target_os = "linux")]
 mod sys;

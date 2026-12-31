@@ -18,7 +18,9 @@ mod finish;
 mod format;
 mod layer;
 mod live;
+pub mod measure;
 mod memory;
+mod own;
 mod pace;
 mod pipeline;
 mod render;
@@ -26,11 +28,14 @@ mod resource;
 mod shader;
 mod stats;
 mod sync;
+#[allow(non_snake_case)]
+mod tape;
 mod track;
 
 pub use device::{card, card_name};
 pub use layer::shown;
 pub use live::toggle as toggle_counter;
+pub use stats::{drawn_size, picture_through_opengl};
 pub use sync::{layout, thread};
 
 pub fn list(v: &mut HashMap<&'static str, usize>) {

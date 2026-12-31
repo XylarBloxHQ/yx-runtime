@@ -296,12 +296,8 @@ unsafe fn batteries() -> Vec<Id> {
             .map(|s| s.trim().to_string())
             .unwrap_or_default()
     };
-    std::fs::read_dir("/sys/class/power_supply")
+    crate::power::batteries()
         .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| r(p, "type") == "Battery" && r(p, "scope") != "Device")
         .map(|path| {
             let d = dict();
             let text = r(&path, "status");

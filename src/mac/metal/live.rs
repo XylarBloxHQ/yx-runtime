@@ -83,7 +83,11 @@ pub fn add(step: f64, card: f64, waited: bool, aside: bool) {
     if aside {
         return;
     }
-    let percent = tally.sharpness.as_mut().and_then(|now| now.next(numbers));
+    let enough = crate::mac::boost::enough_pictures();
+    let percent = tally
+        .sharpness
+        .as_mut()
+        .and_then(|now| now.next(numbers, enough));
     if let Some(percent) = percent {
         drop(tally);
         screen::change_render_percent(percent);
@@ -173,11 +177,12 @@ impl Sharpness {
         card * (FIXED_SHARE + (1.0 - FIXED_SHARE) * side * side)
     }
 
-    fn next(&mut self, now: Numbers) -> Option<u32> {
-        let budget = 1.0 / self.goal;
+    fn next(&mut self, now: Numbers, enough: Option<f64>) -> Option<u32> {
+        let goal = enough.map_or(self.goal, |enough| enough.min(self.goal));
+        let budget = 1.0 / goal;
         self.since_raise = self.since_raise.saturating_add(1);
         let card_is_slow = now.card_was_slow > 0.5 && now.card > FULL * budget;
-        if card_is_slow && now.pictures < 0.97 * self.goal {
+        if card_is_slow && now.pictures < 0.97 * goal {
             self.roomy = 0;
             self.slow += 1;
             if self.slow < BLOCKS_UNTIL_A_DROP || self.percent <= LEAST {
@@ -232,12 +237,13 @@ mod tests {
                 let side = sharpness.percent as f64 / 100.0;
                 let card = card_at_full(block) * (0.3 + 0.7 * side * side);
                 let step = card.max(PROCESSOR);
-                sharpness.next(Numbers {
+                let numbers = Numbers {
                     pictures: 1.0 / step,
                     low: 0.0,
                     card,
                     card_was_slow: (card > PROCESSOR) as u32 as f64,
-                });
+                };
+                sharpness.next(numbers, None);
                 sharpness.percent
             })
             .collect()
@@ -283,14 +289,31 @@ mod tests {
     fn a_slow_processor_costs_no_sharpness() {
         let mut sharpness = Sharpness::new(60.0, 100);
         for _ in 0..50 {
-            let change = sharpness.next(Numbers {
+            let numbers = Numbers {
                 pictures: 30.0,
                 low: 20.0,
                 card: 0.008,
                 card_was_slow: 0.1,
-            });
-            assert_eq!(change, None);
+            };
+            assert_eq!(sharpness.next(numbers, None), None);
         }
+    }
+
+    #[test]
+    fn a_battery_asks_for_less() {
+        let slow = Numbers {
+            pictures: 70.0,
+            low: 60.0,
+            card: 0.014,
+            card_was_slow: 1.0,
+        };
+        let mut sharpness = Sharpness::new(120.0, 100);
+        assert_eq!(sharpness.next(slow, Some(60.0)), None);
+        assert_eq!(sharpness.next(slow, Some(60.0)), None);
+        assert_eq!(sharpness.next(slow, None), None);
+        assert!(sharpness
+            .next(slow, None)
+            .is_some_and(|percent| percent < 100));
     }
 
     #[test]

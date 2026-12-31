@@ -1,7 +1,7 @@
 pub mod air;
 pub mod appkit;
 pub mod audio;
-mod boost;
+pub mod boost;
 pub mod cpu;
 pub mod cxx;
 pub mod dispatch;
@@ -550,6 +550,11 @@ const LISTS: &[List] = &[
     misc::list,
     cpu::names::list,
 ];
+
+pub fn without_a_program() {
+    unsafe { system::thread_start() };
+    boot();
+}
 
 fn boot() {
     static B: std::sync::Once = std::sync::Once::new();

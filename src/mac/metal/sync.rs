@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 use super::encode::Cmd;
 use super::format::{Format, COLOR};
 use super::memory::Alloc;
+use super::tape::{Real, Tape};
 use super::track::{Track, Use, GENERAL};
 use super::{layer, *};
 use crate::mac::vr;
@@ -33,7 +34,7 @@ unsafe fn barrier_with(c: usize, src: u8, dst: u8, turns: &[vk::ImageMemoryBarri
         dst_access: mask(&READ, dst) | mask(&WRITE, dst),
         ..Default::default()
     };
-    vk::CmdPipelineBarrier2(
+    tape::CmdPipelineBarrier2(
         c,
         &vk::DependencyInfo {
             memory_count: (src != 0) as u32,
@@ -145,7 +146,7 @@ pub unsafe fn layout(c: usize, image: Handle, aspect: u32, old: u32, new: u32, s
         },
         ..Default::default()
     };
-    vk::CmdPipelineBarrier2(
+    tape::CmdPipelineBarrier2(
         c,
         &vk::DependencyInfo {
             image_count: 1,
@@ -210,9 +211,10 @@ pub fn new_id() -> u32 {
 }
 
 pub struct Rec {
-    pool: Handle,
-    cbs: Vec<usize>,
-    used: usize,
+    real: *mut Real,
+    tapes: Vec<*mut Tape>,
+    used_tapes: usize,
+    started_early: bool,
     chunks: Vec<Alloc>,
     chunk: usize,
     at: u64,
@@ -236,20 +238,11 @@ impl Rec {
         if let Some(r) = RECS.lock().unwrap().pop() {
             return r;
         }
-        let mut pool = 0;
-        vk::CreateCommandPool(
-            gpu().dev,
-            &vk::CommandPoolCreateInfo {
-                flags: 1,
-                ..Default::default()
-            },
-            0,
-            &mut pool,
-        );
         Box::new(Rec {
-            pool,
-            cbs: vec![],
-            used: 0,
+            real: Real::new(),
+            tapes: vec![],
+            used_tapes: 0,
+            started_early: false,
             chunks: vec![],
             chunk: 0,
             at: 0,
@@ -270,10 +263,12 @@ impl Rec {
         for r in std::mem::take(&mut self.joined) {
             r.give();
         }
-        if self.used > 0 {
-            vk::ResetCommandPool(gpu().dev, self.pool, 0);
+        (*self.real).reset();
+        for tape in &self.tapes[..self.used_tapes] {
+            (**tape).reset();
         }
-        self.used = 0;
+        self.used_tapes = 0;
+        self.started_early = false;
         self.chunk = 0;
         self.at = 0;
         for c in self.chunks.drain(4.min(self.chunks.len())..) {
@@ -311,43 +306,40 @@ impl Rec {
         RECS.lock().unwrap().push(self);
     }
 
-    pub unsafe fn begin(&mut self) -> usize {
-        if self.used == self.cbs.len() {
-            let mut c = [0; 4];
-            let error = vk::AllocateCommandBuffers(
-                gpu().dev,
-                &vk::CommandBufferAllocateInfo {
-                    pool: self.pool,
-                    count: 4,
-                    ..Default::default()
-                },
-                c.as_mut_ptr(),
-            );
-            assert!(error == 0, "no command buffers from the driver ({error})");
-            self.cbs.extend(c);
+    unsafe fn tape(&mut self, heaps: bool) -> usize {
+        if self.used_tapes == self.tapes.len() {
+            self.tapes.push(Tape::new(self.real));
         }
-        let c = self.cbs[self.used];
-        self.used += 1;
-        vk::BeginCommandBuffer(
-            c,
-            &vk::CommandBufferBeginInfo {
-                flags: 1,
-                ..Default::default()
-            },
-        );
-        c
+        let tape = self.tapes[self.used_tapes];
+        self.used_tapes += 1;
+        (*tape).start(heaps)
+    }
+
+    pub unsafe fn begin(&mut self) -> usize {
+        if tape::wanted() {
+            self.tape(false)
+        } else {
+            self.begin_now()
+        }
     }
 
     pub unsafe fn begin_with_heaps(&mut self) -> usize {
-        let c = self.begin();
-        let h = &gpu().heaps;
-        if let Some(k) = &h.classic {
-            k.bind(c);
-            return c;
+        if tape::wanted() {
+            self.tape(true)
+        } else {
+            (*self.real).begin_with_heaps()
         }
-        vk::CmdBindResourceHeapEXT(c, &h.info[0]);
-        vk::CmdBindSamplerHeapEXT(c, &h.info[1]);
-        c
+    }
+
+    unsafe fn begin_now(&mut self) -> usize {
+        (*self.real).begin()
+    }
+
+    pub fn start_early(&mut self, commands: usize) {
+        if tape::is_tape(commands) {
+            self.started_early = true;
+            send(Job::Play(commands));
+        }
     }
 
     pub fn pass(&mut self, on: u8) -> *mut Pass {
@@ -623,6 +615,8 @@ pub fn changed(to: Alloc, from: Alloc, at: u64, count: u64) {
 }
 
 enum Job {
+    Play(usize),
+    Forget(Box<Rec>, u64),
     Cmd(Id),
     Present(Id, f64, f64),
     Wake,
@@ -669,6 +663,15 @@ pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
         .expect("no more threads");
 }
 
+pub unsafe fn never_committed(record: Box<Rec>, seq: u64) {
+    if record.started_early {
+        send(Job::Forget(record, seq));
+    } else {
+        record.give();
+        died(seq);
+    }
+}
+
 pub fn commit(cmd: Id) {
     send(Job::Cmd(cmd));
 }
@@ -679,7 +682,7 @@ pub fn present(drawable: Id, at: f64, after: f64) {
 
 pub unsafe fn now(track: *mut Track, f: impl FnOnce(usize)) {
     let mut record = Rec::get();
-    let c = record.begin();
+    let c = record.begin_now();
     f(c);
     let w: &'static (Mutex<u64>, Condvar) = Box::leak(Box::default());
     let seq = born();
@@ -705,6 +708,7 @@ pub unsafe fn now(track: *mut Track, f: impl FnOnce(usize)) {
 }
 
 static TIMELINE: AtomicU64 = AtomicU64::new(0);
+static FINISHED: AtomicU64 = AtomicU64::new(0);
 
 static PLACES: [AtomicU64; 65536] = [const { AtomicU64::new(0) }; 65536];
 
@@ -910,7 +914,7 @@ impl State {
         if WAITING.swap(0, AcqRel) != 0 {
             let freshes = std::mem::take(&mut *FRESH.lock().unwrap());
             if !freshes.is_empty() {
-                pre = record.begin();
+                pre = record.begin_now();
                 self.fresh(pre, freshes, &mut record.held);
             }
         }
@@ -922,7 +926,7 @@ impl State {
                 if w != 0 {
                     if let Some(sem) = layer::first_use(w) {
                         if pre == 0 {
-                            pre = record.begin();
+                            pre = record.begin_now();
                         }
                         self.first(pre, w, sem, u.enter);
                     }
@@ -932,7 +936,7 @@ impl State {
         for present in &command.presents {
             if let Some(sem) = layer::first_use(layer::picture(present.0)) {
                 if pre == 0 {
-                    pre = record.begin();
+                    pre = record.begin_now();
                 }
                 self.first(pre, layer::picture(present.0), sem, GENERAL);
             }
@@ -948,14 +952,14 @@ impl State {
         for i in 0..record.used_passes {
             if let Some(l) = &mut look {
                 if open == 0 {
-                    open = record.begin();
+                    open = record.begin_now();
                 }
                 l.mark(open, Some(&record.passes[i]));
             }
             let (s, d) = self.before(&record.passes[i]);
             if s != 0 || !self.turns.is_empty() {
                 if open == 0 {
-                    open = record.begin();
+                    open = record.begin_now();
                 }
                 barrier_with(open, s, d, &self.turns);
             }
@@ -964,21 +968,21 @@ impl State {
                 put(self, open);
             }
             let pass = &record.passes[i];
-            open = pass.commands;
+            open = tape::play(pass.commands);
             host |= pass.host;
             wrote |= pass.release | pass.on & T;
             if pass.last != 0 {
-                vk::EndCommandBuffer(pass.commands);
-                put(self, pass.commands);
-                for b in &pass.between {
-                    put(self, *b);
+                vk::EndCommandBuffer(open);
+                put(self, open);
+                for between in &pass.between {
+                    put(self, tape::play(*between));
                 }
-                open = pass.last;
+                open = tape::play(pass.last);
             }
         }
         if let Some(mut l) = look {
             if open == 0 {
-                open = record.begin();
+                open = record.begin_now();
             }
             l.mark(open, None);
             record.look = Some(l);
@@ -989,7 +993,7 @@ impl State {
         for present in &command.presents {
             let w = layer::picture(present.0);
             if open == 0 {
-                open = record.begin();
+                open = record.begin_now();
             }
             let sem = layer::last_use(open, w);
             self.signals.push(vk::SemaphoreSubmitInfo {
@@ -1147,7 +1151,11 @@ impl State {
                 LOST.store(true, Release);
             }
             let now = crate::mac::appkit::ui::now();
-            if self.since == 0.0 && self.done.iter().any(|d| matches!(d.1, Done::Cmd(_))) {
+            let before = self.value - self.batches.len() as u64;
+            let card_was_idle = FINISHED.load(Acquire) >= before;
+            if (self.since == 0.0 || card_was_idle)
+                && self.done.iter().any(|d| matches!(d.1, Done::Cmd(_)))
+            {
                 self.since = now;
             }
             for (_, done) in &self.done {
@@ -1217,12 +1225,19 @@ unsafe fn submit_loop() {
                         state.unpark();
                     }
                     Job::Wake => state.unpark(),
+                    Job::Play(commands) => {
+                        tape::play(commands);
+                    }
+                    Job::Forget(record, seq) => {
+                        record.give();
+                        died(seq);
+                    }
 
                     Job::Present(d, at, after) => {
                         let from = [state.waits.len(), state.cbs.len(), state.signals.len()];
                         let w = layer::picture(d);
                         let mut record = Rec::get();
-                        let c = record.begin();
+                        let c = record.begin_now();
                         if let Some(sem) = layer::first_use(w) {
                             state.first(c, w, sem, GENERAL);
                         }
@@ -1245,7 +1260,7 @@ unsafe fn submit_loop() {
                     Job::Now(record, c, track, w) => {
                         let from = [state.waits.len(), state.cbs.len(), state.signals.len()];
                         let mut r = record;
-                        let pre = r.begin();
+                        let pre = r.begin_now();
                         if WAITING.swap(0, AcqRel) != 0 {
                             let l = std::mem::take(&mut *FRESH.lock().unwrap());
                             state.fresh(pre, l, &mut r.held);
@@ -1334,6 +1349,7 @@ unsafe fn done_loop() {
                 }
             } else {
                 vk::GetSemaphoreCounterValue(g.dev, sem, &mut reached);
+                FINISHED.store(reached, Release);
             }
         }
         let now = crate::mac::appkit::ui::now();
