@@ -2,6 +2,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::mac::host;
 use crate::mac::system::uptime;
 use crate::order::Relaxed;
 use crate::util::read_at;
@@ -54,13 +55,13 @@ unsafe fn addr(a: usize) -> Option<Addr> {
         return None;
     }
     let port = read_at::<u16>(a + 2).to_be();
-    match read_at::<u16>(a) {
+    match host::family_of(a) {
         2 => {
             let mut b = [0; 16];
             b[12..].copy_from_slice(&read_at::<[u8; 4]>(a + 4));
             Some((b, port))
         }
-        10 => Some((read_at(a + 8), port)),
+        host::INTERNET_6 => Some((read_at(a + 8), port)),
         _ => None,
     }
 }
