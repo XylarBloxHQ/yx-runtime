@@ -82,9 +82,9 @@ for tab in graphics:19 speed:20 online:21 system:23; do
 done
 tell click 90 178
 sleep 1
-tell click 777 188
+tell click 720 264
 expect "$settings" "mode = balanced"
-tell click 330 320
+tell click 387 359
 expect "$settings" "mode = fps"
 sleep 1
 screencapture -x "$pictures/max-fps.png"

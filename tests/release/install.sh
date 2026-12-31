@@ -64,7 +64,7 @@ colours=$(identify -format %k "${PICTURE:-window.png}")
 [ "$colours" -gt 20 ] || fail "the window shows only $colours colours"
 
 xdotool mousemove --window "$window" 90 158 sleep 0.2 click 1 sleep 1
-xdotool mousemove --window "$window" 777 188 sleep 0.2 click 1
+xdotool mousemove --window "$window" 720 264 sleep 0.2 click 1
 wait_for inside 'grep -q "mode = balanced" ~/.config/yx/*' || fail "a click on Balanced did nothing"
 xdotool mousemove --window "$window" 890 30 sleep 0.2 click 1
 wait_for inside 'grep -q "ended with 0" /tmp/log' || { inside 'cat /tmp/log'; fail "it did not close"; }
