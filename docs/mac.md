@@ -49,7 +49,7 @@ Build the test programs with `tests/mac/build.sh` (Windows ones: `tests/win/buil
 | `metal.sh metalpack` with `METAL_PACK=file`, `STEP=n` | turns every n-th shader library of a file into pipelines |
 | `drivers.sh [all]` | the Metal tests on Mesa's software renderer (real pictures; it lacks only pixel format 11, which exists on Apple's own chips) and on AMD's driver with a stand-in for a card (no pictures, but the driver and Vulkan's validation see every command), each with descriptor heaps and without. `all` takes more generations of cards |
 | `near.sh` | near servers, with a stand-in for Roblox's log, its locations and its servers: which one is asked for, how soon, when it stops, and what is left alone (friends, parties, private servers) |
-| `servers.sh` | the pages yx draws itself, against made-up answers on this computer |
+| `site.sh` | the pages yx draws itself, against made-up answers on this computer (`site.py`): clicks, back, search, requests, a check that Roblox asks for. `SHOT=folder` keeps pictures of them |
 | `voice.sh` | recording: a tone from a silent sound server of its own must arrive when it is allowed, silence when it is not, and both without a new start when the question is answered in between |
 | `x11.sh` | windows, mouse, keys, turning the camera and the clipboard on X11 (an invisible Xwayland). `DESK=x11` in front of `appkit.sh`, `glwin.sh`, `metal.sh`, `launcher.sh` or `drive.sh` runs those there, `FLOAT=1` with windows that keep their own size |
 | `boost.sh` | the power service and GameMode, with stand-ins on a D-Bus of its own |
@@ -99,7 +99,7 @@ Build the test programs with `tests/mac/build.sh` (Windows ones: `tests/win/buil
 | `YX_SERVERS=near` or `any` | whether yx looks for near servers |
 | `YX_MICROPHONE=ask`, `yes` or `no` | whether a program may listen |
 | `YX_VR=on` | the game in a VR headset |
-| `YX_FULL_POWER=on` | asks the desktop's power service and GameMode for full speed |
+| `YX_FULL_POWER=on` or `needed` | asks the desktop's power service and GameMode for full speed, at once or only when the game stays slower than the screen |
 | `YX_LARGE_PAGES=on` | large memory pages: less processor time, 70 to 90 MB more memory |
 | `YX_BATTERY=save` | 60 pictures a second while the battery runs down |
 | `YX_LANGUAGE=code` | the language of yx's own texts |

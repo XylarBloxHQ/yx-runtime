@@ -6,12 +6,12 @@ The biggest update so far, for every kind of PC.
 
 **Made for your PC**
 
-- **Auto mode, the new default.** yx draws a test picture and measures the processor once, which takes about a second, and picks Roblox's graphics level and the size of the picture for your PC: smooth first, then as pretty as it gets. After every game it looks at what your graphics card and processor really needed, and learns. A lower level you choose in Roblox's own menu counts as a wish.
+- **Auto mode, the new default.** yx draws a test picture and measures the processor once, which takes about a second, and picks Roblox's graphics level and the size of the picture for your PC: smooth first, then as pretty as it gets. It starts carefully, so that a heavy game still runs well. After every game it looks at what your graphics card and processor really needed, and learns. A lower level you choose in Roblox's own menu counts as a wish.
 - **Quality, Balanced and Max FPS** go by the same measurement and no longer only by the size of the card's memory. "Roblox's menu" is a mode of its own now: yx changes nothing.
-- **Vulkan or OpenGL: Auto chooses,** and next to every option it says what it is for. If Roblox does not start with Vulkan, yx goes on with OpenGL. What was called Metal in the launcher is called Vulkan now, because that is what your PC draws with.
+- **Vulkan or OpenGL: Auto chooses,** and next to every option it says what it is for. If Roblox does not start with Vulkan, yx goes on with OpenGL. On AMD and Intel cards whose games stay slow, it tries OpenGL once and compares. What was called Metal in the launcher is called Vulkan now, because that is what your PC draws with.
 - **Sharpness.** For weak graphics cards and large screens: Roblox draws a smaller picture, and yx makes it large and sharpens it with a filter of its own. On Auto, the size follows your graphics card while you play, between 50 and 100 %.
-- **Laptops.** yx takes the strong one of two graphics cards. On battery, it aims at 60 fps, and goes on at full speed as soon as the laptop is plugged in.
-- **Tips.** Under Speed, yx says what holds your PC back: an old driver, a screen that could do more, power saving, too little free memory, or which part is slow in your games. `yx report` prints them, too.
+- **Laptops.** yx takes the strong one of two graphics cards. On battery, it aims at 60 fps, and goes on at full speed as soon as the laptop is plugged in. When a laptop got so hot that it slowed down, Auto stays at the screen's rate the next time. Full power is only asked for when it helps.
+- **Tips.** Under Speed, yx says what holds your PC back: an old driver, a screen in the wrong socket or below its best rate, heat, power saving, too little free memory, or which part is slow in your games. `yx check` and `yx report` print them, too.
 - **A counter in the game.** Shift+F8 shows fps, 1 % low and how busy the graphics card is.
 - `yx measure` tests your graphics card and processor again.
 
@@ -20,7 +20,7 @@ The biggest update so far, for every kind of PC.
 - **A new launcher with tabs:** Play, Graphics, Speed, Online and System, with more room, a graph of your last games, and an explanation at every option. The number keys 1 to 5 change the tab.
 - **Roblox's pages open inside Roblox.** yx draws them itself: profiles, friends, followers, requests, the search for people, inventories, favorites, games, their servers and stores, and communities. You can add friends, follow, answer requests and join and leave communities there. Buying, messages, account settings and security checks stay in your browser.
 - **Voice chat.** Roblox may listen after you have allowed it: yx asks once, and the answer can be changed under Online. Until then, Roblox hears silence. Works with PipeWire and ALSA. Tested with a test program, not yet in a real voice chat.
-- **16 more languages.** yx speaks the language of your system, or the one you choose.
+- **16 more languages.** yx speaks the language of your system, or the one you choose, and Roblox gets the language of your system.
 - **Near servers before the game connects.** yx knows how far a server is before Roblox connects to it, so finding a near one takes half a second for each try, up to six. It used to take some seconds and was off at first; now it is on. It never moves you when you follow a friend, join a party, a private server or a certain server.
 - **A real FreeBSD version.** yx is a FreeBSD program there now, with code of its own for the parts of the system, instead of a Linux program in FreeBSD's layer for those. A yx 0.1.3 on FreeBSD changes over to it by itself.
 

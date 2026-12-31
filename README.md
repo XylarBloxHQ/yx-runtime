@@ -40,7 +40,7 @@ fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.s
 > - **AMD and Intel cards:** never on a real one. AMD's driver was only watched while it prepared the pictures.
 > - **ARM and FreeBSD:** Roblox starts and shows its sign-in page, on servers and virtual machines without a graphics card.
 > - **Macs:** the launcher works, with a stand-in for Roblox.
-> - **Laptops:** the battery was a stand-in too.
+> - **Laptops:** battery and heat were stand-ins too.
 > - **Voice chat:** works with a test program, never tried in a real voice chat.
 > - **VR:** works with simulated headsets.
 >
@@ -120,7 +120,7 @@ For macOS 11 or newer, on Intel and Apple's own chips. It puts yx into your Appl
 fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.sh | sh
 ```
 
-For FreeBSD 14 and 15 on a 64-bit PC. yx is a FreeBSD program there, with code of its own for threads, timers, sound, controllers and the rest of the system. FreeBSD's support for Linux programs, which yx 0.1.3 needed, can stay off. The line installs the packages yx needs and asks for a password for that. Windows programs only run on Linux.
+For FreeBSD 14.5, 15 and newer on a 64-bit PC. yx is a FreeBSD program there, with code of its own for threads, timers, sound, controllers and the rest of the system. FreeBSD's support for Linux programs, which yx 0.1.3 needed, can stay off. The line installs the packages yx needs, asks for a password for that, and tells you if the driver of your graphics card is missing. Windows programs only run on Linux.
 
 ### NixOS
 
@@ -197,7 +197,7 @@ Choose a mode under **Graphics**. The launcher shows what it picked for your PC,
 | **Auto** | The best choice for most: smooth first, then as pretty as it gets | your screen's rate, 60 to 120 fps | 1 to 10 |
 | **Quality** | Slow and beautiful games, strong graphics cards | 60 fps | 3 to 10 |
 | **Balanced** | Good looks with power to spare, quieter and cooler | your screen's rate, 60 to 90 fps | 1 to 7 |
-| **Max FPS** | Shooters, screens with a high rate, weak PCs. As few effects as possible | your screen's rate, 60 to 360 fps | 1, or up to 10 to see far |
+| **Max FPS** | Shooters, screens with a high rate, weak PCs. As few effects as possible | your screen's rate, 90 to 360 fps | 1, or up to 10 to see far |
 | **Roblox's menu** | You want to set everything in Roblox yourself. yx changes nothing | | yours |
 
 The goal is not a limit: your fps can go higher. Max FPS asks one more question:
@@ -205,13 +205,13 @@ The goal is not a limit: your fps can go higher. Max FPS asks one more question:
 - **As far as your PC can:** you see opponents from afar, and only the effects go.
 - **Only what is near:** the most fps.
 
-**How Auto knows your PC:** the first time, yx draws a test picture and does a sum, which takes about a second. From that it guesses. After every game it looks at how long your graphics card and your processor really needed for a picture, and the next start is better. It also takes care of little memory, high resolutions and slow screens. If you once choose a lower level in Roblox's own menu, Auto does not go above it again until you choose Auto anew.
+**How Auto knows your PC:** the first time, yx draws a test picture and does a sum, which takes about a second. From that it guesses. It starts carefully, so that a heavy game still runs well. After every game it looks at how long your graphics card and your processor really needed for a picture, and the next start is better. It also takes care of little memory, high resolutions and slow screens. If you once choose a lower level in Roblox's own menu, Auto does not go above it again until you choose Auto anew.
 
 ### Vulkan or OpenGL
 
 | Draws with | What it is for |
 |---|---|
-| **Auto** | yx looks at your card and its driver and takes what works best. If Vulkan does not start, it goes on with OpenGL. |
+| **Auto** | yx looks at your card and its driver and takes what works best. If Vulkan does not start, it goes on with OpenGL. If your games stay slow on an AMD or Intel card although nothing is left to lower, it tries OpenGL once and keeps what was clearly faster. |
 | **Vulkan** | The fastest. For cards from about 2015 on, with an NVIDIA driver from 550 or Mesa from 24.0 on. |
 | **OpenGL** | Older cards, and in case something looks wrong with Vulkan. Slower on most PCs. |
 
@@ -238,7 +238,7 @@ Roblox does not explain its flags. What they do, and that the view stays far, co
 ## Too slow?
 
 1. **Choose Auto** under Graphics, and play for a few minutes. The next start is better.
-2. **Look at the tips** under Speed. yx looks for what holds a PC back: an old or slow driver, a screen that runs below its best rate, a PC set to save power, too little free memory, or whether your graphics card or your processor is the slow part in your games.
+2. **Look at the tips** under Speed. yx looks for what holds a PC back: an old or slow driver, a screen that is plugged into the wrong place or runs below its best rate, a PC that gets too hot, a PC set to save power, too little free memory, or whether your graphics card or your processor is the slow part in your games.
 3. **Press Shift+F8** in the game. A small counter shows the fps, the 1 % low (how bad the slow moments are) and how busy the graphics card is. Near 100 %, a lower sharpness or graphics level helps. Far below, it is the processor, and closing other programs helps more.
 4. **Ask for help:** type `yx report` into a terminal and put what it prints into an [issue](https://github.com/usbstarzz-ux/yx/issues). It contains your hardware, your settings, what yx picked, the tips and the end of the log, but no names, addresses or links.
 
@@ -250,9 +250,10 @@ Roblox does not explain its flags. What they do, and that the view stays far, co
 
 ## Laptops
 
-- With two graphics cards, yx takes the strong one.
+- With two graphics cards, yx takes the strong one, with Vulkan and with OpenGL.
 - On battery, 60 fps are enough for yx, and it aims lower with the graphics. Plug it in, and the same game goes on at full speed. You can turn that off under Speed.
-- While you play plugged in with Auto or Max FPS, yx asks your desktop for full power, and gives it back when you stop.
+- Plugged in, yx asks your desktop for full power: with Max FPS at once, with Auto only when the game would be too slow without it. It gives it back when you stop.
+- When a laptop gets so hot that it slows itself down, Auto stays at your screen's rate the next time. That is cooler and steadier.
 - A frame limit keeps a laptop cooler. In long games, that can be faster in the end.
 
 ## Pages inside Roblox
@@ -290,9 +291,9 @@ It needs VR software that speaks OpenXR, such as SteamVR, Monado or WiVRn. If th
 
 ## Languages
 
-yx speaks the language of your system. You can choose another one under System: English, Español, Português (Brasil), Deutsch, Français, Italiano, Polski, Русский, Українська, Türkçe, Bahasa Indonesia, Tiếng Việt, Nederlands, 日本語, 한국어, 简体中文 and 繁體中文. That goes for the launcher, yx's questions and its pages. Roblox itself follows your system and your account.
+yx speaks the language of your system. You can choose another one under System: English, Deutsch, Español, Français, Bahasa Indonesia, Italiano, Nederlands, Polski, Português (Brasil), Русский, Türkçe, Українська, Tiếng Việt, 日本語, 한국어, 简体中文 and 繁體中文. That goes for the launcher, yx's questions and its pages. Roblox itself gets the language of your system, too, and your account decides about the rest. Chinese, Japanese and Korean need a font for them, which your system may not have.
 
-Something sounds wrong? The texts are simple files in `src/words`, and [docs/source.md](docs/source.md#a-new-language) says how to change them or add a language.
+No native speaker has checked the translations yet. Something sounds wrong? The texts are simple files in `src/words`, and [docs/source.md](docs/source.md#a-new-language) says how to change them or add a language.
 
 ## Speed
 
