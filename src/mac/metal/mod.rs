@@ -34,7 +34,7 @@ mod track;
 
 pub use device::{card, card_name};
 pub use layer::shown;
-pub use live::toggle as toggle_counter;
+pub use live::{is_slower_than_the_screen, toggle as toggle_counter};
 pub use stats::{drawn_size, picture_through_opengl};
 pub use sync::{layout, thread};
 

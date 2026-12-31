@@ -56,6 +56,13 @@ fn goal() -> f64 {
     given.unwrap_or(60.0_f64).clamp(30.0, 500.0)
 }
 
+pub fn is_slower_than_the_screen() -> bool {
+    let rates = screen::all().into_iter().map(|(.., rate)| rate);
+    let rate = rates.fold(60.0, f64::max);
+    let numbers = TALLY.lock().unwrap().numbers;
+    numbers.is_some_and(|now| now.pictures < rate)
+}
+
 pub fn stay_sharp() {
     TALLY.lock().unwrap().sharpness = None;
     screen::change_render_percent(100);
