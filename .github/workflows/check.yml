@@ -20,3 +20,25 @@ jobs:
           BLOOD=$(sh blood/bootstrap.sh "$RUNNER_TEMP/yx-blood")
           export BLOOD
           cargo test --release --locked
+
+  freebsd-host:
+    runs-on: ubuntu-latest
+    name: Test native FreeBSD host primitives
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          release: "15.2"
+          prepare: pkg install -y rust
+          run: |
+            set -eu
+            test "$(uname -s)" = FreeBSD
+            if kldstat -q -m linux || kldstat -q -m linux64; then
+              echo "Linuxulator is active"
+              exit 1
+            fi
+            rustc --edition 2021 --test src/host.rs -o /tmp/yx-host-tests
+            /tmp/yx-host-tests
+            cargo build --release --locked
+            target/release/yx --version

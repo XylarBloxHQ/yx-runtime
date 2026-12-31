@@ -428,7 +428,7 @@ unsafe fn start(object: Id) -> bool {
         if w.fd.is_some() || w.queue == 0 && w.runloop == 0 {
             return false;
         }
-        let f = inotify_init1(0x80800);
+        let f = inotify_init1(crate::sys::CLOSE_ON_START_AND_NEVER_WAIT);
         if f < 0 {
             return false;
         }

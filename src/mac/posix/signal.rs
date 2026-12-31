@@ -35,6 +35,26 @@ pub fn from_linux(s: i32) -> i32 {
     MAP.iter().position(|x| *x == s).map_or(s, |k| k as i32)
 }
 
+#[cfg(target_os = "freebsd")]
+fn from_host(s: i32) -> i32 {
+    s
+}
+
+#[cfg(target_os = "linux")]
+fn from_host(s: i32) -> i32 {
+    from_linux(s)
+}
+
+#[cfg(target_os = "freebsd")]
+fn to_host(s: i32) -> i32 {
+    s
+}
+
+#[cfg(target_os = "linux")]
+fn to_host(s: i32) -> i32 {
+    to_linux(s)
+}
+
 pub fn set_to_linux(m: u32) -> u64 {
     (1..32)
         .filter(|s| m >> (s - 1) & 1 != 0)
@@ -54,9 +74,9 @@ pub fn status(s: i32) -> i32 {
     if s == 0xffff {
         0x137f
     } else if s & 0x7f == 0x7f {
-        0x7f | from_linux(s >> 8 & 0xff) << 8
+        0x7f | from_host(s >> 8 & 0xff) << 8
     } else if s & 0x7f != 0 {
-        s & !0x7f | from_linux(s & 0x7f)
+        s & !0x7f | from_host(s & 0x7f)
     } else {
         s
     }
@@ -114,7 +134,9 @@ unsafe fn apply(l: i32) {
         (a.handler, a.flags & !0x0400_0000)
     });
 
-    let ours = wanted(m) || matches!(l, 7 | 11) && (wanted(10) || wanted(11)) || watched(m as i32);
+    let ours = wanted(m)
+        || cfg!(target_os = "linux") && matches!(l, 7 | 11) && (wanted(10) || wanted(11))
+        || watched(m as i32);
     let mut action = zero();
     if ours {
         let f = if wanted(m) || !matches!(l, 7 | 11) {
@@ -136,6 +158,10 @@ unsafe fn apply(l: i32) {
         .filter(|x| flag & x.0 != 0)
         .map(|x| x.1)
         .sum::<i32>();
+        #[cfg(target_os = "freebsd")]
+        if flag & 4 != 0 {
+            action.flags |= i32::MIN;
+        }
         if signals::NEEDS_OWN_STACK {
             const ON_OWN_STACK: i32 = 0x0800_0000;
             const MAY_NEST: i32 = 0x4000_0000;
@@ -154,7 +180,7 @@ unsafe fn set(m: i32, h: usize, mask: u32, flags: u32) {
     MASK[index].store(mask, Release);
     FLAGS[index].store(flags, Release);
     HANDLER[index].store(h, Release);
-    if matches!(m, 10 | 11) {
+    if cfg!(target_os = "linux") && matches!(m, 10 | 11) {
         apply(7);
         apply(11);
     } else {
@@ -191,6 +217,7 @@ const CONTEXT_SIZE: usize = MACHINE + MACHINE_SIZE;
 #[repr(align(16))]
 struct Context([u8; CONTEXT_SIZE]);
 
+#[cfg(target_os = "linux")]
 unsafe extern "C" fn deliver(l: c_int, info: usize, uc: usize) {
     if signals::repair(l, info, uc) {
         return;
@@ -298,13 +325,146 @@ unsafe extern "C" fn deliver(l: c_int, info: usize, uc: usize) {
     *errno_at() = error;
 }
 
+#[cfg(target_os = "freebsd")]
+unsafe fn read_mask(mask: &libc::sigset_t) -> u32 {
+    (1..32)
+        .filter(|&signal| libc::sigismember(mask, signal) == 1)
+        .fold(0, |mask, signal| mask | (1 << (signal - 1)))
+}
+
+#[cfg(target_os = "freebsd")]
+unsafe fn put_mask(mask: &mut libc::sigset_t, value: u32) {
+    for signal in 1..32 {
+        if value & (1 << (signal - 1)) != 0 {
+            libc::sigaddset(mask, signal);
+        } else {
+            libc::sigdelset(mask, signal);
+        }
+    }
+}
+
+#[cfg(all(target_os = "freebsd", target_arch = "x86_64"))]
+unsafe extern "C" fn deliver(signal: c_int, info: usize, context: usize) {
+    if !(1..32).contains(&signal) {
+        return;
+    }
+    let error = sys::errno();
+    let logical = to_linux(signal);
+    for watch in &WATCH {
+        if watch.0.load(Acquire) == signal {
+            sys::ring(watch.1.load(Acquire));
+        }
+    }
+    let h = HANDLER[signal as usize].load(Acquire);
+    let flag = FLAGS[signal as usize].load(Acquire);
+    const SI_USER: c_int = 0x10001;
+    let info = &*(info as *const libc::siginfo_t);
+    let fault = matches!(
+        signal,
+        libc::SIGILL | libc::SIGTRAP | libc::SIGFPE | libc::SIGBUS | libc::SIGSEGV
+    );
+    if h < 2 {
+        if h == 0 && !watched(signal) || fault {
+            let previous = BEFORE
+                .try_lock()
+                .ok()
+                .and_then(|actions| actions[logical as usize])
+                .unwrap_or((0, 0));
+            sys::sigaction(
+                logical,
+                &SigAction {
+                    handler: previous.0,
+                    flags: previous.1,
+                    mask: [0; 16],
+                    restorer: 0,
+                },
+                std::ptr::null_mut(),
+            );
+            if !fault || info.si_code == SI_USER {
+                c::raise(signal);
+            }
+        }
+        *errno_at() = error;
+        return;
+    }
+    if flag & 4 != 0 {
+        HANDLER[signal as usize].store(0, Release);
+    }
+    if asked_to_end_from_outside(signal, info.si_pid()) {
+        sys::ring(END_BELL.load(Acquire));
+    }
+    let mut guest_info = [0u64; 13];
+    let p = guest_info.as_mut_ptr() as usize;
+    write_at(
+        p,
+        [
+            signal,
+            info.si_errno,
+            if info.si_code == SI_USER {
+                0x10001
+            } else {
+                info.si_code
+            },
+        ],
+    );
+    if fault {
+        write_at(p + 24, info.si_addr() as usize);
+    } else {
+        write_at(p + 12, [info.si_pid() as u32, info.si_uid()]);
+        if signal == libc::SIGCHLD {
+            write_at(p + 20, info.si_status());
+        }
+    }
+    let native = &mut *(context as *mut libc::ucontext_t);
+    let mut guest = Context([0; CONTEXT_SIZE]);
+    let q = guest.0.as_mut_ptr() as usize;
+    let m = q + MACHINE;
+    write_at(q + 4, read_mask(&native.uc_sigmask));
+    write_at(q + 8, native.uc_stack.ss_sp as usize);
+    write_at(q + 16, native.uc_stack.ss_size);
+    write_at(q + 24, native.uc_stack.ss_flags);
+    write_at(q + 40, MACHINE_SIZE);
+    write_at(q + 48, m);
+    signals::to_mac(context, m);
+    std::mem::transmute::<usize, extern "C" fn(c_int, usize, usize)>(h)(signal, p, q);
+    signals::to_linux(m, context);
+    put_mask(
+        &mut (*(context as *mut libc::ucontext_t)).uc_sigmask,
+        read_at(q + 4),
+    );
+    *errno_at() = error;
+}
+
 unsafe fn errno_at() -> *mut c_int {
     extern "C" {
+        #[cfg_attr(target_os = "freebsd", link_name = "__error")]
         fn __errno_location() -> *mut c_int;
     }
     __errno_location()
 }
 
+#[cfg(target_os = "freebsd")]
+pub unsafe fn mask(how: i32, new: Option<u32>) -> Result<u32, i32> {
+    if new.is_some() && !(1..=3).contains(&how) {
+        return Err(22);
+    }
+    let mut current = std::mem::zeroed::<libc::sigset_t>();
+    let mut old = std::mem::zeroed::<libc::sigset_t>();
+    let next = if let Some(new) = new {
+        put_mask(&mut current, new);
+        &raw const current
+    } else {
+        std::ptr::null()
+    };
+    let error = libc::pthread_sigmask(how, next, &mut old);
+    if error != 0 {
+        Err(to_mac(error))
+    } else {
+        Ok(read_mask(&old))
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub unsafe fn mask(how: i32, new: Option<u32>) -> Result<u32, i32> {
     let (n, mut o) = (
         new.map(|n| {
@@ -477,14 +637,14 @@ crate::apis_c! {
     }
 
     fn raise(s: c_int) -> c_int {
-        c::raise(to_linux(s))
+        c::raise(to_host(s))
     }
 
     fn kill(p: c_int, s: c_int) -> c_int {
         if s == 0 {
             c::kill(p, 0)
         } else {
-            c::kill(p, to_linux(s))
+            c::kill(p, to_host(s))
         }
     }
 
@@ -494,7 +654,7 @@ crate::apis_c! {
             return c"Unknown signal".as_ptr() as usize;
         }
         *T[s as usize].get_or_init(|| {
-            std::ffi::CString::new(format!("{}: {s}", astr(c::strsignal(to_linux(s)))))
+            std::ffi::CString::new(format!("{}: {s}", astr(c::strsignal(to_host(s)))))
                 .unwrap()
                 .into_raw() as usize
         })

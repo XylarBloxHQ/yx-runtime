@@ -177,6 +177,7 @@ fn order(a: &[u8], b: &[u8]) -> Ordering {
 
 unsafe fn to_mac(e: i32) -> i32 {
     extern "C" {
+        #[cfg_attr(target_os = "freebsd", link_name = "__error")]
         fn __errno_location() -> *mut i32;
     }
     *__errno_location() = e;

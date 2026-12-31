@@ -7,19 +7,21 @@
 #[cfg(target_os = "macos")]
 mod apple;
 mod files;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod gl;
 mod graphics;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod host;
 mod json;
 mod launcher;
 mod library;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod mac;
 mod net;
 mod order;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod programs;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod sys;
 mod util;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -27,7 +29,7 @@ mod windows;
 
 use std::process::exit;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use mac::system::thread_start as prepare_thread;
 
 const USAGE: &str = "\
@@ -47,7 +49,7 @@ pub fn build_name() -> &'static str {
     option_env!("YX_BUILD").unwrap_or("own build")
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 unsafe fn prepare_thread() {}
 
 fn main() {
@@ -66,13 +68,13 @@ fn main() {
         }
         #[cfg(target_os = "macos")]
         Some("--bundle") if args.len() > 1 => launcher::write_bundle(args[1].as_ref()),
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         Some("--check") if args.len() > 1 => programs::list_missing(args[1].as_ref()),
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         Some(word) if !word.starts_with("--") => programs::run(&args),
         _ => {
             eprintln!("{USAGE}");
-            if cfg!(target_os = "linux") {
+            if cfg!(any(target_os = "linux", target_os = "freebsd")) {
                 eprintln!("{USAGE_FOR_PROGRAMS}");
             }
             exit(2)

@@ -116,13 +116,7 @@ unsafe fn registers(t: u32) -> bool {
         );
     });
     DONE.store(0, SeqCst);
-    if sys::syscall(
-        sys::number::TGKILL,
-        sys::getpid() as i64,
-        t as i64,
-        SIG as i64,
-    ) != 0
-    {
+    if sys::signal_thread(t, SIG) != 0 {
         return false;
     }
     let end = uptime() + 200_000_000;
@@ -744,7 +738,7 @@ crate::apis_c! {
                 | if any {
                     0
                 } else if over {
-                    0x10
+                    sys::MAP_FIXED
                 } else {
                     sys::MAP_FIXED_NOREPLACE
                 },
@@ -1129,7 +1123,7 @@ crate::apis_c! {
             sys::futex_wake(w.as_ptr() as usize, i32::MAX);
             return 0;
         }
-        let result = sys::syscall(sys::number::FUTEX, a, if op & 0xff == 3 { 1i64 } else { 129 }, number as i64);
+        let result = crate::host::wake_waiters(a, number, op & 0xff == 3);
         if result == 0 {
             if op & 0x100_0000 != 0 {
                 return -2;
@@ -1153,19 +1147,7 @@ unsafe fn ulock(op: u32, address: usize, value: u64, until: Option<u64>) -> c_in
             (*(address as *const std::sync::atomic::AtomicU64)).load(SeqCst) != value
                 || sleep_on(w.as_ptr() as usize, s, until)
         }
-        3 => {
-            let t = until.map(|u| [(u / 1_000_000_000) as i64, (u % 1_000_000_000) as i64]);
-            !(sys::syscall(
-                sys::number::FUTEX,
-                address,
-                9i64,
-                value as u32 as i64,
-                t.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
-                0usize,
-                0xffff_ffffi64,
-            ) < 0
-                && sys::errno() == 110)
-        }
+        3 => crate::host::wait_until(address, value as u32, until, true),
         _ => sleep_on(address, value as u32, until),
     };
     if ok {

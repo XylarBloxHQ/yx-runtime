@@ -8,19 +8,15 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 use super::mach::{BOOTSTRAP, CALENDAR, CLOCK, HOST, TASK};
-use crate::sys::{self, EpollEvent};
+use crate::host::queue::{self, Event};
+use crate::sys;
 use crate::util::*;
 
 mod c {
     use std::ffi::c_int;
 
-    use crate::sys::EpollEvent;
-
     extern "C" {
         pub fn eventfd(v: u32, f: c_int) -> c_int;
-        pub fn epoll_create1(f: c_int) -> c_int;
-        pub fn epoll_ctl(e: c_int, o: c_int, f: c_int, v: *const EpollEvent) -> c_int;
-        pub fn epoll_wait(e: c_int, v: *mut EpollEvent, n: c_int, ms: c_int) -> c_int;
         pub fn socket(d: c_int, t: c_int, p: c_int) -> c_int;
         pub fn socketpair(d: c_int, t: c_int, p: c_int, o: *mut c_int) -> c_int;
         pub fn bind(f: c_int, a: usize, n: u32) -> c_int;
@@ -37,7 +33,7 @@ mod c {
 pub type End = Arc<OwnedFd>;
 
 pub struct Wait {
-    epoll: OwnedFd,
+    queue: OwnedFd,
     event: OwnedFd,
 }
 
@@ -138,6 +134,16 @@ fn own(f: c_int) -> Option<OwnedFd> {
     }
 }
 
+#[cfg(target_os = "linux")]
+const SOCKET_CLOEXEC: c_int = 0x80000;
+#[cfg(target_os = "freebsd")]
+const SOCKET_CLOEXEC: c_int = libc::SOCK_CLOEXEC;
+#[cfg(target_os = "linux")]
+const SOCKET_NONBLOCK: c_int = 0x800;
+#[cfg(target_os = "freebsd")]
+const SOCKET_NONBLOCK: c_int = libc::SOCK_NONBLOCK;
+
+#[cfg(target_os = "linux")]
 fn creds(end: &End) -> [u32; 3] {
     let mut list = [0, !0, !0];
     let mut n = 12;
@@ -147,16 +153,35 @@ fn creds(end: &End) -> [u32; 3] {
     list
 }
 
+#[cfg(target_os = "freebsd")]
+fn creds(end: &End) -> [u32; 3] {
+    let (mut uid, mut gid) = (u32::MAX, u32::MAX);
+    unsafe {
+        libc::getpeereid(end.as_raw_fd(), &mut uid, &mut gid);
+    }
+    [0, uid, gid]
+}
+
 fn pass_creds(end: &End) {
     let on = 1i32;
+    #[cfg(target_os = "linux")]
+    let (level, option) = (1, 16);
+    #[cfg(target_os = "freebsd")]
+    let (level, option) = (0, 3); // SOL_LOCAL, LOCAL_CREDS_PERSISTENT
     unsafe {
-        c::setsockopt(end.as_raw_fd(), 1, 16, &on as *const i32 as usize, 4);
+        c::setsockopt(
+            end.as_raw_fd(),
+            level,
+            option,
+            &on as *const i32 as usize,
+            4,
+        );
     }
 }
 
 fn pair() -> Result<(End, End), i32> {
     let mut f = [0; 2];
-    if unsafe { c::socketpair(1, 0x80005, 0, f.as_mut_ptr()) } != 0 {
+    if unsafe { c::socketpair(1, SOCKET_CLOEXEC | 5, 0, f.as_mut_ptr()) } != 0 {
         return Err(0x1000_000d);
     }
     let [a, b] = f.map(|f| Arc::new(own(f).unwrap()));
@@ -202,8 +227,18 @@ impl Address {
 
     fn new(text: &[u8], file: Option<PathBuf>) -> Address {
         let mut bytes = [0u8; 110];
-        let count = text.len().min(108);
-        bytes[0] = 1;
+        #[cfg(target_os = "linux")]
+        let count = {
+            bytes[0] = 1;
+            text.len().min(108)
+        };
+        #[cfg(target_os = "freebsd")]
+        let count = {
+            let count = text.len().min(103);
+            bytes[0] = (count + 2) as u8;
+            bytes[1] = 1;
+            count
+        };
         bytes[2..2 + count].copy_from_slice(&text[..count]);
         Address {
             bytes,
@@ -213,7 +248,10 @@ impl Address {
     }
 
     fn take(&self, socket: &OwnedFd) -> bool {
+        #[cfg(target_os = "linux")]
         const TAKEN: i32 = 98;
+        #[cfg(target_os = "freebsd")]
+        const TAKEN: i32 = libc::EADDRINUSE;
         let bind = || unsafe {
             let at = self.bytes.as_ptr() as usize;
             c::bind(socket.as_raw_fd(), at, self.size) == 0
@@ -227,7 +265,10 @@ impl Address {
     }
 
     fn remove_if_left_over(&self, age: Duration) -> bool {
+        #[cfg(target_os = "linux")]
         const NOBODY_LISTENS: i32 = 111;
+        #[cfg(target_os = "freebsd")]
+        const NOBODY_LISTENS: i32 = libc::ECONNREFUSED;
         let Some(file) = &self.file else {
             return false;
         };
@@ -242,7 +283,7 @@ impl Address {
 }
 
 fn new_socket() -> Option<OwnedFd> {
-    own(unsafe { c::socket(1, 0x80805, 0) })
+    own(unsafe { c::socket(1, SOCKET_CLOEXEC | SOCKET_NONBLOCK | 5, 0) })
 }
 
 fn folder_for_names() -> Option<&'static PathBuf> {
@@ -250,10 +291,13 @@ fn folder_for_names() -> Option<&'static PathBuf> {
     static FOLDER: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOLDER
         .get_or_init(|| {
-            let example = format!("\0yx/example/{}", unsafe { sys::getpid() });
-            let nameless = Address::new(example.as_bytes(), None);
-            if new_socket().is_none_or(|socket| nameless.take(&socket)) {
-                return None;
+            #[cfg(target_os = "linux")]
+            {
+                let example = format!("\0yx/example/{}", unsafe { sys::getpid() });
+                let nameless = Address::new(example.as_bytes(), None);
+                if new_socket().is_none_or(|socket| nameless.take(&socket)) {
+                    return None;
+                }
             }
             let folder = crate::files::run_folder("ports")?;
             for entry in std::fs::read_dir(&folder).ok()?.flatten() {
@@ -384,15 +428,15 @@ impl Parcel {
                 if sys::sendmsg(
                     to.as_raw_fd(),
                     &h,
-                    0x4000 | if ms.is_some() { 0x40 } else { 0 },
+                    sys::SEND_NO_SIGNAL | if ms.is_some() { sys::SEND_NONBLOCK } else { 0 },
                 ) >= 0
                 {
                     drop(file);
                     return 0;
                 }
-                match sys::errno() {
+                match crate::mac::system::to_mac(sys::errno()) {
                     4 => {}
-                    11 => {
+                    35 => {
                         let mut p = [to.as_raw_fd(), 4];
                         if ms == Some(0)
                             || sys::wait_for_files(
@@ -404,7 +448,7 @@ impl Parcel {
                             return 0x1000_0004;
                         }
                     }
-                    32 | 104 | 107 | 111 => return 0x1000_0003,
+                    32 | 54 | 57 | 61 => return 0x1000_0003,
                     _ => return 0x1000_000d,
                 }
             }
@@ -435,7 +479,11 @@ unsafe fn receive(f: &End) -> Got {
     let mut end = false;
     let n = loop {
         h.ctllen = 1280;
-        let n = sys::recvmsg(f.as_raw_fd(), &mut h, 0x4000_0040);
+        let n = sys::recvmsg(
+            f.as_raw_fd(),
+            &mut h,
+            sys::RECV_CLOEXEC | sys::SEND_NONBLOCK,
+        );
         if n == 0 && !end {
             end = true;
             continue;
@@ -445,7 +493,7 @@ unsafe fn receive(f: &End) -> Got {
         }
     };
     if n < 0 {
-        return if sys::errno() == 11 {
+        return if crate::mac::system::to_mac(sys::errno()) == 35 {
             Got::Nothing
         } else {
             Got::End
@@ -711,14 +759,12 @@ impl Ports {
         for p in list {
             let new = self.files(p);
             let x = self.map().get_mut(&p).unwrap();
-            let raw_fd = x.wait.as_ref().unwrap().epoll.as_raw_fd();
-            unsafe {
-                for f in x.watch.keys().filter(|f| new.get(f) != x.watch.get(f)) {
-                    c::epoll_ctl(raw_fd, 2, *f, &EpollEvent::default());
-                }
-                for (f, w) in new.iter().filter(|(f, w)| x.watch.get(f) != Some(w)) {
-                    c::epoll_ctl(raw_fd, 1, *f, &EpollEvent { what: *w, id: 0 });
-                }
+            let raw_fd = x.wait.as_ref().unwrap().queue.as_raw_fd();
+            for f in x.watch.keys().filter(|f| new.get(f) != x.watch.get(f)) {
+                queue::remove(raw_fd, *f);
+            }
+            for (f, w) in new.iter().filter(|(f, w)| x.watch.get(f) != Some(w)) {
+                queue::update(raw_fd, *f, Event { what: *w, id: 0 });
             }
             x.watch = new;
         }
@@ -733,14 +779,16 @@ impl Ports {
         }
         let w = unsafe {
             let w = Wait {
-                epoll: own(c::epoll_create1(0x80000))?,
-                event: own(c::eventfd(0, 0x80800))?,
+                queue: own(queue::create())?,
+                event: own(c::eventfd(0, crate::sys::CLOSE_ON_START_AND_NEVER_WAIT))?,
             };
-            c::epoll_ctl(
-                w.epoll.as_raw_fd(),
-                1,
+            queue::update(
+                w.queue.as_raw_fd(),
                 w.event.as_raw_fd(),
-                &EpollEvent { what: 1, id: 0 },
+                Event {
+                    what: queue::READ,
+                    id: 0,
+                },
             );
             Arc::new(w)
         };
@@ -810,7 +858,7 @@ impl Ports {
                     listen.as_raw_fd(),
                     0,
                     std::ptr::null_mut(),
-                    0x80000,
+                    SOCKET_CLOEXEC,
                 )) {
                     let f = Arc::new(fd);
                     if creds(&f)[1] != c::getuid() {
@@ -1274,9 +1322,7 @@ impl Ports {
 }
 
 pub fn sleep(w: &Wait, ms: i32) {
-    unsafe {
-        c::epoll_wait(w.epoll.as_raw_fd(), &mut EpollEvent::default(), 1, ms);
-    }
+    queue::wait_ms(w.queue.as_raw_fd(), &mut [Event::default()], ms);
 }
 
 pub fn event(p: u32) -> i32 {
@@ -1286,7 +1332,7 @@ pub fn event(p: u32) -> i32 {
     }
     ports
         .wait(p)
-        .map_or(-1, |w| crate::mac::ext::dup_cloexec(w.epoll.as_raw_fd()))
+        .map_or(-1, |w| crate::mac::ext::dup_cloexec(w.queue.as_raw_fd()))
 }
 
 pub fn waiting_port(p: u32) -> Option<u32> {

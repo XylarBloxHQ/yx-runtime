@@ -753,20 +753,11 @@ pub fn load(path: &Path) -> Fallible<usize> {
         .unwrap();
     let size = sys::whole_pages(hi - lo);
     unsafe {
-        let mut base = mmap(
-            lo as *mut c_void,
-            size,
-            PROT_RW,
-            MAP_PRIVATE_ANON | MAP_FIXED_NOREPLACE,
-            -1,
-            0,
-        ) as usize;
-        if base != lo {
-            base = mmap(std::ptr::null_mut(), size, PROT_RW, MAP_PRIVATE_ANON, -1, 0) as usize;
-            if base == !0 {
-                return Err("out of memory".into());
-            }
+        let base = crate::host::map_image_at_or_anywhere(lo, size);
+        if base == MAP_FAILED {
+            return Err("out of memory".into());
         }
+        let base = base as usize;
         let slide = base.wrapping_sub(lo);
         let inside = |a: usize| {
             if a >= base && a + 8 <= base + size {
@@ -1043,6 +1034,7 @@ unsafe fn start(id: usize, seen: &mut Vec<usize>, a: &[usize; 4]) {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn pread_self(a: usize, bytes: &mut [u8]) -> usize {
     use std::os::unix::fs::FileExt;
     let Ok(file) = std::fs::File::open("/proc/self/mem") else {
@@ -1056,7 +1048,22 @@ fn pread_self(a: usize, bytes: &mut [u8]) -> usize {
     0
 }
 
+#[cfg(target_os = "freebsd")]
+fn pread_self(a: usize, bytes: &mut [u8]) -> usize {
+    let edge = crate::sys::page_size() - a % crate::sys::page_size();
+    [bytes.len(), bytes.len().min(edge)]
+        .into_iter()
+        .find(|&len| unsafe { crate::sys::read_carefully(a, len, bytes.as_mut_ptr() as usize) })
+        .unwrap_or(0)
+}
+
 unsafe extern "C" fn on_signal(s: i32, info: *const u8, uc: *const u8) {
+    #[cfg(target_os = "freebsd")]
+    let s = sys::linux_signal(s);
+    #[cfg(target_os = "freebsd")]
+    let address = (*(info as *const libc::siginfo_t)).si_addr() as usize;
+    #[cfg(target_os = "linux")]
+    let address = read_at::<usize>(info as usize + 16);
     let context = uc as usize;
     if cpu::signals::repair(s, info as usize, context) {
         return;
@@ -1070,7 +1077,7 @@ unsafe extern "C" fn on_signal(s: i32, info: *const u8, uc: *const u8) {
                     return format!("{pc:#x}");
                 }
                 format!(
-                    "{} {}+{:#x} (Linux side)",
+                    "{} {}+{:#x} (host)",
                     astr(i[0] as *const u8),
                     astr(i[2] as *const u8),
                     pc - if i[2] != 0 { i[3] } else { i[1] }
@@ -1136,7 +1143,7 @@ unsafe extern "C" fn on_signal(s: i32, info: *const u8, uc: *const u8) {
             4 => "illegal instruction",
             _ => "stopped itself",
         },
-        read_at::<usize>(info as usize + 16)
+        address
     );
     _exit(128 + s)
 }
@@ -1265,15 +1272,14 @@ pub fn check(path: &Path) -> Fallible<Vec<(String, String, bool)>> {
 }
 
 pub fn native(name: &str) -> usize {
+    #[cfg(target_os = "linux")]
+    const LIBRARIES: [&str; 3] = ["libc.so.6", "libm.so.6", "libgcc_s.so.1"];
+    #[cfg(target_os = "freebsd")]
+    const LIBRARIES: [&str; 3] = ["libc.so.7", "libm.so.5", "libgcc_s.so.1"];
+
     static L: OnceLock<[usize; 3]> = OnceLock::new();
-    let list = L.get_or_init(|| {
-        [
-            library("libc.so.6"),
-            library("libm.so.6"),
-            library("libgcc_s.so.1"),
-        ]
-    });
-    list.iter()
+    L.get_or_init(|| LIBRARIES.map(library))
+        .iter()
         .map(|l| symbol(*l, name))
         .find(|a| *a != 0)
         .unwrap_or(0)

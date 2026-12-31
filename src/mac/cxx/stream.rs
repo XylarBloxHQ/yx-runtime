@@ -728,8 +728,11 @@ extern "C" {
     fn getc(f: usize) -> i32;
     fn ungetc(c: i32, f: usize) -> i32;
 
+    #[cfg_attr(target_os = "freebsd", link_name = "__stdinp")]
     static stdin: usize;
+    #[cfg_attr(target_os = "freebsd", link_name = "__stdoutp")]
     static stdout: usize;
+    #[cfg_attr(target_os = "freebsd", link_name = "__stderrp")]
     static stderr: usize;
 }
 

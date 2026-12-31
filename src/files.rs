@@ -56,7 +56,7 @@ pub fn home() -> String {
     .clone()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub fn run_folder(part: &str) -> Option<PathBuf> {
     extern "C" {
         fn getuid() -> u32;
@@ -86,12 +86,12 @@ pub fn run_folder(part: &str) -> Option<PathBuf> {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub fn own_temporary() -> PathBuf {
     data_dir().join("tmp/")
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub fn use_own_temporary() {
     if std::env::var_os("TMPDIR").is_some() {
         return;

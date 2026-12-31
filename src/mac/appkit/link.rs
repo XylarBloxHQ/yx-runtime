@@ -153,7 +153,7 @@ classes! {
             if link.fd.get() >= 0 {
                 return;
             }
-            link.fd.set(timerfd_create(1, 0o2004000));
+            link.fd.set(timerfd_create(crate::sys::CLOCK_MONOTONIC, crate::sys::CLOSE_ON_START_AND_NEVER_WAIT));
             link.on.set(true);
             objc_retain(me);
             link.last.set(ui::now());

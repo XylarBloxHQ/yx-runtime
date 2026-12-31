@@ -2,7 +2,7 @@ use std::path::Path;
 use std::process::exit;
 
 use crate::mac;
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use crate::windows::{kernel, pe, seh, thread};
 
 type Functions = Vec<(String, String, bool)>;
@@ -15,7 +15,7 @@ pub fn run(args: &[String]) -> ! {
     run_windows_program(program, args)
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn run_windows_program(program: &Path, args: &[String]) -> ! {
     kernel::init(args);
     match pe::load(program) {
@@ -27,17 +27,17 @@ fn run_windows_program(program: &Path, args: &[String]) -> ! {
     }
 }
 
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 fn run_windows_program(program: &Path, _args: &[String]) -> ! {
     fail(format!("{}: not a Mac program", program.display()))
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn check_windows_program(program: &Path) -> Result<Functions, String> {
     pe::check(program)
 }
 
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 fn check_windows_program(program: &Path) -> Result<Functions, String> {
     Err(format!("{}: not a Mac program", program.display()))
 }

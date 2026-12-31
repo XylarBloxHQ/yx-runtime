@@ -5,13 +5,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64};
 use std::sync::{Arc, Mutex, Once, Weak};
 
+use crate::host::queue::{self, Event};
 use crate::mac::system::thread_start;
-use crate::sys::{self, EpollEvent};
+use crate::sys;
 
 extern "C" {
-    fn epoll_create1(f: i32) -> i32;
-    fn epoll_ctl(e: i32, op: i32, fd: i32, ev: *const EpollEvent) -> i32;
-    fn epoll_wait(e: i32, ev: *mut EpollEvent, n: i32, ms: i32) -> i32;
     fn inotify_init1(f: i32) -> i32;
     fn inotify_add_watch(fd: i32, p: *const u8, mask: u32) -> i32;
     fn ioctl(fd: i32, r: usize, a: usize) -> i32;
@@ -298,7 +296,7 @@ pub fn moved(pad: &Arc<Pad>, values: &[f32; COUNT]) {
     }
 }
 
-static EPOLL: AtomicI32 = AtomicI32::new(-1);
+static WATCH_QUEUE: AtomicI32 = AtomicI32::new(-1);
 
 pub trait Reader: Send + Sync {
     fn ready(&self);
@@ -313,20 +311,32 @@ pub fn read_with(fd: i32, reader: Weak<dyn Reader>) {
     readers.retain(|x| x.1.strong_count() > 0);
     readers.push((id, reader));
     drop(readers);
-    unsafe {
-        epoll_ctl(EPOLL.load(Relaxed), 1, fd, &EpollEvent { what: 1, id });
-    }
+    queue::update(
+        WATCH_QUEUE.load(Relaxed),
+        fd,
+        Event {
+            what: queue::READ,
+            id,
+        },
+    );
 }
 
 pub fn all() -> Vec<Arc<Pad>> {
     static O: Once = Once::new();
     O.call_once(|| unsafe {
-        let error = epoll_create1(0x80000);
-        EPOLL.store(error, Relaxed);
-        let n = inotify_init1(0x80800);
+        let error = queue::create();
+        WATCH_QUEUE.store(error, Relaxed);
+        let n = inotify_init1(crate::sys::CLOSE_ON_START_AND_NEVER_WAIT);
         let d = CString::new(dirs().1.to_string_lossy().as_bytes()).unwrap();
         inotify_add_watch(n, d.as_ptr() as *const u8, 0x100 | 0x200 | 0x40 | 0x80 | 4);
-        epoll_ctl(error, 1, n, &EpollEvent { what: 1, id: 0 });
+        queue::update(
+            error,
+            n,
+            Event {
+                what: queue::READ,
+                id: 0,
+            },
+        );
         scan();
         std::thread::Builder::new()
             .name("controllers".into())
@@ -339,10 +349,10 @@ pub fn all() -> Vec<Arc<Pad>> {
 
 unsafe fn run(e: i32, inotify: i32) {
     thread_start();
-    let mut events = [EpollEvent::default(); 8];
+    let mut events = [Event::default(); 8];
     let mut b = [0u8; 4096];
     loop {
-        let count = epoll_wait(e, events.as_mut_ptr(), 8, -1);
+        let count = queue::wait(e, &mut events, None);
         if count < 0 {
             if sys::errno() == 4 {
                 continue;
@@ -380,13 +390,13 @@ unsafe fn run(e: i32, inotify: i32) {
                 .find(|p| p.fd == fd || p.extra.contains(&fd))
                 .cloned()
             else {
-                epoll_ctl(e, 2, fd, x);
+                queue::remove(e, fd);
                 continue;
             };
             let k = sys::read(fd, b.as_mut_ptr() as _, 4080);
             if k <= 0 {
                 if k == 0 || sys::errno() != 11 {
-                    epoll_ctl(e, 2, fd, x);
+                    queue::remove(e, fd);
                 }
                 continue;
             }
@@ -576,12 +586,11 @@ unsafe fn open(
     });
     pad.settle();
     for f in std::iter::once(fd).chain(pad.extra.iter().copied()) {
-        epoll_ctl(
-            EPOLL.load(Relaxed),
-            1,
+        queue::update(
+            WATCH_QUEUE.load(Relaxed),
             f,
-            &EpollEvent {
-                what: 1,
+            Event {
+                what: queue::READ,
                 id: f as u32 as u64,
             },
         );

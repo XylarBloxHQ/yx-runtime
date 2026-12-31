@@ -1,4 +1,5 @@
 use std::io::{Read, Write};
+#[cfg(target_os = "linux")]
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixStream};
 use std::time::Duration;
@@ -398,6 +399,7 @@ impl Bus {
                     Some(("path", p)) => SocketAddr::from_pathname(std::ffi::OsStr::new(
                         &*String::from_utf8_lossy(&unescape(p)),
                     )),
+                    #[cfg(target_os = "linux")]
                     Some(("abstract", p)) => SocketAddr::from_abstract_name(unescape(p)),
                     _ => continue,
                 };

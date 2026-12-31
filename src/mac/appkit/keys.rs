@@ -509,7 +509,12 @@ impl Keys {
 
     pub fn timer(&mut self) -> i32 {
         if self.timer < 0 {
-            self.timer = unsafe { timerfd_create(1, 0o2004000) };
+            self.timer = unsafe {
+                timerfd_create(
+                    crate::sys::CLOCK_MONOTONIC,
+                    crate::sys::CLOSE_ON_START_AND_NEVER_WAIT,
+                )
+            };
         }
         self.timer
     }

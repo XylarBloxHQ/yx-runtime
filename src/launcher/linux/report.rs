@@ -5,10 +5,12 @@ use crate::mac::appkit::ui::x11;
 use crate::mac::appkit::{screen, wl};
 use crate::sys;
 
+#[cfg(target_os = "linux")]
 extern "C" {
     fn gnu_get_libc_version() -> *const c_char;
 }
 
+#[cfg(target_os = "linux")]
 pub fn system() -> String {
     let release = fs::read_to_string("/etc/os-release").unwrap_or_default();
     let name = release
@@ -25,6 +27,15 @@ pub fn system() -> String {
     format!(
         "{below}{name}, Linux {}, glibc {libc}, {}",
         kernel.trim(),
+        std::env::consts::ARCH
+    )
+}
+
+#[cfg(target_os = "freebsd")]
+pub fn system() -> String {
+    format!(
+        "{}, {}",
+        sys::freebsd().unwrap_or("FreeBSD"),
         std::env::consts::ARCH
     )
 }

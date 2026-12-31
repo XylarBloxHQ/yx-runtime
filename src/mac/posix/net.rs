@@ -56,17 +56,36 @@ mod c {
         pub kind: c_int,
         pub proto: c_int,
         pub len: u32,
+        #[cfg(target_os = "linux")]
         pub addr: usize,
         pub name: usize,
+        #[cfg(target_os = "freebsd")]
+        pub addr: usize,
         pub next: *mut Info,
     }
 }
 
 type Buf = [u64; 18];
 
+#[cfg(target_os = "linux")]
+const IPV6: i32 = 10;
+#[cfg(target_os = "freebsd")]
+const IPV6: i32 = libc::AF_INET6;
+#[cfg(target_os = "linux")]
+const SOCKET: i32 = 1;
+#[cfg(target_os = "freebsd")]
+const SOCKET: i32 = libc::SOL_SOCKET;
+
+pub(crate) unsafe fn host_family(address: usize) -> i32 {
+    #[cfg(target_os = "linux")]
+    return read_at::<u16>(address) as i32;
+    #[cfg(target_os = "freebsd")]
+    return read_at::<u8>(address + 1) as i32;
+}
+
 fn family_in(f: i32) -> i32 {
     match f {
-        30 => 10,
+        30 => IPV6,
         0..=2 => f,
         _ => -1,
     }
@@ -74,29 +93,34 @@ fn family_in(f: i32) -> i32 {
 
 fn family_out(f: i32) -> i32 {
     match f {
-        10 => 30,
+        IPV6 => 30,
+        #[cfg(target_os = "linux")]
         17 => 18,
         f => f,
     }
 }
 
 unsafe fn addr_in(pointer: usize, count: u32, buffer: &mut Buf) -> (usize, u32) {
-    if pointer == 0 {
+    if pointer == 0 || count < 2 {
         return (0, 0);
     }
     let n = count.min(110);
     let q = buffer.as_mut_ptr() as usize;
     std::ptr::copy_nonoverlapping(pointer as *const u8, q as *mut u8, n as usize);
     let f = family_in(read_at::<u8>(pointer + 1) as i32);
+    let n = if f == IPV6 { n.min(28) } else { n };
+    #[cfg(target_os = "linux")]
     write_at(q, f as u16);
-    (q, if f == 10 { n.min(28) } else { n })
+    #[cfg(target_os = "freebsd")]
+    write_at(q, [n as u8, f as u8]);
+    (q, n)
 }
 
 unsafe fn write_addr(q: usize, count: u32, pointer: usize, cap: usize) {
-    if count < 2 || cap < 2 {
+    if q == 0 || pointer == 0 || count < 2 || cap < 2 {
         return;
     }
-    let f = family_out(read_at::<u16>(q) as i32);
+    let f = family_out(host_family(q));
     std::ptr::copy_nonoverlapping(
         q as *const u8,
         pointer as *mut u8,
@@ -114,6 +138,7 @@ unsafe fn addr_out(buffer: &Buf, count: u32, p: usize, np: *mut u32) {
     *np = count;
 }
 
+#[cfg(target_os = "linux")]
 const MSG: &[(i32, i32)] = &[
     (1, 1),
     (2, 2),
@@ -124,6 +149,19 @@ const MSG: &[(i32, i32)] = &[
     (0x40, 0x100),
     (0x80, 0x40),
     (0x8_0000, 0x4000),
+];
+
+#[cfg(target_os = "freebsd")]
+const MSG: &[(i32, i32)] = &[
+    (1, libc::MSG_OOB),
+    (2, libc::MSG_PEEK),
+    (4, libc::MSG_DONTROUTE),
+    (8, libc::MSG_EOR),
+    (0x10, libc::MSG_TRUNC),
+    (0x20, libc::MSG_CTRUNC),
+    (0x40, libc::MSG_WAITALL),
+    (0x80, libc::MSG_DONTWAIT),
+    (0x8_0000, libc::MSG_NOSIGNAL),
 ];
 
 fn msg_in(flags: i32) -> i32 {
@@ -137,6 +175,21 @@ fn msg_out(f: i32) -> i32 {
     MSG.iter().filter(|x| f & x.1 != 0).map(|x| x.0).sum()
 }
 
+#[cfg(target_os = "freebsd")]
+fn option(level: i32, option: i32) -> Option<(i32, i32)> {
+    match (level, option) {
+        (0xffff, 0x1022 | 0x1082 | 0x1104 | 0x1116) => Some((-2, 0)),
+        (0xffff, 0x1080) => Some((SOCKET, libc::SO_LINGER)),
+        (0xffff, 0x400) => Some((SOCKET, libc::SO_TIMESTAMP)),
+        (0xffff, n) => Some((SOCKET, n)),
+        (41, 61) => Some((41, libc::IPV6_RECVPKTINFO)),
+        (41, 62) => Some((41, libc::IPV6_RECVHOPLIMIT)),
+        (0 | 6 | 17 | 41, n) => Some((level, n)),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn option(l: i32, o: i32) -> Option<(i32, i32)> {
     let find = |to: i32, t: &[(i32, i32)]| {
         t.iter().find(|x| x.0 == o).map(|x| {
@@ -254,14 +307,32 @@ unsafe fn urgent(s: c_int, family: c_int) {
         return;
     }
     let value = 0x80i32;
-    c::setsockopt(s, 0, 1, &raw const value as usize, 4);
-    if family == 10 {
-        c::setsockopt(s, 41, 67, &raw const value as usize, 4);
+    c::setsockopt(
+        s,
+        0,
+        if cfg!(target_os = "freebsd") { 3 } else { 1 },
+        &raw const value as usize,
+        4,
+    );
+    if family == IPV6 {
+        c::setsockopt(
+            s,
+            41,
+            if cfg!(target_os = "freebsd") { 61 } else { 67 },
+            &raw const value as usize,
+            4,
+        );
     }
 }
 
 static ONLY_ADDR: AtomicBool = AtomicBool::new(false);
 
+#[cfg(target_os = "freebsd")]
+fn breaks_receiving(_level: i32, _option: i32) -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
 fn breaks_receiving(level: i32, option: i32) -> bool {
     const TIME_TO_LIVE: (i32, i32) = (0, 12);
     const PACKET_INFO_6: (i32, i32) = (41, 49);
@@ -332,6 +403,7 @@ unsafe fn ctl_out(p: usize, count: usize, o: usize, cap: usize) -> (usize, bool)
     (at.min(cap), false)
 }
 
+#[cfg(target_os = "linux")]
 const AI: &[(i32, i32)] = &[
     (1, 1),
     (2, 2),
@@ -343,6 +415,22 @@ const AI: &[(i32, i32)] = &[
     (0x1000, 0x400),
 ];
 
+#[cfg(target_os = "freebsd")]
+const AI: &[(i32, i32)] = &[
+    (1, libc::AI_PASSIVE),
+    (2, libc::AI_CANONNAME),
+    (4, libc::AI_NUMERICHOST),
+    (0x100, libc::AI_ALL),
+    (0x200, libc::AI_V4MAPPED),
+    (0x400, libc::AI_ADDRCONFIG),
+    (0x800, libc::AI_V4MAPPED),
+    (0x1000, libc::AI_NUMERICSERV),
+];
+
+#[cfg(target_os = "freebsd")]
+const EAI: &[(i32, i32)] = &[];
+
+#[cfg(target_os = "linux")]
 const EAI: &[(i32, i32)] = &[
     (1, -9),
     (2, -3),
@@ -358,6 +446,12 @@ const EAI: &[(i32, i32)] = &[
     (14, -12),
 ];
 
+#[cfg(target_os = "freebsd")]
+fn eai(e: i32) -> i32 {
+    e
+}
+
+#[cfg(target_os = "linux")]
 fn eai(e: i32) -> i32 {
     if e == 0 {
         0
@@ -413,7 +507,7 @@ crate::apis_c! {
         let s = c::socket(family, t, p);
         if s >= 0 && t & 15 == 2 && d != 1 {
             let n = 1i32 << 20;
-            c::setsockopt(s, 1, 8, &raw const n as usize, 4);
+            c::setsockopt(s, SOCKET, if cfg!(target_os = "freebsd") { 0x1002 } else { 8 }, &raw const n as usize, 4);
             urgent(s, family);
         }
         s
@@ -437,7 +531,7 @@ crate::apis_c! {
         let mut b = [0; 18];
         let (a, n) = addr_in(a, n, &mut b);
         let (mut t, mut l) = (0i32, 4);
-        c::getsockopt(f, 1, 3, &raw mut t as usize, &mut l);
+        c::getsockopt(f, SOCKET, if cfg!(target_os = "freebsd") { 0x1008 } else { 3 }, &raw mut t as usize, &mut l);
         far::tie(f, if t == 2 { a } else { 0 });
         c::connect(f, a, n)
     }
@@ -872,11 +966,11 @@ crate::apis_c! {
             hn,
             s,
             sn,
-            [(1, 4), (2, 1), (4, 8), (8, 2), (16, 16)]
+            if cfg!(target_os = "freebsd") { flags & 31 } else { [(1, 4), (2, 1), (4, 8), (8, 2), (16, 16)]
                 .iter()
                 .filter(|x| flags & x.0 != 0)
                 .map(|x| x.1)
-                .sum(),
+                .sum() },
         ))
     }
 

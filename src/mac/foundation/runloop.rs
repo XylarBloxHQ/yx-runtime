@@ -223,7 +223,9 @@ pub struct Loop {
 
 impl Loop {
     fn event(&self) -> i32 {
-        *self.event.get_or_init(|| unsafe { eventfd(0, 0x80800) })
+        *self
+            .event
+            .get_or_init(|| unsafe { eventfd(0, crate::sys::CLOSE_ON_START_AND_NEVER_WAIT) })
     }
 
     fn wake(&self) {

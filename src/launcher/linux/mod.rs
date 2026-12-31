@@ -27,6 +27,7 @@ struct Watched {
 }
 
 extern "C" {
+    #[cfg(target_os = "linux")]
     fn syncfs(file: i32) -> i32;
     fn poll(files: *mut Watched, count: u64, milliseconds: i32) -> i32;
 }
@@ -54,7 +55,10 @@ pub fn explain(_error: &std::io::Error) -> Option<String> {
 pub fn write_to_the_disk(folder: &Path) {
     if let Ok(folder) = File::open(folder) {
         unsafe {
+            #[cfg(target_os = "linux")]
             syncfs(folder.as_raw_fd());
+            #[cfg(target_os = "freebsd")]
+            libc::fsync(folder.as_raw_fd());
         }
     }
 }

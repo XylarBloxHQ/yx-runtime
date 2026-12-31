@@ -2,7 +2,7 @@ mod art;
 mod board;
 mod hardware;
 mod last;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -21,10 +21,10 @@ use std::process::exit;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use art::logo;
 use board::{Act, Board, View, LOOKING, STARTING};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use linux as system;
 #[cfg(target_os = "macos")]
 use macos as system;

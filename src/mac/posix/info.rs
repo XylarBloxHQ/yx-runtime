@@ -71,7 +71,10 @@ pub fn cpu() -> &'static Cpu {
             v.len().max(1) as u32
         };
         let phys = all("physical id");
+        #[cfg(target_os = "linux")]
         let logical = all("processor").len().max(1) as u32;
+        #[cfg(target_os = "freebsd")]
+        let logical = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
         let cores = uniq(
             phys.iter()
                 .zip(all("core id"))
@@ -174,7 +177,25 @@ fn table(f: &str) -> HashMap<String, u64> {
 
 pub fn memory() -> u64 {
     static M: OnceLock<u64> = OnceLock::new();
-    *M.get_or_init(|| table("/proc/meminfo").get("MemTotal").copied().unwrap_or(0))
+    #[cfg(target_os = "linux")]
+    return *M.get_or_init(|| table("/proc/meminfo").get("MemTotal").copied().unwrap_or(0));
+    #[cfg(target_os = "freebsd")]
+    return *M.get_or_init(|| unsafe {
+        let mut bytes = 0u64;
+        let mut len = std::mem::size_of_val(&bytes);
+        let result = libc::sysctlbyname(
+            c"hw.physmem".as_ptr(),
+            (&mut bytes as *mut u64).cast(),
+            &mut len,
+            std::ptr::null(),
+            0,
+        );
+        if result == 0 {
+            bytes
+        } else {
+            0
+        }
+    });
 }
 
 fn own() -> [u64; 5] {

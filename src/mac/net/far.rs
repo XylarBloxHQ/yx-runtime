@@ -53,13 +53,13 @@ unsafe fn addr(a: usize) -> Option<Addr> {
         return None;
     }
     let port = read_at::<u16>(a + 2).to_be();
-    match read_at::<u16>(a) {
+    match crate::mac::posix::net::host_family(a) {
         2 => {
             let mut b = [0; 16];
             b[12..].copy_from_slice(&read_at::<[u8; 4]>(a + 4));
             Some((b, port))
         }
-        10 => Some((read_at(a + 8), port)),
+        10 | 28 => Some((read_at(a + 8), port)),
         _ => None,
     }
 }

@@ -13,7 +13,14 @@ use crate::mac::system::{self, fail, folder_fd, put_stat};
 use crate::sys;
 use crate::util::*;
 
+#[cfg(target_os = "freebsd")]
+#[path = "freebsd_xattr.rs"]
+mod freebsd_xattr;
+
 mod c {
+    #[cfg(target_os = "freebsd")]
+    pub use super::freebsd_xattr::*;
+
     use std::ffi::c_int;
 
     extern "C" {
@@ -23,7 +30,9 @@ mod c {
         pub fn renameat2(d: c_int, p: *const u8, e: c_int, q: *const u8, f: u32) -> c_int;
         pub fn faccessat(d: c_int, p: *const u8, m: c_int, f: c_int) -> c_int;
         pub fn readlinkat(d: c_int, p: *const u8, b: usize, n: usize) -> isize;
+        #[cfg(target_os = "linux")]
         pub fn statfs(p: *const u8, b: *mut [i64; 15]) -> c_int;
+        #[cfg(target_os = "linux")]
         pub fn fstatfs(f: c_int, b: *mut [i64; 15]) -> c_int;
         pub fn utimes(p: *const u8, t: *const [i64; 4]) -> c_int;
         pub fn lutimes(p: *const u8, t: *const [i64; 4]) -> c_int;
@@ -35,8 +44,10 @@ mod c {
         pub fn setrlimit(r: c_int, l: *const [u64; 2]) -> c_int;
         pub fn getenv(n: *const u8) -> usize;
         pub fn getuid() -> u32;
+        #[cfg(target_os = "linux")]
         pub fn getpwuid_r(u: u32, p: *mut [usize; 6], b: usize, n: usize, r: *mut usize) -> c_int;
 
+        #[cfg(target_os = "linux")]
         pub fn getpwnam_r(
             u: *const u8,
             p: *mut [usize; 6],
@@ -45,15 +56,25 @@ mod c {
             r: *mut usize,
         ) -> c_int;
 
+        #[cfg(target_os = "linux")]
         pub fn getxattr(p: *const u8, n: *const u8, v: usize, s: usize) -> isize;
+        #[cfg(target_os = "linux")]
         pub fn lgetxattr(p: *const u8, n: *const u8, v: usize, s: usize) -> isize;
+        #[cfg(target_os = "linux")]
         pub fn fgetxattr(f: c_int, n: *const u8, v: usize, s: usize) -> isize;
+        #[cfg(target_os = "linux")]
         pub fn setxattr(p: *const u8, n: *const u8, v: usize, s: usize, f: c_int) -> c_int;
+        #[cfg(target_os = "linux")]
         pub fn lsetxattr(p: *const u8, n: *const u8, v: usize, s: usize, f: c_int) -> c_int;
+        #[cfg(target_os = "linux")]
         pub fn fsetxattr(d: c_int, n: *const u8, v: usize, s: usize, f: c_int) -> c_int;
+        #[cfg(target_os = "linux")]
         pub fn removexattr(p: *const u8, n: *const u8) -> c_int;
+        #[cfg(target_os = "linux")]
         pub fn lremovexattr(p: *const u8, n: *const u8) -> c_int;
+        #[cfg(target_os = "linux")]
         pub fn fremovexattr(f: c_int, n: *const u8) -> c_int;
+        #[cfg(target_os = "linux")]
         pub fn listxattr(p: *const u8, b: *mut u8, n: usize) -> isize;
         pub fn msync(a: usize, n: usize, f: c_int) -> c_int;
         pub fn mlock(a: usize, n: usize) -> c_int;
@@ -198,7 +219,11 @@ unsafe fn attr(n: *const u8) -> CString {
 }
 
 unsafe fn no_attr(result: isize) -> isize {
-    if result < 0 && sys::errno() == 61 {
+    #[cfg(target_os = "linux")]
+    const NO_ATTRIBUTE: i32 = 61;
+    #[cfg(target_os = "freebsd")]
+    const NO_ATTRIBUTE: i32 = libc::ENOATTR;
+    if result < 0 && sys::errno() == NO_ATTRIBUTE {
         fail(93);
     }
     result
@@ -315,6 +340,7 @@ unsafe extern "C" fn alphasort(a: *const usize, b: *const usize) -> c_int {
     astr((*a + 21) as *const u8).cmp(&astr((*b + 21) as *const u8)) as c_int
 }
 
+#[cfg(target_os = "linux")]
 unsafe extern "C" fn mac_statfs(p: *const u8, o: usize) -> c_int {
     let mut list = [0; 15];
     let result = c::statfs(p, &mut list);
@@ -324,6 +350,7 @@ unsafe extern "C" fn mac_statfs(p: *const u8, o: usize) -> c_int {
     result
 }
 
+#[cfg(target_os = "linux")]
 unsafe extern "C" fn mac_fstatfs(f: c_int, o: usize) -> c_int {
     let mut list = [0; 15];
     let result = c::fstatfs(f, &mut list);
@@ -331,6 +358,57 @@ unsafe extern "C" fn mac_fstatfs(f: c_int, o: usize) -> c_int {
         put_statfs(&list, &sys::path_of(f), o);
     }
     result
+}
+
+#[cfg(target_os = "freebsd")]
+unsafe fn freebsd_statfs(call: impl FnOnce(*mut libc::statfs) -> c_int, out: usize) -> c_int {
+    let mut buffer = std::mem::MaybeUninit::uninit();
+    let result = call(buffer.as_mut_ptr());
+    if result != 0 {
+        return result;
+    }
+    let stat = buffer.assume_init();
+    std::ptr::write_bytes(out as *mut u8, 0, 2168);
+    write_at(out, stat.f_bsize as u32);
+    write_at(out + 4, stat.f_iosize as i32);
+    write_at(
+        out + 8,
+        [
+            stat.f_blocks,
+            stat.f_bfree,
+            stat.f_bavail.max(0) as u64,
+            stat.f_files,
+            stat.f_ffree.max(0) as u64,
+        ],
+    );
+    std::ptr::copy_nonoverlapping(
+        &raw const stat.f_fsid as *const u8,
+        (out + 48) as *mut u8,
+        8,
+    );
+    write_at(out + 60, stat.f_type);
+    write_at(out + 64, stat.f_flags as u32);
+    let put = |text: &[std::ffi::c_char], offset: usize| {
+        std::ptr::copy_nonoverlapping(
+            text.as_ptr().cast::<u8>(),
+            (out + offset) as *mut u8,
+            text.len(),
+        );
+    };
+    put(&stat.f_fstypename, 72);
+    put(&stat.f_mntonname, 88);
+    put(&stat.f_mntfromname, 1112);
+    0
+}
+
+#[cfg(target_os = "freebsd")]
+unsafe extern "C" fn mac_statfs(p: *const u8, out: usize) -> c_int {
+    freebsd_statfs(|s| libc::statfs(p.cast(), s), out)
+}
+
+#[cfg(target_os = "freebsd")]
+unsafe extern "C" fn mac_fstatfs(fd: c_int, out: usize) -> c_int {
+    freebsd_statfs(|s| libc::fstatfs(fd, s), out)
 }
 
 const INVALID: i32 = 22;
@@ -574,6 +652,10 @@ crate::apis_c! {
     }
 
     fn getpwuid_r(u: u32, p: usize, b: usize, n: usize, r: *mut usize) -> c_int {
+        #[cfg(target_os = "freebsd")]
+        return native_passwd(p, r, |out, result| libc::getpwuid_r(u, out, b as *mut _, n, result));
+        #[cfg(target_os = "linux")]
+        {
         let (mut list, mut q) = ([0; 6], 0);
         let error = c::getpwuid_r(u, &mut list, b, n, &mut q);
         *r = 0;
@@ -582,9 +664,15 @@ crate::apis_c! {
             *r = p;
         }
         system::to_mac(error)
+        }
+
     }
 
     fn getpwnam_r(u: *const u8, p: usize, b: usize, n: usize, r: *mut usize) -> c_int {
+        #[cfg(target_os = "freebsd")]
+        return native_passwd(p, r, |out, result| libc::getpwnam_r(u.cast(), out, b as *mut _, n, result));
+        #[cfg(target_os = "linux")]
+        {
         let (mut list, mut q) = ([0; 6], 0);
         let error = c::getpwnam_r(u, &mut list, b, n, &mut q);
         *r = 0;
@@ -593,6 +681,8 @@ crate::apis_c! {
             *r = p;
         }
         system::to_mac(error)
+        }
+
     }
 
     fn getpwuid(u: u32) -> usize {
@@ -655,7 +745,10 @@ crate::apis_c! {
 
     fn listxattr(p: *const u8, b: *mut u8, n: usize, f: c_int) -> isize {
         let mut bytes = vec![0u8; 65536];
+        #[cfg(target_os = "linux")]
         let result = c::listxattr(p, bytes.as_mut_ptr(), bytes.len());
+        #[cfg(target_os = "freebsd")]
+        let result = c::listxattr(p, bytes.as_mut_ptr(), bytes.len(), f & 1 != 0);
         if result < 0 {
             return result;
         }
@@ -942,6 +1035,38 @@ fn zone() -> usize {
         ZONES.lock().unwrap().insert(0, z);
         z
     })
+}
+
+#[cfg(target_os = "freebsd")]
+unsafe fn native_passwd(
+    out: usize,
+    result: *mut usize,
+    lookup: impl FnOnce(*mut libc::passwd, *mut *mut libc::passwd) -> c_int,
+) -> c_int {
+    let mut buffer = std::mem::MaybeUninit::uninit();
+    let mut found = std::ptr::null_mut();
+    let error = lookup(buffer.as_mut_ptr(), &mut found);
+    *result = 0;
+    if error == 0 && !found.is_null() {
+        let p = buffer.assume_init();
+        write_at(out, p.pw_name as usize);
+        write_at(out + 8, p.pw_passwd as usize);
+        write_at(out + 16, [p.pw_uid, p.pw_gid]);
+        write_at(out + 24, p.pw_change as i64);
+        write_at(out + 32, p.pw_class as usize);
+        write_at(out + 40, p.pw_gecos as usize);
+        let directory = if p.pw_uid == libc::getuid() {
+            home()
+        } else {
+            p.pw_dir as usize
+        };
+        write_at(out + 48, directory);
+        write_at(out + 56, p.pw_shell as usize);
+        write_at(out + 64, p.pw_expire as i64);
+        write_at(out + 72, p.pw_fields);
+        *result = out;
+    }
+    system::to_mac(error)
 }
 
 unsafe fn passwd_buffer() -> usize {

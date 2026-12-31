@@ -49,8 +49,11 @@ mod c {
         pub fn setlocale(c: c_int, n: *const u8) -> usize;
         pub fn srandom(s: u32);
 
+        #[cfg_attr(target_os = "freebsd", link_name = "__stdinp")]
         pub static stdin: usize;
+        #[cfg_attr(target_os = "freebsd", link_name = "__stdoutp")]
         pub static stdout: usize;
+        #[cfg_attr(target_os = "freebsd", link_name = "__stderrp")]
         pub static stderr: usize;
     }
 }

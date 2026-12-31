@@ -309,11 +309,16 @@ fn drawable(view: Id) -> Shared {
 }
 
 fn wayland_function(name: &str) -> usize {
-    let symbol = library::symbol(library("libwayland-client.so.0"), name);
+    static CLIENT: OnceLock<usize> = OnceLock::new();
+    static EGL: OnceLock<usize> = OnceLock::new();
+    let symbol = library::symbol(
+        *CLIENT.get_or_init(|| library("libwayland-client.so.0")),
+        name,
+    );
     if symbol != 0 {
         symbol
     } else {
-        library::symbol(library("libwayland-egl.so.1"), name)
+        library::symbol(*EGL.get_or_init(|| library("libwayland-egl.so.1")), name)
     }
 }
 
@@ -580,7 +585,9 @@ impl Pace {
 
         unsafe extern "C" fn done(due: *const AtomicUsize, cb: usize, _: u32) {
             (*due).store(0, Relaxed);
-            c!(wayland_function("wl_proxy_destroy"), (usize) -> (), cb);
+            static DESTROY: OnceLock<usize> = OnceLock::new();
+            let destroy = *DESTROY.get_or_init(|| wayland_function("wl_proxy_destroy"));
+            c!(destroy, (usize) -> (), cb);
         }
 
         static F: OnceLock<[usize; 4]> = OnceLock::new();

@@ -37,13 +37,19 @@ pub fn egl() -> Option<&'static Egl> {
     .as_ref()
 }
 
+fn egl_library() -> usize {
+    static LIBRARY: OnceLock<usize> = OnceLock::new();
+    *LIBRARY.get_or_init(|| library("libEGL.so.1"))
+}
+
 pub unsafe fn egl_symbol(name: &str) -> usize {
-    let lib = library("libEGL.so.1");
+    let lib = egl_library();
     let s = symbol(lib, name);
     if s != 0 {
         return s;
     }
-    let get = symbol(lib, "eglGetProcAddress");
+    static GET_PROC: OnceLock<usize> = OnceLock::new();
+    let get = *GET_PROC.get_or_init(|| symbol(lib, "eglGetProcAddress"));
     if get == 0 {
         return 0;
     }
@@ -71,7 +77,7 @@ impl Egl {
         }
         c!(egl_symbol("eglBindAPI"), (u32) -> u32, 0x30A2);
         let mut egl = Egl {
-            lib: library("libEGL.so.1"),
+            lib: egl_library(),
             dpy,
             cfg: 0,
             visual: None,

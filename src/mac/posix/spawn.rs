@@ -75,10 +75,7 @@ unsafe fn command(p: &str, v: *const usize) -> Option<(CString, Vec<usize>)> {
     if !crate::mac::is_mac(Path::new(p)) {
         return None;
     }
-    let me = std::fs::read_link("/proc/self/exe")
-        .ok()?
-        .to_string_lossy()
-        .into_owned();
+    let me = std::env::current_exe().ok()?.to_string_lossy().into_owned();
 
     let me = CString::new(
         me.strip_suffix(" (deleted)")
@@ -188,14 +185,31 @@ unsafe fn start(
         crate::placeholder!("starting a program in stopped state is not possible, it runs at once");
     }
     let flags = at_.flags;
-    c::posix_spawnattr_setflags(
-        ta,
-        (flags & 15 | if flags & 0x400 != 0 { 0x80 } else { 0 }) as i16,
-    );
+    #[cfg(target_os = "linux")]
+    let native_flags = flags & 15 | if flags & 0x400 != 0 { 0x80 } else { 0 };
+    #[cfg(target_os = "freebsd")]
+    let native_flags = [
+        (1, libc::POSIX_SPAWN_RESETIDS),
+        (2, libc::POSIX_SPAWN_SETPGROUP),
+        (4, libc::POSIX_SPAWN_SETSIGDEF),
+        (8, libc::POSIX_SPAWN_SETSIGMASK),
+    ]
+    .iter()
+    .filter(|(mac, _)| flags & mac != 0)
+    .fold(0, |acc, (_, native)| acc | native);
+    c::posix_spawnattr_setflags(ta, native_flags as i16);
     c::posix_spawnattr_setpgroup(ta, at_.group);
     let set = |m: u32| {
         let mut s = [0u64; 16];
-        s[0] = signal::set_to_linux(m);
+        #[cfg(target_os = "linux")]
+        {
+            s[0] = signal::set_to_linux(m);
+        }
+        #[cfg(target_os = "freebsd")]
+        {
+            // The BSD and Darwin signal numbering agree for this mask.
+            s[0] = m as u64;
+        }
         s
     };
     c::posix_spawnattr_setsigdefault(ta, &set(at_.default));

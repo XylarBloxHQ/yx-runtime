@@ -6,16 +6,15 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use super::{mach, signal};
+use crate::host::queue::{self, Event};
 use crate::mac::system::{fail, to_mac, uptime};
-use crate::sys::{self, EpollEvent};
+use crate::sys;
 use crate::util::*;
 
 mod c {
     use std::ffi::c_int;
 
     extern "C" {
-        pub fn epoll_create1(f: c_int) -> c_int;
-        pub fn epoll_ctl(e: c_int, o: c_int, f: c_int, v: *const super::EpollEvent) -> c_int;
         pub fn timerfd_create(c: c_int, f: c_int) -> c_int;
         pub fn timerfd_settime(f: c_int, g: c_int, n: *const [i64; 4], o: usize) -> c_int;
         pub fn eventfd(v: u32, f: c_int) -> c_int;
@@ -157,21 +156,22 @@ impl KernelQueue {
             .iter()
             .filter(|n| !own(n) && n.event.ident == fd as u64 && n.on && !n.always)
         {
-            want |= if note.event.filter == READ { 0x2001 } else { 4 };
+            want |= if note.event.filter == READ {
+                queue::READ | queue::READ_END
+            } else {
+                queue::WRITE
+            };
             clear &= note.event.flags & CLEAR != 0;
         }
         if want == 0 {
-            c::epoll_ctl(ep, 2, fd, std::ptr::null());
+            queue::remove(ep, fd);
             return 0;
         }
-        let event = EpollEvent {
-            what: want | if clear { 1 << 31 } else { 0 },
+        let event = Event {
+            what: want | if clear { queue::EDGE } else { 0 },
             id: fd as u64,
         };
-        if c::epoll_ctl(ep, 3, fd, &event) == 0 {
-            return 0;
-        }
-        if c::epoll_ctl(ep, 1, fd, &event) == 0 {
+        if queue::rearm(ep, fd, event) == 0 {
             return 0;
         }
         sys::errno()
@@ -179,11 +179,12 @@ impl KernelQueue {
 
     unsafe fn arm_own(&self, ep: i32, i: usize, add: bool) -> i32 {
         let note = &self.notes[i];
-        let event = EpollEvent {
+        let event = Event {
             what: if note.on { 1 } else { 0 },
             id: 1 << 63 | note.id,
         };
-        if c::epoll_ctl(ep, if add { 1 } else { 3 }, note.fd, &event) != 0 {
+        let update = if add { queue::update } else { queue::rearm };
+        if update(ep, note.fd, event) != 0 {
             sys::errno()
         } else {
             0
@@ -194,7 +195,7 @@ impl KernelQueue {
         let notes = self.notes.swap_remove(i);
         if own(&notes) {
             if notes.fd >= 0 {
-                c::epoll_ctl(ep, 2, notes.fd, std::ptr::null());
+                queue::remove(ep, notes.fd);
             }
             drop_note(&notes);
         } else {
@@ -278,10 +279,15 @@ impl KernelQueue {
                 if new {
                     let id = event.ident as i32;
                     let f = match event.filter {
-                        TIMER => {
-                            c::timerfd_create(if event.fflags & 8 != 0 { 0 } else { 1 }, 0x80800)
-                        }
-                        USER => c::eventfd(0, 0x80800),
+                        TIMER => c::timerfd_create(
+                            if event.fflags & 8 != 0 {
+                                0
+                            } else {
+                                crate::sys::CLOCK_MONOTONIC
+                            },
+                            crate::sys::CLOSE_ON_START_AND_NEVER_WAIT,
+                        ),
+                        USER => c::eventfd(0, crate::sys::CLOSE_ON_START_AND_NEVER_WAIT),
                         PROC => match sys::file_for_the_end_of(id) {
                             Ok(file) => file.into_raw_fd(),
                             Err(error) => {
@@ -291,12 +297,12 @@ impl KernelQueue {
                         },
                         PORT => mach::event(event.ident as u32),
                         SIGNAL => {
-                            let f = c::eventfd(0, 0x80800);
+                            let f = c::eventfd(0, crate::sys::CLOSE_ON_START_AND_NEVER_WAIT);
                             signal::watch(id, f);
                             f
                         }
                         VNODE => {
-                            let f = c::inotify_init1(0x80800);
+                            let f = c::inotify_init1(crate::sys::CLOSE_ON_START_AND_NEVER_WAIT);
                             let link = sys::name_of(id).unwrap_or_default();
                             let m = [
                                 (1, 0x400u32),
@@ -628,9 +634,9 @@ unsafe fn run(
             return 0;
         }
         first = false;
-        let mut events = [EpollEvent::default(); 64];
+        let mut events = [Event::default(); 64];
         let room = (m - got).clamp(1, 64);
-        let result = sys::wait_for_events(ep, &mut events[..room], left);
+        let result = queue::wait(ep, &mut events[..room], left);
         if result < 0 {
             return if got > 0 { got as i32 } else { -1 };
         }
@@ -652,7 +658,13 @@ unsafe fn run(
                 }
                 continue;
             }
-            for (f, bits) in [(READ, 0x2019), (WRITE, 0x1c)] {
+            for (f, bits) in [
+                (
+                    READ,
+                    queue::READ | queue::READ_END | queue::ERROR | queue::HANGUP,
+                ),
+                (WRITE, queue::WRITE | queue::ERROR | queue::HANGUP),
+            ] {
                 if what & bits != 0 && got < m {
                     if let Some(i) = g
                         .notes
@@ -675,7 +687,7 @@ unsafe fn run(
 
 crate::apis_c! {
     fn kqueue() -> c_int {
-        let f = c::epoll_create1(0x80000);
+        let f = queue::create();
         if f >= 0 {
             mark(&QUEUE, f);
             KQS.lock()
