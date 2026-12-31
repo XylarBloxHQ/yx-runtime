@@ -287,4 +287,43 @@ mod tests {
         floats(Kind::F32, &numbers, &mut back);
         assert_eq!(back[..12], bytes[..12]);
     }
+    #[test]
+    #[ignore = "needs a sound card"]
+    fn a_real_device_plays_and_records() {
+        const BLOCK: u32 = 256;
+        println!("{:?}", devices());
+        for (kind, input) in [
+            (Kind::F32, false),
+            (Kind::F64, false),
+            (Kind::S16, false),
+            (Kind::F32, true),
+        ] {
+            let spec = Spec {
+                rate: 48000,
+                channels: 2,
+                kind,
+                planar: false,
+                block: BLOCK,
+                input,
+            };
+            let mut sound = Sound::open(&spec, None, None).unwrap();
+            let mut block = vec![0u8; BLOCK as usize * 2 * kind.size()];
+            let mut longest = 0;
+            let mut late = 0;
+            let begun = std::time::Instant::now();
+            for _ in 0..2 * spec.rate / BLOCK {
+                let moved = if input {
+                    sound.record(&mut block)
+                } else {
+                    longest = longest.max(sound.nanoseconds_until_heard());
+                    sound.play(&block)
+                };
+                assert!(!matches!(moved, Moved::Gone));
+                late += matches!(moved, Moved::Late) as u32;
+            }
+            let time = begun.elapsed().as_secs_f64();
+            println!("{kind:?} input {input}: {time:.3} s, waits {longest} ns, late {late}");
+            assert!((1.8..2.2).contains(&time));
+        }
+    }
 }

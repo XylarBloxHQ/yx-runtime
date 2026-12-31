@@ -810,3 +810,26 @@ fn buttons_that_only_have_numbers() {
     assert_eq!(by_number((3, 2)), (3, 3));
     assert_eq!(by_number((3, 16)), (3, 16));
 }
+
+#[cfg(test)]
+#[test]
+#[ignore = "needs a gamepad that is moved"]
+fn a_real_gamepad() {
+    let begun = std::time::Instant::now();
+    let mut before = String::new();
+    while begun.elapsed().as_secs() < 8 {
+        let tell = |pad: &Arc<Pad>| {
+            let values: Vec<_> = (0..COUNT)
+                .filter(|place| pad.get(*place) != 0.0)
+                .map(|place| (place, pad.get(place)))
+                .collect();
+            format!("{} {:?} {} {values:?}", pad.name, pad.kind, pad.layout)
+        };
+        let now = all().iter().map(tell).collect::<Vec<_>>().join("; ");
+        if now != before {
+            println!("{:.1} s: {now}", begun.elapsed().as_secs_f64());
+            before = now;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
