@@ -2534,25 +2534,20 @@ fn locale(name: Option<&str>) -> Id {
     }
 }
 
+fn with_script(language: &str) -> String {
+    match language {
+        "zh-CN" | "zh-SG" | "zh" => language.replacen("zh", "zh-Hans", 1),
+        "zh-TW" | "zh-HK" | "zh-MO" => language.replacen("zh", "zh-Hant", 1),
+        _ => language.into(),
+    }
+}
+
 pub fn languages() -> Vec<String> {
-    let user = Loc::user();
-    let mut list = vec![];
-    if let Ok(line) = std::env::var("LANGUAGE") {
-        list.extend(
-            line.split(':')
-                .filter(|l| !l.is_empty() && *l != "C")
-                .map(|l| l.split('.').next().unwrap().replace('_', "-")),
-        );
+    let wanted = crate::words::wanted_by_the_system();
+    if wanted.is_empty() {
+        return vec!["en-US".into()];
     }
-    let main = if user.country.is_empty() {
-        user.language.clone()
-    } else {
-        format!("{}-{}", user.language, user.country)
-    };
-    if !list.contains(&main) {
-        list.push(main);
-    }
-    list
+    wanted.iter().map(|one| with_script(one)).collect()
 }
 
 crate::apis_c! {

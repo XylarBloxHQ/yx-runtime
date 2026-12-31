@@ -364,9 +364,9 @@ impl Painter<'_, '_> {
     fn numbers(&mut self, numbers: &[(String, String, Option<Action>)]) {
         let mut x = self.left;
         for (number, label, action) in numbers {
-            let first = self.pen.width(14.0, true, number);
-            let second = self.pen.width(13.0, false, label);
-            let wide = first + 5.0 + second;
+            let number_width = self.pen.width(14.0, true, number);
+            let label_width = self.pen.width(13.0, false, label);
+            let wide = number_width + 5.0 + label_width;
             if x > self.left && x + wide > self.left + self.wide {
                 x = self.left;
                 self.y += 22.0;
@@ -377,10 +377,14 @@ impl Painter<'_, '_> {
                 None => false,
             };
             let y = self.y + 16.0;
-            self.pen.text(x, y, 0.0, 14.0, true, number, FULL);
+            let (number_at, label_at) = if label.ends_with(':') {
+                (x + label_width + 5.0, x)
+            } else {
+                (x, x + number_width + 5.0)
+            };
+            self.pen.text(number_at, y, 0.0, 14.0, true, number, FULL);
             let color = if over { FULL } else { SOFT };
-            self.pen
-                .text(x + first + 5.0, y, 0.0, 13.0, false, label, color);
+            self.pen.text(label_at, y, 0.0, 13.0, false, label, color);
             x += wide + 22.0;
         }
         self.y += 24.0;
