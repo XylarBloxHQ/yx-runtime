@@ -47,6 +47,7 @@ open_roblox() {
     echo "The button is $white bright, the page $around, after $((SECONDS - begun)) seconds"
     grep -a "^yx: " "$work/launcher.log" | head -n 5 || true
     "$yx" report
+    [ -z "${PICTURE:-}" ] || cp "$work/page.png" "$PICTURE"
     stop_screen
 }
 
