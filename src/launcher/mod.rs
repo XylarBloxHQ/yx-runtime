@@ -15,6 +15,7 @@ use std::process::exit;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+pub use art::logo;
 use board::{Act, Board, View, LOOKING, STARTING};
 use roblox::Step;
 
@@ -131,11 +132,9 @@ fn show_window(board: &'static Board) -> ! {
     if let View::Failed(_) = board.look().0 {
         exit(1);
     }
-    let desktops = "Plasma (Wayland), GNOME, Hyprland or Sway";
-    eprintln!("yx: this is not a Wayland desktop. yx needs one, such as {desktops}");
     crate::mac::misc::tell(
-        "yx needs a Wayland desktop",
-        &format!("Log out and choose a Wayland session, such as {desktops}."),
+        "yx cannot open its window",
+        "It needs a Wayland or X11 desktop. \"yx check\" in a terminal says what is missing.",
     );
     std::thread::sleep(Duration::from_millis(500));
     exit(1)

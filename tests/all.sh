@@ -40,6 +40,10 @@ start tests/mac/glwin.sh
 start tests/mac/metal.sh
 start tests/mac/metal.sh metalwin
 start tests/mac/sound.sh
+start tests/mac/servers.sh
+start tests/mac/x11.sh
+start env DESK=x11 tests/mac/appkit.sh appkit
+start env DESK=x11 tests/mac/glwin.sh
 for test in tests/local/*.sh; do
     [ ! -f "$test" ] || start "$test"
 done
@@ -49,7 +53,9 @@ done
 wait
 
 start env YX_HEAP=off YX_BAR=off tests/mac/metal.sh
+start env DESK=x11 tests/mac/metal.sh metalwin
 start tests/mac/drivers.sh
+start tests/mac/near.sh
 wait
 
 start tests/mac/pace.sh

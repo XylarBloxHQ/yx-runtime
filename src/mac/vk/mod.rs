@@ -265,6 +265,7 @@ chained! {
         results: *mut i32
     }
     WaylandSurfaceCreateInfoKHR = 1000006000 { flags: u32, display: usize, surface: usize }
+    XlibSurfaceCreateInfoKHR = 1000004000 { flags: u32, display: usize, window: usize }
     SwapchainPresentFenceInfoKHR = 1000275001 { count: u32, fences: *const Handle }
     PresentId2KHR = 1000479001 { count: u32, ids: *const u64 }
     PresentWait2InfoKHR = 1000480002 { id: u64, timeout: u64 }
@@ -482,6 +483,7 @@ funcs! {
     CmdWriteTimestamp2(c: usize, s: u64, q: Handle, i: u32);
     CmdCopyQueryPoolResults(c: usize, q: Handle, at: u32, n: u32, b: Handle, off: u64, stride: u64, f: u32);
     CreateWaylandSurfaceKHR(i: usize, c: Pointer<WaylandSurfaceCreateInfoKHR>, a: usize, o: MutPointer<Handle>) -> i32;
+    CreateXlibSurfaceKHR(i: usize, c: Pointer<XlibSurfaceCreateInfoKHR>, a: usize, o: MutPointer<Handle>) -> i32;
     DestroySurfaceKHR(i: usize, s: Handle, a: usize);
     GetPhysicalDeviceSurfaceSupportKHR(p: usize, f: u32, s: Handle, o: MutPointer<u32>) -> i32;
     GetPhysicalDeviceSurfaceCapabilities2KHR(

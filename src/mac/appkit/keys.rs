@@ -165,10 +165,7 @@ impl Default for Keys {
 }
 
 impl Keys {
-    pub fn load(&mut self, fd: i32, count: usize) {
-        if lib() == 0 {
-            return;
-        }
+    fn prepare(&mut self) {
         unsafe {
             if self.ctx == 0 {
                 self.ctx = xkb!("xkb_context_new", (i32) -> usize, 0);
@@ -188,6 +185,15 @@ impl Keys {
                     self.compose = xkb!("xkb_compose_state_new", (usize, i32) -> usize, t, 0);
                 }
             }
+        }
+    }
+
+    pub fn load(&mut self, fd: i32, count: usize) {
+        if lib() == 0 {
+            return;
+        }
+        self.prepare();
+        unsafe {
             let map = if fd < 0 {
                 xkb!(
                     "xkb_keymap_new_from_names",
@@ -212,6 +218,66 @@ impl Keys {
                 munmap(pointer, count);
                 r
             };
+            self.adopt(map);
+        }
+    }
+
+    pub fn load_for_x11(&mut self, connection: usize, names: &[CString]) {
+        if lib() == 0 {
+            return;
+        }
+        self.prepare();
+        let helper = library("libxkbcommon-x11.so.0");
+        let from = |name| symbol(helper, name);
+        let mut map = 0;
+        unsafe {
+            if connection != 0 && helper != 0 {
+                c!(
+                    from("xkb_x11_setup_xkb_extension"),
+                    (usize, u16, u16, i32, usize, usize, usize, usize) -> i32,
+                    connection,
+                    1,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                );
+                let device = c!(
+                    from("xkb_x11_get_core_keyboard_device_id"),
+                    (usize) -> i32,
+                    connection
+                );
+                if device >= 0 {
+                    map = c!(
+                        from("xkb_x11_keymap_new_from_device"),
+                        (usize, usize, i32, i32) -> usize,
+                        self.ctx,
+                        connection,
+                        device,
+                        0
+                    );
+                }
+            }
+            if map == 0 {
+                let names: [*const i8; 5] = std::array::from_fn(|place| {
+                    names.get(place).map_or(std::ptr::null(), |n| n.as_ptr())
+                });
+                map = xkb!(
+                    "xkb_keymap_new_from_names",
+                    (usize, *const *const i8, i32) -> usize,
+                    self.ctx,
+                    names.as_ptr(),
+                    0
+                );
+            }
+            self.adopt(map);
+        }
+    }
+
+    unsafe fn adopt(&mut self, map: usize) {
+        unsafe {
             if map == 0 {
                 return;
             }
@@ -239,6 +305,14 @@ impl Keys {
     pub fn held(&mut self, l: &[u32]) {
         self.held = l.to_vec();
         self.recount();
+    }
+
+    pub fn holds(&self, code: u32) -> bool {
+        self.held.contains(&code)
+    }
+
+    pub fn all_held(&self) -> Vec<u32> {
+        self.held.clone()
     }
 
     pub fn is_down(&self, mac: u16) -> bool {

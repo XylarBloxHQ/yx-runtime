@@ -8,6 +8,7 @@ yx=$(realpath "${YX:-../../target/release/yx}")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export WLR_RENDERER="${WLR_RENDERER:-gles2}"
+export FLOAT=1
 
 compile_objc glwin.m "$work/glwin"
 cd "$work"

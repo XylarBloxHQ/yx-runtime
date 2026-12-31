@@ -89,10 +89,14 @@ start_screen() {
     [ -x "$sway" ] || cp "$(command -v sway)" "$sway"
 
     SCREEN=$(mktemp -d "${XDG_RUNTIME_DIR:?}/yx-test.XXXXXX")
+    local xwayland=disable
+    [ "${DESK:-wayland}" != x11 ] || xwayland=force
     cat > "$SCREEN/config" <<END
 output HEADLESS-1 mode 1920x1080@200Hz
 default_border none
-xwayland disable
+xwayland $xwayland
+${FLOAT:+for_window [class="yx"] floating enable}
+exec echo "\$DISPLAY" > "$SCREEN/display"
 END
     env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK \
         XDG_RUNTIME_DIR="$SCREEN" \
@@ -110,6 +114,12 @@ END
     XDG_RUNTIME_DIR=$SCREEN
     export WAYLAND_DISPLAY XDG_RUNTIME_DIR
     unset DISPLAY
+    if [ "${DESK:-wayland}" = x11 ]; then
+        wait_until 100 [ -s "$SCREEN/display" ]
+        DISPLAY=$(cat "$SCREEN/display")
+        YX_DESK=x11
+        export DISPLAY YX_DESK
+    fi
 }
 
 stop_screen() {

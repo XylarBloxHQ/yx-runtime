@@ -958,11 +958,10 @@ impl State {
         }
         for present in &command.presents {
             let w = layer::picture(present.0);
-            let (image, sem) = layer::last_use(w);
             if open == 0 {
                 open = record.begin();
             }
-            layout(open, image, 1, 1, 1000001002, 0x1f80, 0);
+            let sem = layer::last_use(open, w);
             self.signals.push(vk::SemaphoreSubmitInfo {
                 semaphore: sem,
                 stages: 0x10000,
@@ -1191,8 +1190,7 @@ unsafe fn submit_loop() {
                         if let Some(sem) = layer::first_use(w) {
                             state.first(c, w, sem);
                         }
-                        let (image, sem) = layer::last_use(w);
-                        layout(c, image, 1, 1, 1000001002, 0x1f80, 0);
+                        let sem = layer::last_use(c, w);
                         vk::EndCommandBuffer(c);
                         state.cbs.push(vk::CommandBufferSubmitInfo {
                             buffer: c,

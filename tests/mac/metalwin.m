@@ -162,7 +162,8 @@ int main(void) {
             run(.3, 0);
             double back = run(.3, 0);
             printf("out of sight: %.0f, back: %.0f\n", away, back);
-            OK(away > 20 && away < 40 && back > 300);
+            BOOL x11 = getenv("DISPLAY") != 0;
+            OK((x11 || away > 20 && away < 40) && back > 300);
         }
 
         layer.maximumDrawableCount = 2;

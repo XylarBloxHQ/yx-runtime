@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use super::appkit;
+use super::appkit::{self, ui::x11};
 use super::objc::{self, ivars, Id, Sel};
 use super::system::uptime;
 use crate::gl::{self, c, library, Egl};
@@ -123,9 +123,14 @@ fn screen() -> Option<&'static Screen> {
         if std::env::var_os("__GL_IGNORE_GLSL_EXT_REQS").is_none() {
             std::env::set_var("__GL_IGNORE_GLSL_EXT_REQS", "1");
         }
-        let wl = connection();
-        let on = if wl != 0 {
-            Egl::start(0x31D8, wl)
+        let desktop = connection();
+        let on = if let Some(desk) = x11::on() {
+            Egl::start(gl::ON_X11, desktop).map(|mut egl| {
+                egl.visual = Some(desk.visual_number());
+                egl
+            })
+        } else if desktop != 0 {
+            Egl::start(gl::ON_WAYLAND, desktop)
         } else {
             None
         };
@@ -154,10 +159,13 @@ fn screen() -> Option<&'static Screen> {
 }
 
 fn connection() -> usize {
-    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+    let there = ["WAYLAND_DISPLAY", "DISPLAY"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some());
+    if !there || !appkit::ui::start() {
         return 0;
     }
-    appkit::wl::lib().map_or(0, |l| l.dpy)
+    appkit::ui::display().unwrap_or(0)
 }
 
 #[derive(Clone, Default)]
@@ -327,6 +335,12 @@ unsafe fn size_of(view: Id) -> (i32, i32) {
     ((rect.w * s).max(1.0) as i32, (rect.h * s).max(1.0) as i32)
 }
 
+unsafe fn destroy_native(native: usize) {
+    if x11::on().is_none() {
+        c!(wayland_function("wl_egl_window_destroy"), (usize) -> (), native);
+    }
+}
+
 impl Drawable {
     unsafe fn fit(&mut self, view: Id, format: &Format, opaque: bool) -> bool {
         let Some(s) = screen() else { return false };
@@ -341,7 +355,9 @@ impl Drawable {
             let (w, h) = surface.size();
             let (w, h) = (w.max(1) as i32, h.max(1) as i32);
             if self.native != 0 && self.opaque == opaque {
-                if (w, h) != (self.w, self.h) {
+                if (w, h) != (self.w, self.h) && x11::on().is_some() {
+                    (self.w, self.h) = (w, h);
+                } else if (w, h) != (self.w, self.h) {
                     c!(
                         wayland_function("wl_egl_window_resize"),
                         (usize, i32, i32, i32, i32) -> (),
@@ -358,13 +374,17 @@ impl Drawable {
             let on = self.on.take();
             self.clear();
             let n = on.as_ref().unwrap();
-            let native = c!(
-                wayland_function("wl_egl_window_create"),
-                (usize, i32, i32) -> usize,
-                n.surface,
-                w,
-                h
-            );
+            let native = if x11::on().is_some() {
+                &raw const n.surface as usize
+            } else {
+                c!(
+                    wayland_function("wl_egl_window_create"),
+                    (usize, i32, i32) -> usize,
+                    n.surface,
+                    w,
+                    h
+                )
+            };
             let a = [0x31DF, 1, 0x3038];
             let a = if s.opaque && opaque {
                 a.as_ptr()
@@ -384,7 +404,7 @@ impl Drawable {
                     "yx: OpenGL cannot draw on this window (error {:#x})",
                     egl_error(s)
                 );
-                c!(wayland_function("wl_egl_window_destroy"), (usize) -> (), native);
+                destroy_native(native);
                 return false;
             }
             let pace = Pace::new(n.surface);
@@ -430,7 +450,7 @@ impl Drawable {
             );
         }
         if self.native != 0 {
-            c!(wayland_function("wl_egl_window_destroy"), (usize) -> (), self.native);
+            destroy_native(self.native);
         }
         (self.surface, self.native) = (0, 0);
         self.on = None;
@@ -453,6 +473,9 @@ struct Pace {
 
 impl Pace {
     unsafe fn new(surface: usize) -> Option<Pace> {
+        if x11::on().is_some() {
+            return None;
+        }
         let d = connection();
         let queue = c!(wayland_function("wl_display_create_queue"), (usize) -> usize, d);
         let proxy = c!(wayland_function("wl_proxy_create_wrapper"), (usize) -> usize, surface);
@@ -677,7 +700,13 @@ impl Ctx {
             return false;
         }
         if on {
-            c!(s.egl.function("eglSwapInterval"), (usize, i32) -> u32, s.egl.dpy, 0);
+            let paced_by_the_driver = x11::on().is_some() && self.interval.load(Relaxed) > 0;
+            c!(
+                s.egl.function("eglSwapInterval"),
+                (usize, i32) -> u32,
+                s.egl.dpy,
+                paced_by_the_driver as i32
+            );
         }
 
         if on && self.bare.swap(false, Relaxed) {
@@ -756,7 +785,14 @@ impl Ctx {
 
     fn set(&self, k: i32, value: i32) -> i32 {
         match k {
-            222 => self.interval.store(value, Relaxed),
+            222 => {
+                self.interval.store(value, Relaxed);
+                if x11::on().is_some() {
+                    unsafe {
+                        self.update();
+                    }
+                }
+            }
             236 => {
                 self.opaque.store(value != 0, Relaxed);
                 unsafe {

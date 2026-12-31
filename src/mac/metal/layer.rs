@@ -5,13 +5,14 @@ use super::resource::*;
 use super::sync::{self, Trash};
 use super::*;
 use crate::mac::appkit;
-use crate::mac::appkit::ui::now;
+use crate::mac::appkit::ui::{now, x11};
 use crate::mac::appkit::wl::Eye;
 
 struct Surf {
     vk: Handle,
-    eye: Mutex<Box<Eye>>,
+    eye: Option<Mutex<Box<Eye>>>,
     unseen: AtomicBool,
+    looked: AtomicU64,
     area: appkit::Surface,
 }
 
@@ -22,6 +23,54 @@ unsafe impl Sync for Surf {}
 impl Drop for Surf {
     fn drop(&mut self) {
         unsafe { vk::DestroySurfaceKHR(gpu().inst, self.vk, 0) }
+    }
+}
+
+impl Surf {
+    unsafe fn new(area: appkit::Surface) -> Result<Surf, i32> {
+        let (inst, mut surface) = (gpu().inst, 0);
+        let on_x11 = x11::on().is_some();
+        let result = if on_x11 {
+            let window = vk::XlibSurfaceCreateInfoKHR {
+                display: area.display,
+                window: area.surface,
+                ..Default::default()
+            };
+            vk::CreateXlibSurfaceKHR(inst, &window, 0, &mut surface)
+        } else {
+            let window = vk::WaylandSurfaceCreateInfoKHR {
+                display: area.display,
+                surface: area.surface,
+                ..Default::default()
+            };
+            vk::CreateWaylandSurfaceKHR(inst, &window, 0, &mut surface)
+        };
+        if result != 0 {
+            return Err(result);
+        }
+        Ok(Surf {
+            vk: surface,
+            eye: (!on_x11).then(|| Mutex::new(Eye::new(area.surface))),
+            unseen: AtomicBool::new(false),
+            looked: AtomicU64::new(0),
+            area,
+        })
+    }
+
+    fn look(&self) {
+        let time = now();
+        if let Some(eye) = &self.eye {
+            let sees = eye.lock().unwrap().sees(time);
+            return self.unseen.store(!sees, Relaxed);
+        }
+        if !self.area.visible() {
+            return self.unseen.store(true, Relaxed);
+        }
+        if time - f64::from_bits(self.looked.load(Relaxed)) > 0.5 {
+            self.looked.store(time.to_bits(), Relaxed);
+            let sees = x11::on().is_none_or(|desk| desk.is_on_the_screen(self.area.surface));
+            self.unseen.store(!sees, Relaxed);
+        }
     }
 }
 
@@ -37,6 +86,8 @@ struct Want {
 
 struct Picture {
     image: Handle,
+    size: vk::Extent2D,
+    drawn_on: Option<(Handle, vk::Extent2D)>,
     tex: Id,
     fresh: bool,
     ready: Handle,
@@ -212,35 +263,20 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
         live.surf = None;
     }
     if live.surf.is_none() {
-        let area = appkit::surface(me)?;
-        let mut h = 0;
-        let result = vk::CreateWaylandSurfaceKHR(
-            g.inst,
-            &vk::WaylandSurfaceCreateInfoKHR {
-                display: area.display,
-                surface: area.surface,
-                ..Default::default()
-            },
-            0,
-            &mut h,
-        );
-        if result != 0 {
-            once!("no Vulkan surface for the window ({result})");
-            return None;
-        }
+        let surf = match Surf::new(appkit::surface(me)?) {
+            Ok(surf) => surf,
+            Err(result) => {
+                once!("no Vulkan surface for the window ({result})");
+                return None;
+            }
+        };
         let mut ok = 0;
-        vk::GetPhysicalDeviceSurfaceSupportKHR(g.phys, 0, h, &mut ok);
+        vk::GetPhysicalDeviceSurfaceSupportKHR(g.phys, 0, surf.vk, &mut ok);
         if ok == 0 {
             once!("the card cannot show pictures in this window");
-            vk::DestroySurfaceKHR(g.inst, h, 0);
             return None;
         }
-        live.surf = Some(Arc::new(Surf {
-            vk: h,
-            eye: Mutex::new(Eye::new(area.surface)),
-            unseen: AtomicBool::new(false),
-            area,
-        }));
+        live.surf = Some(Arc::new(surf));
     }
     let surf = live.surf.clone()?;
     let (w, h) = size(me);
@@ -250,7 +286,7 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
         Ok("on") => Some(true),
         _ => None,
     });
-    let mut want = Want {
+    let want = Want {
         w: w as u32,
         h: h as u32,
         format: layer.format,
@@ -314,11 +350,18 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
     );
     let capabilities = caps.caps;
     let can_wait = id.ok & wait.ok != 0;
-    if want.w < capabilities.min_extent.w || want.h < capabilities.min_extent.h {
+    let extent = if capabilities.extent.w != u32::MAX {
+        capabilities.extent
+    } else {
+        vk::Extent2D {
+            w: want.w.min(capabilities.max_extent.w),
+            h: want.h.min(capabilities.max_extent.h),
+        }
+    };
+    if extent.w == 0 || extent.h == 0 {
         return None;
     }
-    want.w = want.w.min(capabilities.max_extent.w);
-    want.h = want.h.min(capabilities.max_extent.h);
+    let stretched = (extent.w, extent.h) != (want.w, want.h);
     let format = format::format(layer.format)?;
     let mut n = 0;
     vk::GetPhysicalDeviceSurfaceFormatsKHR(g.phys, surf.vk, &mut n, std::ptr::null_mut());
@@ -344,6 +387,7 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
             0
         }
     } & capabilities.usage;
+    let used = if stretched { 2 } else { used };
     let old = live.chain.take();
     let _turn = old.as_ref().map(|o| o.state.lock().unwrap());
     let mut sc = 0;
@@ -354,10 +398,7 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
             surface: surf.vk,
             images: count,
             format: format.vk,
-            extent: vk::Extent2D {
-                w: want.w,
-                h: want.h,
-            },
+            extent,
             layers: 1,
             usage: used,
             transform: capabilities.transform,
@@ -388,6 +429,8 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
         .map(|image| {
             let mut picture = Box::new(Picture {
                 image,
+                size: extent,
+                drawn_on: None,
                 tex: 0,
                 fresh: false,
                 ready: 0,
@@ -401,20 +444,26 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
                 0,
                 &mut picture.shown,
             );
-            picture.tex = swap_texture(
-                image,
-                layer.format,
-                want.w as usize,
-                want.h as usize,
-                used,
-                &raw const *picture as usize,
-            );
+            let swap = &raw const *picture as usize;
+            let (w, h) = (want.w as usize, want.h as usize);
+            if stretched {
+                let (texture, own) = stand_in(layer.format, w, h, swap);
+                let size = vk::Extent2D {
+                    w: want.w,
+                    h: want.h,
+                };
+                picture.tex = texture;
+                picture.drawn_on = Some((own, size));
+            } else {
+                picture.tex = swap_texture(image, layer.format, w, h, used, swap);
+            }
             picture
         })
-        .collect();
-
-    want.w = w as u32;
-    want.h = h as u32;
+        .collect::<Vec<_>>();
+    if pics.iter().any(|picture| picture.tex == 0) {
+        once!("no memory for the window's pictures");
+        return None;
+    }
     let chain = Arc::new(Chain {
         vk: sc,
         surf,
@@ -578,13 +627,72 @@ pub unsafe fn first_use(w: usize) -> Option<Handle> {
     std::mem::take(&mut p.fresh).then_some(p.ready)
 }
 
-pub unsafe fn last_use(w: usize) -> (Handle, Handle) {
-    let p = &*(w as *const Picture);
-    (p.image, p.drawn)
+pub unsafe fn last_use(commands: usize, w: usize) -> Handle {
+    const GENERAL: u32 = 1;
+    const ON_THE_SCREEN: u32 = 1000001002;
+    const COPIES: u64 = 0x1000;
+    const EVERYTHING: u64 = 0x1f80;
+    let picture = &*(w as *const Picture);
+    let Some((own, size)) = picture.drawn_on else {
+        sync::layout(
+            commands,
+            picture.image,
+            1,
+            GENERAL,
+            ON_THE_SCREEN,
+            EVERYTHING,
+            0,
+        );
+        return picture.drawn;
+    };
+    let whole = |size: vk::Extent2D| {
+        [
+            vk::Offset3D::default(),
+            vk::Offset3D {
+                x: size.w as i32,
+                y: size.h as i32,
+                z: 1,
+            },
+        ]
+    };
+    let layers = vk::ImageSubresourceLayers {
+        aspect: 1,
+        level: 0,
+        layer: 0,
+        layers: 1,
+    };
+    sync::layout(commands, own, 1, GENERAL, GENERAL, EVERYTHING, COPIES);
+    sync::layout(commands, picture.image, 1, 0, GENERAL, EVERYTHING, COPIES);
+    vk::CmdBlitImage(
+        commands,
+        own,
+        GENERAL,
+        picture.image,
+        GENERAL,
+        1,
+        &vk::ImageBlit {
+            src: layers,
+            from: whole(size),
+            dst: layers,
+            to: whole(picture.size),
+        },
+        1,
+    );
+    sync::layout(
+        commands,
+        picture.image,
+        1,
+        GENERAL,
+        ON_THE_SCREEN,
+        COPIES,
+        0,
+    );
+    picture.drawn
 }
 
 pub unsafe fn image(w: usize) -> Handle {
-    (*(w as *const Picture)).image
+    let picture = &*(w as *const Picture);
+    picture.drawn_on.map_or(picture.image, |(own, _)| own)
 }
 
 pub unsafe fn show(object: Id, at_: f64, after: f64) {
@@ -612,8 +720,10 @@ pub unsafe fn show(object: Id, at_: f64, after: f64) {
     }
     picture.was_shown = true;
     if chain.want.mode == 0 {
-        let sees = chain.surf.eye.lock().unwrap().sees(now());
-        chain.surf.unseen.store(!sees, Relaxed);
+        chain.surf.look();
+    }
+    if let Some(desk) = x11::on() {
+        desk.stay_awake();
     }
     let fence = vk::SwapchainPresentFenceInfoKHR {
         count: 1,

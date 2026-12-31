@@ -9,6 +9,8 @@ use super::wl::{self, *};
 use crate::sys::*;
 use crate::wl_req;
 
+pub mod x11;
+
 #[derive(Debug, Clone)]
 pub enum Raw {
     Motion {
@@ -109,9 +111,28 @@ pub struct Area {
     resizes: AtomicU32,
     alive: AtomicBool,
     taken: AtomicBool,
+    visible: AtomicBool,
 }
 
 impl Area {
+    fn new(surface: usize, mhz: u32) -> Arc<Area> {
+        Arc::new(Area {
+            surface,
+            w: Default::default(),
+            h: Default::default(),
+            scale: Default::default(),
+            mhz: AtomicU32::new(mhz),
+            resizes: Default::default(),
+            alive: AtomicBool::new(true),
+            taken: Default::default(),
+            visible: AtomicBool::new(true),
+        })
+    }
+
+    pub fn visible(&self) -> bool {
+        self.visible.load(Acquire)
+    }
+
     pub fn size(&self) -> (u32, u32) {
         (self.w.load(Acquire), self.h.load(Acquire))
     }
@@ -136,6 +157,9 @@ impl Area {
 
 impl Drop for Area {
     fn drop(&mut self) {
+        if let Some(desk) = x11::on() {
+            return desk.destroy(self.surface);
+        }
         wl::destroy(self.surface, wl_surface::Request::destroy as u32);
         wl::flush();
     }
@@ -181,6 +205,9 @@ struct Buffer {
 
 impl Drop for Buffer {
     fn drop(&mut self) {
+        if let Some(desk) = x11::on() {
+            return desk.free_picture(self.id);
+        }
         wl::destroy(self.id, wl_buffer::Request::destroy as u32);
         unsafe {
             munmap(self.map as *mut c_void, self.len);
@@ -200,6 +227,7 @@ pub struct Win {
     content: usize,
     pub w: i32,
     pub h: i32,
+    exact: Option<(u32, u32)>,
     pub x: i32,
     pub y: i32,
     next: (i32, i32, [bool; 4]),
@@ -229,6 +257,9 @@ impl Drop for Part {
     fn drop(&mut self) {
         self.area.alive.store(false, Release);
         self.area.resizes.fetch_add(1, Release);
+        if let Some(desk) = x11::on() {
+            return desk.hide(self.area.surface);
+        }
         wl::destroy(self.view, 0);
         wl::destroy(self.sub, wl_subsurface::Request::destroy as u32);
     }
@@ -355,13 +386,23 @@ pub fn now() -> f64 {
     t[0] as f64 + t[1] as f64 / 1e9
 }
 
-pub fn start() -> bool {
-    if wl::lib().is_none() {
-        return false;
+pub fn display() -> Option<usize> {
+    match x11::on() {
+        Some(desk) => Some(desk.pictures()),
+        None => wl::lib().map(|lib| lib.dpy),
     }
+}
 
-    static S: Once = Once::new();
-    S.call_once(|| {
+pub fn start() -> bool {
+    static STARTED: Once = Once::new();
+    STARTED.call_once(|| {
+        if wl::lib().is_none() {
+            match x11::desk() {
+                Some(desk) => x11::start(desk),
+                None => eprintln!("yx: no Wayland or X11 desktop found, so no window can open"),
+            }
+            return;
+        }
         let registry = wl::registry();
         with(|u| u.reg = registry);
         wl::listen(registry, on_registry, 0);
@@ -375,7 +416,7 @@ pub fn start() -> bool {
         });
         wl::flush();
     });
-    true
+    wl::is_loaded()
 }
 
 unsafe fn on_registry(_: usize, reg: usize, op: u32, a: &[u64; 20]) {
@@ -648,7 +689,8 @@ impl Ui {
         if free {
             w.free = (nw, nh);
         }
-        if full {
+        if w.exact.is_some() {
+        } else if full {
             (w.x, w.y) = (first.x, first.y);
         } else {
             w.x = w.x.min(first.x + first.w - nw).max(first.x);
@@ -663,7 +705,8 @@ impl Ui {
                 hidden,
             });
         }
-        if (nw, nh) != (w.w, w.h) || !w.ready {
+        let other = w.exact.is_some_and(|size| size != w.area.size());
+        if (nw, nh) != (w.w, w.h) || other || !w.ready {
             (w.w, w.h) = (nw, nh);
             w.apply();
             if w.ready {
@@ -699,6 +742,9 @@ impl Ui {
     }
 
     pub fn set_icon(&mut self, key: usize, name: &str) {
+        if let (Some(desk), Some(w)) = (x11::on(), self.win(key)) {
+            return desk.icon(w.area.surface);
+        }
         if self.globals.icon == 0 {
             return;
         }
@@ -721,6 +767,10 @@ impl Ui {
     }
 
     pub fn raise(&mut self, key: usize, token: &str) {
+        let time = self.serial;
+        if let (Some(desk), Some(w)) = (x11::on(), self.win(key)) {
+            return desk.raise(w.area.surface, time);
+        }
         let activation = self.globals.activation;
         if activation == 0 || token.is_empty() {
             return;
@@ -763,6 +813,9 @@ impl Ui {
         w.owner = owner;
         let area = w.area.clone();
         if !area.taken.swap(true, AcqRel) {
+            if let Some(desk) = x11::on() {
+                desk.taken(area.surface);
+            }
             w.content = wl::make(
                 content,
                 wp_content_type_manager_v1::Request::get_surface_content_type as u32,
@@ -787,11 +840,26 @@ impl Ui {
             self.globals.sub,
             self.globals.viewporter,
         );
-        if sub == 0 || at.2 <= 0 || at.3 <= 0 {
+        if sub == 0 && x11::on().is_none() || at.2 <= 0 || at.3 <= 0 {
             return None;
         }
         let w = self.win(win).filter(|w| w.ready)?;
-        if !w.parts.iter().any(|p| p.key == key) {
+        let new = !w.parts.iter().any(|p| p.key == key);
+        if let (true, Some(desk)) = (new, x11::on()) {
+            let area = Area::new(desk.child(w.area.surface), w.area.mhz.load(Relaxed));
+            area.taken.store(gpu, Release);
+            if gpu {
+                desk.taken(area.surface);
+            }
+            w.parts.push(Part {
+                key,
+                area,
+                sub: 0,
+                view: 0,
+                at: (0, 0, 0, 0),
+                buffers: vec![],
+            });
+        } else if new {
             let surface = wl::make(
                 c,
                 wl_compositor::Request::create_surface as u32,
@@ -820,16 +888,8 @@ impl Ui {
                 &wp_viewport::I as *const _ as usize,
                 &[0u32.into(), surface.into()],
             );
-            let area = Arc::new(Area {
-                surface,
-                w: Default::default(),
-                h: Default::default(),
-                scale: Default::default(),
-                mhz: AtomicU32::new(w.area.mhz.load(Relaxed)),
-                resizes: Default::default(),
-                alive: AtomicBool::new(true),
-                taken: AtomicBool::new(gpu),
-            });
+            let area = Area::new(surface, w.area.mhz.load(Relaxed));
+            area.taken.store(gpu, Release);
             w.parts.push(Part {
                 key,
                 area,
@@ -871,6 +931,9 @@ impl Ui {
         w.parts.clear();
         w.area.alive.store(false, Release);
         w.area.resizes.fetch_add(1, Release);
+        if let Some(desk) = x11::on() {
+            desk.hide(w.area.surface);
+        }
         for p in [w.idle, w.content, w.frac, w.view, w.deco, w.top, w.xdg] {
             wl::destroy(p, 0);
         }
@@ -882,6 +945,37 @@ impl Ui {
 }
 
 impl Win {
+    fn new(wish: &Wish, area: Arc<Area>, output: &Output, scale: u32) -> Win {
+        Win {
+            key: wish.key,
+            area,
+            xdg: 0,
+            top: 0,
+            deco: 0,
+            view: 0,
+            frac: 0,
+            idle: 0,
+            content: 0,
+            w: wish.w,
+            h: wish.h,
+            exact: None,
+            x: output.x + ((output.w - wish.w) / 2).max(0),
+            y: output.y + ((output.h - wish.h) / 2).max(0),
+            next: (0, 0, [false; 4]),
+            free: (wish.w, wish.h),
+            full: false,
+            max: false,
+            active: false,
+            hidden: false,
+            ready: false,
+            buffers: vec![],
+            on: vec![],
+            scale,
+            owner: 0,
+            parts: vec![],
+        }
+    }
+
     pub fn taken(&self) -> bool {
         self.area.taken.load(Acquire)
     }
@@ -902,6 +996,9 @@ impl Win {
             }
         }
         parts.at = at;
+        if let Some(desk) = x11::on() {
+            desk.place(parts.area.surface, (at.0, at.1), new);
+        }
         let area = &parts.area;
         if area.size() != new || area.scale.load(Relaxed) != s {
             area.w.store(new.0, Release);
@@ -919,14 +1016,19 @@ impl Win {
 
     fn apply(&mut self) {
         let area = &self.area;
-        area.w.store(pixels(self.w, self.scale), Release);
-        area.h.store(pixels(self.h, self.scale), Release);
+        let near = (pixels(self.w, self.scale), pixels(self.h, self.scale));
+        let (w, h) = self.exact.unwrap_or(near);
+        area.w.store(w, Release);
+        area.h.store(h, Release);
         area.scale.store(self.scale, Relaxed);
         area.resizes.fetch_add(1, Release);
         wl_req!(self.view, wp_viewport.set_destination, self.w, self.h);
     }
 
     pub fn title(&self, text: &str) {
+        if let Some(desk) = x11::on() {
+            return desk.title(self.area.surface, text);
+        }
         wl_req!(
             self.top,
             xdg_toplevel.set_title,
@@ -935,11 +1037,17 @@ impl Win {
     }
 
     pub fn limits(&self, min: (i32, i32), max: (i32, i32)) {
+        if let Some(desk) = x11::on() {
+            return desk.limits(self.area.surface, min, max);
+        }
         wl_req!(self.top, xdg_toplevel.set_min_size, min.0, min.1);
         wl_req!(self.top, xdg_toplevel.set_max_size, max.0, max.1);
     }
 
     pub fn fullscreen(&self, on: bool) {
+        if let Some(desk) = x11::on() {
+            return desk.fullscreen(self.area.surface, on);
+        }
         if on {
             wl_req!(self.top, xdg_toplevel.set_fullscreen, 0u32);
         } else {
@@ -948,6 +1056,9 @@ impl Win {
     }
 
     pub fn maximise(&self, on: bool) {
+        if let Some(desk) = x11::on() {
+            return desk.maximise(self.area.surface, on);
+        }
         if on {
             wl_req!(self.top, xdg_toplevel.set_maximized);
         } else {
@@ -956,6 +1067,9 @@ impl Win {
     }
 
     pub fn border(&self, on: bool) {
+        if let Some(desk) = x11::on() {
+            return desk.border(self.area.surface, on);
+        }
         wl_req!(
             self.deco,
             zxdg_toplevel_decoration_v1.set_mode,
@@ -964,6 +1078,9 @@ impl Win {
     }
 
     pub fn minimise(&self) {
+        if let Some(desk) = x11::on() {
+            return desk.minimise(self.area.surface);
+        }
         wl_req!(self.top, xdg_toplevel.set_minimized);
     }
 
@@ -976,6 +1093,12 @@ impl Win {
             return false;
         }
         (self.w, self.h) = (w, h);
+        if let Some(desk) = x11::on() {
+            let size = (pixels(w, self.scale), pixels(h, self.scale));
+            desk.resize(self.area.surface, size);
+            self.exact = Some(size);
+            (self.next.0, self.next.1) = (w, h);
+        }
         self.apply();
         true
     }
@@ -1007,6 +1130,11 @@ fn send(
     };
     let buffer = &mut buffers[i];
     buffer.fill(pic);
+    if let Some(desk) = x11::on() {
+        desk.show(s, buffer.id);
+        super::door::shown();
+        return true;
+    }
     buffer.busy = true;
     wl_req!(s, wl_surface.attach, buffer.id, 0, 0);
     wl_req!(s, wl_surface.damage_buffer, 0, 0, w, h);
@@ -1017,6 +1145,16 @@ fn send(
 
 impl Buffer {
     fn new(shm: usize, w: i32, h: i32, key: usize) -> Option<Buffer> {
+        if let Some(desk) = x11::on() {
+            return Some(Buffer {
+                id: desk.new_picture(w, h),
+                map: 0,
+                len: 0,
+                busy: false,
+                w,
+                h,
+            });
+        }
         let len = (w * h * 4) as usize;
         let (fd, map) = unsafe {
             let fd = memfd_create(c"yx".as_ptr(), 1);
@@ -1063,6 +1201,12 @@ impl Buffer {
     }
 
     fn fill(&mut self, pic: &[u32]) {
+        if let Some(desk) = x11::on() {
+            if pic.len() >= (self.w * self.h) as usize {
+                desk.fill(self.id, pic, self.w, self.h);
+            }
+            return;
+        }
         unsafe {
             std::ptr::copy_nonoverlapping(
                 pic.as_ptr(),
@@ -1090,6 +1234,10 @@ pub fn open(o: Wish) -> bool {
         return false;
     }
     let ok = with(|ui| {
+        if let Some(desk) = x11::on() {
+            ui.open_on_x11(desk, &o);
+            return true;
+        }
         let globals = &ui.globals;
         if globals.compositor == 0 || globals.window_manager == 0 || globals.shm == 0 {
             return false;
@@ -1168,43 +1316,9 @@ pub fn open(o: Wish) -> bool {
         } else {
             (outputs.factor() * 120.0).round() as u32
         };
-        let area = Arc::new(Area {
-            surface,
-            w: Default::default(),
-            h: Default::default(),
-            scale: Default::default(),
-            mhz: AtomicU32::new(outputs.mhz as u32),
-            resizes: Default::default(),
-            alive: AtomicBool::new(true),
-            taken: Default::default(),
-        });
-        let w = Win {
-            key,
-            area,
-            xdg,
-            top,
-            deco,
-            view,
-            frac,
-            idle: 0,
-            content: 0,
-            w: o.w,
-            h: o.h,
-            x: outputs.x + ((outputs.w - o.w) / 2).max(0),
-            y: outputs.y + ((outputs.h - o.h) / 2).max(0),
-            next: (0, 0, [false; 4]),
-            free: (o.w, o.h),
-            full: false,
-            max: false,
-            active: false,
-            hidden: false,
-            ready: false,
-            buffers: vec![],
-            on: vec![],
-            scale,
-            owner: 0,
-            parts: vec![],
-        };
+        let area = Area::new(surface, outputs.mhz as u32);
+        let mut w = Win::new(&o, area, &outputs, scale);
+        (w.xdg, w.top, w.deco, w.view, w.frac) = (xdg, top, deco, view, frac);
         w.title(o.title);
         w.limits(o.min, o.max);
         if o.full {
@@ -1241,7 +1355,12 @@ pub fn show_part(win: usize, key: usize, pic: &[u32], w: i32, h: i32) -> bool {
         let shm = ui.globals.shm;
         ui.win(win)
             .and_then(|x| x.parts.iter_mut().find(|p| p.key == key))
-            .is_none_or(|p| send(&mut p.buffers, p.area.surface, shm, win, pic, w, h))
+            .is_none_or(|p| {
+                if let Some(desk) = x11::on() {
+                    desk.cut_out(p.area.surface, pic, w, h);
+                }
+                send(&mut p.buffers, p.area.surface, shm, win, pic, w, h)
+            })
     });
     wl::flush();
     r
@@ -1618,6 +1737,16 @@ impl Ui {
 
     fn update_lock(&mut self) {
         let mouse = &mut self.mouse;
+        if let Some(desk) = x11::on() {
+            if mouse.free || mouse.lock != 0 || mouse.over == 0 || mouse.over != self.focus {
+                return;
+            }
+            if let Some(w) = self.wins.iter().find(|w| w.key == mouse.over) {
+                mouse.locked = desk.hold_mouse(w.area.surface);
+                mouse.lock = mouse.locked as usize;
+            }
+            return;
+        }
         if mouse.free
             || mouse.lock != 0
             || mouse.over == 0
@@ -1664,6 +1793,14 @@ impl Ui {
             return;
         }
         let window = self.wins.iter().find(|w| w.key == mouse.over);
+        if let Some(desk) = x11::on() {
+            if let Some(w) = window {
+                desk.free_mouse(w.area.surface, mouse.pos);
+            }
+            mouse.real = mouse.pos;
+            (mouse.lock, mouse.locked) = (0, false);
+            return;
+        }
         wl_req!(
             mouse.lock,
             zwp_locked_pointer_v1.set_cursor_position_hint,
@@ -1694,7 +1831,12 @@ impl Ui {
             let j = mouse.jump.unwrap_or_default();
             mouse.jump = Some((j.0 + d.0, j.1 + d.1, now()));
         }
-        if mouse.lock != 0 {
+        if let Some(desk) = x11::on() {
+            if mouse.lock == 0 {
+                desk.warp(w.area.surface, to);
+                mouse.real = to;
+            }
+        } else if mouse.lock != 0 {
             wl_req!(
                 mouse.lock,
                 zwp_locked_pointer_v1.set_cursor_position_hint,
@@ -1748,6 +1890,14 @@ impl Ui {
             self.cursor.clone()
         };
         let mouse = &mut self.mouse;
+        if let Some(desk) = x11::on() {
+            let window = self.wins.iter().find(|w| w.key == mouse.over);
+            if let (Some(w), true) = (window, mouse.shown.as_ref() != Some(&want)) {
+                desk.show_cursor(w.area.surface, &want);
+                mouse.shown = Some(want);
+            }
+            return;
+        }
         if mouse.proxy == 0 || mouse.over == 0 || mouse.shown.as_ref() == Some(&want) {
             return;
         }
@@ -1809,6 +1959,9 @@ impl Ui {
 
     pub fn start_move(&mut self, key: usize) {
         let (s, n) = (self.globals.seat, self.serial);
+        if let (Some(desk), Some(w)) = (x11::on(), self.win(key)) {
+            return desk.start_move(w.area.surface);
+        }
         if let Some(w) = self.win(key) {
             wl_req!(w.top, xdg_toplevel.move_, s, n);
         }
@@ -2054,6 +2207,10 @@ pub fn set_clipboard(text: String) {
     with(|ui| {
         ui.clip.text = text;
         ui.clip.count += 1;
+        if let Some(desk) = x11::on() {
+            ui.clip.mine = desk.offer(ui.serial);
+            return;
+        }
         let listen = wl::listen(
             wl::make(
                 ui.globals.data,
@@ -2076,6 +2233,7 @@ pub fn set_clipboard(text: String) {
 pub fn has_text() -> bool {
     with(|ui| {
         ui.clip.mine != 0
+            || x11::on().is_some_and(|desk| desk.has_text())
             || ui
                 .clip
                 .offers
@@ -2096,6 +2254,9 @@ pub fn clipboard() -> Option<String> {
         let clip = &ui.clip;
         if clip.mine != 0 {
             return Err(Some(clip.text.clone()));
+        }
+        if let Some(desk) = x11::on() {
+            return Err(desk.paste(ui.serial));
         }
         let Some(offers) = clip
             .offers

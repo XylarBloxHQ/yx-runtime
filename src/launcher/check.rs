@@ -1,14 +1,13 @@
-use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
 use std::process::exit;
 
 use crate::gl::library;
+use crate::mac::appkit::ui::x11;
+use crate::mac::appkit::wl;
 use crate::mac::media::decode;
 use crate::mac::metal;
 
-const NEEDED: [(&str, &str); 7] = [
+const NEEDED: [(&str, &str); 6] = [
     ("libcurl.so.4", "network"),
-    ("libwayland-client.so.0", "windows"),
     ("libxkbcommon.so.0", "keyboard"),
     ("libfreetype.so.6", "text"),
     ("libfontconfig.so.1", "fonts"),
@@ -16,14 +15,26 @@ const NEEDED: [(&str, &str); 7] = [
     ("libvulkan.so.1", "graphics"),
 ];
 
-const USEFUL: [(&str, &str); 7] = [
+const USEFUL: [(&str, &str); 6] = [
     ("libturbojpeg.so.0", "JPEG pictures"),
     ("libwebp.so.7", "WebP pictures"),
     ("libpipewire-0.3.so.0", "sound"),
     ("libasound.so.2", "sound without PipeWire"),
     ("libEGL.so.1", "graphics on older cards"),
     ("libOpenGL.so.0", "graphics on older cards"),
+];
+
+const WAYLAND: [(&str, &str); 2] = [
+    ("libwayland-client.so.0", "windows"),
     ("libwayland-egl.so.1", "graphics on older cards"),
+];
+
+const X11: [(&str, &str); 5] = [
+    ("libX11.so.6", "windows"),
+    ("libXi.so.6", "turning the camera"),
+    ("libXrandr.so.2", "screens"),
+    ("libXcursor.so.1", "mouse pointers"),
+    ("libXext.so.6", "windows on top"),
 ];
 
 const LIBRARY_MISSING: i32 = 1;
@@ -45,18 +56,32 @@ fn all_there(libraries: &[(&str, &str)]) -> bool {
         == 0
 }
 
-fn wayland_answers() -> bool {
-    let screen = std::env::var_os("WAYLAND_DISPLAY").unwrap_or("wayland-0".into());
-    let folder = std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default();
-    UnixStream::connect(PathBuf::from(folder).join(screen)).is_ok()
+fn desktop() -> Option<(&'static str, &'static [(&'static str, &'static str)])> {
+    if wl::lib().is_some() {
+        Some(("Wayland desktop", &WAYLAND))
+    } else if x11::desk().is_some() {
+        Some(("X11 desktop", &X11))
+    } else {
+        None
+    }
+}
+
+fn says_x11() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some()
 }
 
 pub fn run() -> ! {
-    let needed = all_there(&NEEDED);
+    let desktop = desktop();
+    let (name, libraries) = desktop.unwrap_or(if says_x11() {
+        ("X11 desktop", &X11)
+    } else {
+        ("Wayland or X11 desktop", &WAYLAND)
+    });
+    let needed = all_there(&NEEDED) & all_there(libraries);
     let useful = all_there(&USEFUL);
     let video = say(decode::plays_video(), "libavcodec.so.59 to 63", "video");
 
-    let desktop = say(wayland_answers(), "Wayland desktop", "windows");
+    let desktop = say(desktop.is_some(), name, "windows");
     let card = metal::card_name();
     let purpose = "graphics card for Vulkan";
     say(card.is_some(), card.as_deref().unwrap_or("none"), purpose);
@@ -71,7 +96,7 @@ pub fn run() -> ! {
         exit(LIBRARY_MISSING)
     }
     if !desktop {
-        println!("The libraries are there. yx needs a Wayland session to open its window.");
+        println!("The libraries are there. yx needs a Wayland or X11 desktop to open its window.");
         exit(NO_DESKTOP_OR_CARD)
     }
     if card.is_none() {

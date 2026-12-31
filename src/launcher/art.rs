@@ -107,6 +107,14 @@ fn faces() -> Vec<Face> {
 }
 
 pub fn icon(size: i32) -> Vec<u8> {
+    codec::to_png(&drawn_icon(size))
+}
+
+pub fn logo(size: i32) -> Vec<u32> {
+    drawn_icon(size).pixels
+}
+
+fn drawn_icon(size: i32) -> Pic {
     let mut picture = Pic::new(size, size);
     let canvas = Canvas::on_pixels(&mut picture.pixels, size, size);
     let mut pen = Pen::new(&canvas, size as f64 / ICON);
@@ -123,7 +131,7 @@ pub fn icon(size: i32) -> Vec<u8> {
         pen.shape(&Path(steps.collect()), mix(BACK, FULL, face.light));
     }
     drop(pen);
-    codec::to_png(&picture)
+    picture
 }
 
 pub fn vector_icon() -> String {

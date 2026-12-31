@@ -35,11 +35,15 @@ macro_rules! c {
 
 pub(crate) use c;
 
+pub const ON_WAYLAND: u32 = 0x31D8;
+pub const ON_X11: u32 = 0x31D5;
+
 #[derive(Clone)]
 pub struct Egl {
     lib: usize,
     pub dpy: usize,
     pub cfg: usize,
+    pub visual: Option<i32>,
 }
 
 pub fn egl() -> Option<&'static Egl> {
@@ -102,10 +106,15 @@ impl Egl {
             lib: library("libEGL.so.1"),
             dpy,
             cfg: 0,
+            visual: None,
         };
         egl.cfg = egl.choose(&[
             0x3033,
-            if platform == 0x31D8 { 4 } else { 1 },
+            if matches!(platform, ON_WAYLAND | ON_X11) {
+                4
+            } else {
+                1
+            },
             0x3040,
             8,
             0x3024,
@@ -126,6 +135,9 @@ impl Egl {
     }
 
     pub unsafe fn choose(&self, a: &[i32]) -> Option<usize> {
+        if let Some(visual) = self.visual {
+            return self.choose_for(a, visual);
+        }
         let (mut cfg, mut k) = (0usize, 0i32);
         (c!(
             self.function("eglChooseConfig"),
@@ -138,6 +150,43 @@ impl Egl {
         ) != 0
             && k > 0)
             .then_some(cfg)
+    }
+
+    unsafe fn choose_for(&self, wishes: &[i32], visual: i32) -> Option<usize> {
+        const ALPHA: i32 = 0x3021;
+        const VISUAL: i32 = 0x302E;
+        const MOST: usize = 256;
+        let mut without_alpha = wishes.to_vec();
+        for wish in without_alpha.chunks_exact_mut(2) {
+            if wish[0] == ALPHA {
+                wish[1] = 0;
+            }
+        }
+        [wishes.to_vec(), without_alpha].iter().find_map(|wishes| {
+            let (mut configs, mut count) = ([0usize; MOST], 0i32);
+            c!(
+                self.function("eglChooseConfig"),
+                (usize, *const i32, *mut usize, i32, *mut i32) -> u32,
+                self.dpy,
+                wishes.as_ptr(),
+                configs.as_mut_ptr(),
+                MOST as i32,
+                &mut count
+            );
+            let found = &configs[..count.max(0) as usize];
+            found.iter().copied().find(|config| {
+                let mut value = 0;
+                c!(
+                    self.function("eglGetConfigAttrib"),
+                    (usize, usize, i32, *mut i32) -> u32,
+                    self.dpy,
+                    *config,
+                    VISUAL,
+                    &mut value
+                );
+                value == visual
+            })
+        })
     }
 
     pub fn function(&self, n: &str) -> usize {

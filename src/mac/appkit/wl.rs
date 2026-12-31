@@ -3,6 +3,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering::*;
 use std::sync::OnceLock;
 
+use super::ui::x11;
 use crate::gl::{c, library, symbol};
 use crate::util::*;
 
@@ -262,15 +263,16 @@ static L: OnceLock<Option<Lib>> = OnceLock::new();
 
 pub fn lib() -> Option<&'static Lib> {
     L.get_or_init(|| {
+        if std::env::var("YX_DESK").as_deref() == Ok("x11") {
+            return None;
+        }
         let lib = library("libwayland-client.so.0");
         if lib == 0 {
-            eprintln!("yx: libwayland-client.so.0 was not found, so no window can open");
             return None;
         }
         let f = |n| symbol(lib, n);
         let dpy = unsafe { c!(f("wl_display_connect"), (usize) -> usize, 0) };
         if dpy == 0 {
-            eprintln!("yx: no Wayland desktop found, so no window can open");
             return None;
         }
         Some(Lib {
@@ -395,10 +397,13 @@ pub fn registry() -> usize {
 }
 
 pub fn is_loaded() -> bool {
-    matches!(L.get(), Some(Some(_)))
+    matches!(L.get(), Some(Some(_))) || x11::on().is_some()
 }
 
 pub fn flush() {
+    if let Some(desk) = x11::on() {
+        return desk.flush();
+    }
     if let Some(Some(lib)) = L.get() {
         unsafe {
             c!(lib.flush, (usize) -> i32, lib.dpy);
@@ -407,12 +412,18 @@ pub fn flush() {
 }
 
 pub fn roundtrip() {
+    if let Some(desk) = x11::on() {
+        return desk.round();
+    }
     unsafe {
         c!(loaded().roundtrip, (usize) -> i32, loaded().dpy);
     }
 }
 
 pub fn connection_fd() -> i32 {
+    if let Some(desk) = x11::on() {
+        return desk.connection_fd();
+    }
     unsafe {
         c!(
             symbol(loaded().lib, "wl_display_get_fd"),
@@ -454,6 +465,9 @@ fn lost() -> ! {
 }
 
 pub fn before_sleep() -> bool {
+    if let Some(desk) = x11::on() {
+        return !desk.events();
+    }
     let lib = loaded();
     if unsafe { c!(lib.prepare, (usize) -> i32, lib.dpy) } != 0 {
         pending();
@@ -465,6 +479,12 @@ pub fn before_sleep() -> bool {
 }
 
 pub fn after_sleep(readable: bool) {
+    if let Some(desk) = x11::on() {
+        if readable {
+            desk.events();
+        }
+        return;
+    }
     let lib = loaded();
     unsafe {
         if readable {

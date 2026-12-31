@@ -501,6 +501,23 @@ pub unsafe fn swap_texture(
     ))
 }
 
+pub unsafe fn stand_in(format: usize, w: usize, h: usize, swap: usize) -> (Id, Handle) {
+    let texture = new_texture(&TexDesc {
+        format,
+        width: w,
+        height: h,
+        usage: 5,
+        storage: 2,
+        ..Default::default()
+    });
+    if texture == 0 {
+        return (0, 0);
+    }
+    let tex = &mut *data_of::<Tex>(texture);
+    (*tex.track).swap = swap;
+    (texture, tex.image)
+}
+
 unsafe fn view(me: Id, desc: TexDesc, level: usize, slice: usize) -> Id {
     let texture = &*data_of::<Tex>(me);
     let Some(f) = format(desc.format) else {

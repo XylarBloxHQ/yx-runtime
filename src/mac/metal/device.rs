@@ -75,6 +75,7 @@ unsafe fn instance(check: bool) -> Result<usize, String> {
     for e in [
         "VK_KHR_surface",
         "VK_KHR_wayland_surface",
+        "VK_KHR_xlib_surface",
         "VK_KHR_get_surface_capabilities2",
         if newer {
             "VK_KHR_surface_maintenance1"

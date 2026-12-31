@@ -81,7 +81,7 @@ pub fn surface(view_or_layer: Id) -> Option<Surface> {
         }
     })?;
     Some(Surface {
-        display: wl::lib()?.dpy,
+        display: ui::display()?,
         surface: area.surface,
         area,
     })
