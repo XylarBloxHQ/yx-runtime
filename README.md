@@ -90,7 +90,7 @@ On any other system, build it like on Gentoo, from `git clone` on. It needs Rust
 
 Measured on one PC: Ryzen 7 7800X3D, RTX 5050, 16 GB of RAM, 1920×1080. Yours will differ.
 
-**Start** (middle of 16 starts, Roblox already installed)
+**Start** (the middle of 8 starts for the launcher and 16 for Roblox, which was already installed)
 
 | | After |
 |---|---|
@@ -109,13 +109,13 @@ Measured on one PC: Ryzen 7 7800X3D, RTX 5050, 16 GB of RAM, 1920×1080. Yours w
 
 The last two lines come from single short sessions of 12 and 36 seconds, so take them as a first look. Without a limit, Roblox draws as many pictures as the PC can, so processor and card work hard. "Screen" in the launcher stops at your screen's own rate and saves both.
 
-**Compared with others**, on the same PC with the same Roblox, from the start command to the sign-in page:
+**Compared with others**, on the same PC with the same Roblox (0.751), from the start command to the sign-in page. Times are the middle of 16 starts with yx and 7 with Quadra:
 
 | | yx 0.1.0 | Quadra (December 2026) |
 |---|---|---|
 | Sign-in page is there after | 0.8 s | 9.6 s |
-| RAM there, all processes together | 571 MB | 1322 MB |
-| Processor there | 5 % of a core | 6 % of a core |
+| RAM there, all processes together | 0.6 GB | 1.3 GB |
+| Processor there | 5 % of a core | 6 to 7 % of a core |
 
 Fps in games have not been compared yet, and neither has Sober. Both will be added here when they are measured.
 
