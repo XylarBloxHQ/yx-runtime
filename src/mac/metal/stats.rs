@@ -204,10 +204,11 @@ impl Tally {
         } else {
             format!(" card={card:.4} slow={waited:.3}")
         };
+        let heat = crate::heat::share_since_the_last_question().unwrap_or(0.0);
         eprintln!(
             "yx: numbers: minutes={minutes:.2} pictures={pictures:.1} low={low:.1}{of_the_card} \
              processors={processors:.2} memory={megabytes:.0} size={wide}x{high} \
-             sharpness={percent}"
+             sharpness={percent} hot={heat:.2}"
         );
         self.say_where();
     }

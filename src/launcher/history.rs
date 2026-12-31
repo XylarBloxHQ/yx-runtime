@@ -27,6 +27,9 @@ pub struct Session {
     pub level: u32,
     pub few_effects: bool,
     pub limited: bool,
+    pub hot: f64,
+    pub opengl: bool,
+    pub tried: bool,
 }
 
 fn words(line: &str) -> HashMap<&str, &str> {
@@ -46,9 +49,22 @@ fn size(words: &HashMap<&str, &str>) -> [u32; 2] {
     [wide, high].map(|side| side.parse().unwrap_or(0))
 }
 
-pub fn start_line(level: u32, few_effects: bool, limited: bool) -> String {
-    let [few, limited] = [few_effects, limited].map(|value| value as u32);
-    format!("{START}level={level} few={few} limited={limited}\n")
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Start {
+    pub level: u32,
+    pub few_effects: bool,
+    pub limited: bool,
+    pub opengl: bool,
+    pub tried: bool,
+}
+
+impl Start {
+    pub fn line(self) -> String {
+        let level = self.level;
+        let [few, limited] = [self.few_effects, self.limited].map(|value| value as u32);
+        let [opengl, tried] = [self.opengl, self.tried].map(|value| value as u32);
+        format!("{START}level={level} few={few} limited={limited} opengl={opengl} tried={tried}\n")
+    }
 }
 
 pub fn session_in(log: &str) -> Option<Session> {
@@ -61,6 +77,8 @@ pub fn session_in(log: &str) -> Option<Session> {
             session.level = number(&words, "level") as u32;
             session.few_effects = number(&words, "few") > 0.0;
             session.limited = number(&words, "limited") > 0.0;
+            session.opengl = number(&words, "opengl") > 0.0;
+            session.tried = number(&words, "tried") > 0.0;
         }
         let Some(rest) = line.strip_prefix(NUMBERS) else {
             continue;
@@ -72,6 +90,7 @@ pub fn session_in(log: &str) -> Option<Session> {
         add(&mut session.low, "low");
         add(&mut session.card_was_slow, "slow");
         add(&mut session.processors, "processors");
+        add(&mut session.hot, "hot");
         add(&mut card, "card");
         without_card |= !words.contains_key("card");
         session.minutes += minutes;
@@ -87,6 +106,7 @@ pub fn session_in(log: &str) -> Option<Session> {
         &mut session.low,
         &mut session.card_was_slow,
         &mut session.processors,
+        &mut session.hot,
         &mut card,
     ] {
         *value /= session.minutes;
@@ -104,7 +124,7 @@ impl Session {
         format!(
             "ended={} universe={} minutes={:.1} pictures={:.1} low={:.1}{card} slow={:.2} \
              processors={:.2} memory={:.0} size={wide}x{high} sharpness={} level={} few={} \
-             limited={} name={}",
+             limited={} hot={:.2} opengl={} tried={} name={}",
             self.ended,
             self.universe,
             self.minutes,
@@ -117,6 +137,9 @@ impl Session {
             self.level,
             self.few_effects as u32,
             self.limited as u32,
+            self.hot,
+            self.opengl as u32,
+            self.tried as u32,
             self.name.replace('\n', " ")
         )
     }
@@ -141,6 +164,9 @@ impl Session {
             level: number(&words, "level") as u32,
             few_effects: number(&words, "few") > 0.0,
             limited: number(&words, "limited") > 0.0,
+            hot: number(&words, "hot"),
+            opengl: number(&words, "opengl") > 0.0,
+            tried: number(&words, "tried") > 0.0,
         })
     }
 }
@@ -259,11 +285,18 @@ mod tests {
 
     #[test]
     fn the_start_line_is_read_back() {
-        let log = start_line(4, true, false) + "yx: numbers: minutes=2 pictures=60 low=50\n";
+        let start = Start {
+            level: 4,
+            few_effects: true,
+            opengl: true,
+            tried: true,
+            ..Start::default()
+        };
+        let log = start.line() + "yx: numbers: minutes=2 pictures=60 low=50 hot=0.25\n";
         let session = session_in(&log).unwrap();
-        assert_eq!(
-            (session.level, session.few_effects, session.limited),
-            (4, true, false)
-        );
+        assert_eq!((session.level, session.hot), (4, 0.25));
+        assert!(session.few_effects && session.opengl && session.tried);
+        assert!(!session.limited);
+        assert_eq!(Session::read(&session.line()), Some(session));
     }
 }

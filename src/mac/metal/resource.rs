@@ -192,7 +192,7 @@ impl Tex {
             ..Default::default()
         };
         if vk::CreateImageView(gpu().dev, &i, 0, &mut h) != 0 {
-            eprintln!("yx: Metal: no view of a render target");
+            eprintln!("yx: Vulkan: no view of a render target");
         }
         views.push((key, h));
         h

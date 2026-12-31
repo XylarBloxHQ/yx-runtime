@@ -155,6 +155,11 @@ fn play(painter: &mut Painter, shown: &Shown) {
     painter.box_with(None, right);
     graph::draw(painter, &shown.past.games, right);
     painter.y = y + BOX_HEIGHT;
+    if let Some(tip) = shown.tips.first() {
+        let row = rect(x, painter.y + 8.0, painter.wide, 28.0);
+        painter.short_tip(Spot::Tab(Tab::Speed), row, tip);
+        painter.y += 22.0;
+    }
 }
 
 fn name_of(mode: Mode) -> String {
@@ -177,10 +182,14 @@ fn picked_box(painter: &mut Painter, shown: &Shown, x: f64, top: f64, wide: f64)
         painter
             .pen
             .text(x, top + 56.0, 0.0, 14.0, false, &text, TEXT);
+        painter.meter(rect(x, top + 67.0, wide, 7.0), 0);
         return;
     };
     let settings = &shown.settings;
     let headline = match picked.choice {
+        Some(_) if settings.mode == Mode::Fps && picked.level() > 0 => {
+            say!("Few effects, view {} of 10", picked.level())
+        }
         Some(_) if picked.level() > 0 => say!("Graphics {} of 10", picked.level()),
         Some(_) => say!("Roblox's own automatic graphics"),
         None => say!("Graphics from Roblox's menu"),
@@ -200,8 +209,14 @@ fn picked_box(painter: &mut Painter, shown: &Shown, x: f64, top: f64, wide: f64)
         facts.push((say!("Aims at"), format!("{:.0} fps", picked.goal())));
     }
     let mut y = top + 82.0;
+    if picked.choice.is_some() {
+        painter.meter(rect(x, top + 67.0, wide, 7.0), picked.level());
+        y += 14.0;
+    }
     for (name, value) in &facts {
-        painter.pen.text(x, y, 0.0, 13.0, false, name, SOFT);
+        let room = wide - painter.pen.width(13.0, false, value) - 10.0;
+        let name = painter.pen.fitted(13.0, false, name, room);
+        painter.pen.text(x, y, 0.0, 13.0, false, &name, SOFT);
         painter.pen.text(x + wide, y, 1.0, 13.0, false, value, TEXT);
         y += 20.0;
     }
@@ -229,16 +244,27 @@ fn graphics(painter: &mut Painter, shown: &Shown) {
     let mode = |mode: Mode, about: String| {
         card(Act::Mode(mode), settings.mode == mode, name_of(mode), about)
     };
+    let auto = mode(
+        Mode::Auto,
+        say!(
+            "The best choice for most. yx measures your PC and learns from your games: smooth first, \
+             then as pretty as it gets."
+        ),
+    );
+    let picked = shown.picked.as_ref().filter(|_| auto.chosen);
+    let level = picked.map_or(0, |picked| picked.level());
+    let now = picked.map_or(String::new(), |picked| {
+        say!(
+            "Now: graphics {} of 10, sharpness {} %, for {} fps.",
+            picked.level(),
+            picked.percent(settings),
+            format!("{:.0}", picked.goal())
+        )
+    });
+    painter.wide_card(&auto, if level > 0 { &now } else { "" }, level);
     painter.cards(
-        3,
+        2,
         &[
-            mode(
-                Mode::Auto,
-                say!(
-                    "The best choice for most. yx measures your PC and learns from your games: \
-                     smooth first, then as pretty as it gets."
-                ),
-            ),
             mode(
                 Mode::Quality,
                 say!(

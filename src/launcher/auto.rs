@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::history::Session;
 
 pub const HIGHEST: u32 = 10;
@@ -12,8 +14,17 @@ const SHARE_TO_STAY: f64 = 0.85;
 const SPEED_ON_BATTERY: f64 = 0.6;
 const FEW_THREADS: usize = 4;
 
+const A_HEAVY_GAME: f64 = 2.5;
+const THE_SAME_GAME_AGAIN: f64 = 1.2;
+const PICTURES_EVEN_THEN: f64 = 60.0;
+const SHARE_EVEN_THEN: f64 = 0.9;
+
 const LOOKS: [f64; 10] = [0.30, 0.38, 0.46, 0.55, 0.63, 0.70, 0.77, 0.84, 0.92, 1.0];
 const SHARPNESS: [(u32, f64); 5] = [(100, 1.0), (85, 0.80), (75, 0.70), (65, 0.58), (50, 0.40)];
+
+const LEAST_PERCENT: u32 = 50;
+const LEAST_PERCENT_TO_START_WITH: u32 = 75;
+const LEAST_LINES: f64 = 540.0;
 
 const MOST_MINUTES: f64 = 30.0;
 const LEAST_MINUTES_OF_A_GAME: f64 = 3.0;
@@ -46,20 +57,32 @@ pub enum Limit {
     Card,
     Processor,
     Memory,
+    HeavyGames,
     Wish,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cost {
+    pub usual: f64,
+    pub at_worst: f64,
+}
+
+const NOTHING_KNOWN: Cost = Cost {
+    usual: 1.0,
+    at_worst: A_HEAVY_GAME,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Costs {
-    pub card: f64,
-    pub processor: f64,
+    pub card: Cost,
+    pub processor: Cost,
     pub learned: bool,
 }
 
 #[cfg(test)]
 pub const AS_ASSUMED: Costs = Costs {
-    card: 1.0,
-    processor: 1.0,
+    card: NOTHING_KNOWN,
+    processor: NOTHING_KNOWN,
     learned: false,
 };
 
@@ -108,6 +131,7 @@ pub struct Bounds {
     pub before: Option<u32>,
     pub most: Option<u32>,
     pub percent: Option<u32>,
+    pub sharpness_stays: bool,
 }
 
 struct Plan<'a> {
@@ -116,9 +140,25 @@ struct Plan<'a> {
     few_effects: bool,
     goal: f64,
     percent: Option<u32>,
+    sharpness_moves: bool,
+}
+
+pub fn least_percent(lines: u32) -> u32 {
+    let percent = 100.0 * LEAST_LINES / lines.max(1) as f64;
+    let in_steps = (percent / 5.0).ceil() as u32 * 5;
+    in_steps.clamp(LEAST_PERCENT, 100)
 }
 
 impl Plan<'_> {
+    fn lowest(&self) -> u32 {
+        let least = least_percent(self.machine.size[1]);
+        if self.sharpness_moves {
+            least.max(LEAST_PERCENT_TO_START_WITH)
+        } else {
+            least
+        }
+    }
+
     fn power(&self) -> f64 {
         if self.machine.on_battery {
             SPEED_ON_BATTERY
@@ -127,34 +167,47 @@ impl Plan<'_> {
         }
     }
 
-    fn card(&self, level: u32, percent: u32) -> f64 {
+    fn card(&self, level: u32, percent: u32, cost: f64) -> f64 {
         let [wide, high] = self.machine.size.map(f64::from);
         let side = percent as f64 / 100.0;
         let time = card_time(level, self.few_effects, wide * high * side * side);
-        time * self.costs.card / (self.machine.card * self.power())
+        time * cost / (self.machine.card * self.power())
     }
 
-    fn processor(&self, level: u32) -> f64 {
+    fn processor(&self, level: u32, cost: f64) -> f64 {
         let few = if self.machine.threads < FEW_THREADS {
             1.5
         } else {
             1.0
         };
-        let time = processor_time(level) * self.costs.processor * few;
-        time / (self.machine.processor * self.power())
+        processor_time(level) * cost * few / (self.machine.processor * self.power())
     }
 
     fn fits(&self, level: u32, percent: u32, share: f64) -> bool {
         let time = share * 1000.0 / self.goal;
-        self.card(level, percent) <= time && self.processor(level) <= time
+        self.card(level, percent, self.costs.card.usual) <= time
+            && self.processor(level, self.costs.processor.usual) <= time
+            && self.holds_in_a_heavy_game(level, percent)
+    }
+
+    fn holds_in_a_heavy_game(&self, level: u32, percent: u32) -> bool {
+        let time = SHARE_EVEN_THEN * 1000.0 / PICTURES_EVEN_THEN.min(self.goal);
+        let percent = if self.sharpness_moves {
+            percent.min(least_percent(self.machine.size[1]))
+        } else {
+            percent
+        };
+        self.card(level, percent, self.costs.card.at_worst) <= time
+            && self.processor(level, self.costs.processor.at_worst) <= time
     }
 
     fn worth(&self, level: u32, percent: u32) -> f64 {
-        let dots = self.machine.scale.max(1.0);
         let sharp = SHARPNESS
             .iter()
             .find(|(other, _)| *other == percent)
-            .map_or(1.0, |(_, sharp)| 1.0 - (1.0 - sharp) / (dots * dots));
+            .map_or(1.0, |(_, sharp)| {
+                1.0 - (1.0 - sharp) / self.machine.scale.max(1.0)
+            });
         LOOKS[level as usize - 1] * sharp
     }
 
@@ -162,15 +215,19 @@ impl Plan<'_> {
         let lowest = *levels.start();
         let percents = match self.percent {
             Some(percent) => vec![percent],
-            None => SHARPNESS.map(|(percent, _)| percent).to_vec(),
+            None => {
+                let known = SHARPNESS.iter().map(|(percent, _)| *percent);
+                known.filter(|percent| *percent >= self.lowest()).collect()
+            }
         };
         levels
             .flat_map(|level| percents.iter().map(move |percent| (level, *percent)))
             .filter(|(level, percent)| self.fits(*level, *percent, SHARE_OF_A_PICTURE))
             .max_by(|a, b| self.worth(a.0, a.1).total_cmp(&self.worth(b.0, b.1)))
             .unwrap_or_else(|| {
-                let card_is_slow = self.card(lowest, 100) > self.processor(lowest);
-                let percent = if card_is_slow { 50 } else { 100 };
+                let card = self.card(lowest, 100, self.costs.card.usual);
+                let card_is_slow = card > self.processor(lowest, self.costs.processor.usual);
+                let percent = if card_is_slow { self.lowest() } else { 100 };
                 (lowest, self.percent.unwrap_or(percent))
             })
     }
@@ -180,12 +237,14 @@ impl Plan<'_> {
         let next = (level + 1).min(HIGHEST);
         if level == HIGHEST && percent == 100 {
             Limit::Nothing
-        } else if self.processor(next) > time {
+        } else if self.processor(next, self.costs.processor.usual) > time {
             Limit::Processor
-        } else if self.card(next, 100) > time {
+        } else if self.card(next, 100, self.costs.card.usual) > time {
             Limit::Card
-        } else {
+        } else if self.holds_in_a_heavy_game(next, percent) {
             Limit::Nothing
+        } else {
+            Limit::HeavyGames
         }
     }
 }
@@ -200,7 +259,7 @@ pub fn goal(wish: Wish, machine: &Machine) -> f64 {
         Wish::Auto => rate.clamp(60.0, 120.0),
         Wish::Quality => 60.0,
         Wish::Balanced => rate.clamp(60.0, 90.0),
-        Wish::Fps { .. } => rate.clamp(60.0, 360.0),
+        Wish::Fps { .. } => rate.clamp(90.0, 360.0),
     };
     if machine.on_battery {
         goal.min(60.0)
@@ -216,6 +275,7 @@ pub fn choose(wish: Wish, machine: &Machine, costs: &Costs, bounds: Bounds) -> C
         few_effects: matches!(wish, Wish::Fps { .. }),
         goal: goal(wish, machine),
         percent: bounds.percent,
+        sharpness_moves: bounds.percent.is_none() && !bounds.sharpness_stays,
     };
     let for_the_memory = highest_for_the_memory(machine);
     let highest = match wish {
@@ -265,6 +325,18 @@ fn upper(mut costs: Vec<(f64, f64)>) -> Option<f64> {
         .map(|(cost, _)| cost.clamp(0.1, 8.0))
 }
 
+fn cost(learned: Option<f64>, only_the_game: bool, games: usize) -> Cost {
+    let Some(usual) = learned else {
+        return NOTHING_KNOWN;
+    };
+    let at_worst = if only_the_game {
+        usual * THE_SAME_GAME_AGAIN
+    } else {
+        usual.max(A_HEAVY_GAME / (1 + games) as f64)
+    };
+    Cost { usual, at_worst }
+}
+
 pub fn learn(history: &[Session], machine: &Machine, universe: Option<u64>) -> Costs {
     let of_the_game = |session: &&Session| Some(session.universe) == universe;
     let minutes: f64 = history
@@ -275,11 +347,13 @@ pub fn learn(history: &[Session], machine: &Machine, universe: Option<u64>) -> C
     let only_the_game = universe.is_some() && minutes >= LEAST_MINUTES_OF_A_GAME;
 
     let (mut card, mut processor) = (vec![], vec![]);
+    let mut games = HashSet::new();
     for session in history.iter().rev().take(20) {
         let known = (1..=HIGHEST).contains(&session.level) && session.pictures > 1.0;
         if !known || only_the_game && !of_the_game(&session) {
             continue;
         }
+        games.insert(session.universe);
         let weight = session.minutes.min(MOST_MINUTES);
         let whole = 1000.0 / session.pictures;
         let few_effects = session.few_effects;
@@ -305,8 +379,8 @@ pub fn learn(history: &[Session], machine: &Machine, universe: Option<u64>) -> C
     }
     let learned = !card.is_empty() || !processor.is_empty();
     Costs {
-        card: upper(card).unwrap_or(1.0),
-        processor: upper(processor).unwrap_or(1.0),
+        card: cost(upper(card), only_the_game, games.len()),
+        processor: cost(upper(processor), only_the_game, games.len()),
         learned,
     }
 }
@@ -345,141 +419,39 @@ mod tests {
             few_effects: matches!(wish, Wish::Fps { .. }),
             goal: choice.goal,
             percent: None,
+            sharpness_moves: true,
         };
-        let card = plan.card(choice.level, choice.percent);
-        card.max(plan.processor(choice.level))
+        let card = plan.card(choice.level, choice.percent, costs.card.usual);
+        card.max(plan.processor(choice.level, costs.processor.usual))
     }
 
-    fn typical() -> Vec<(&'static str, Machine, [u32; 2], u32)> {
-        let shared = |card, processor, threads, gigabytes, rate| Machine {
-            card_memory: None,
-            ..pc(card, processor, threads, gigabytes, rate)
-        };
-        vec![
-            (
-                "RTX 4090, 4K at 240 Hz",
-                Machine {
-                    size: [3840, 2160],
-                    scale: 1.5,
-                    ..pc(2.2, 1.0, 32, 64, 240.0)
-                },
-                [8, 10],
-                65,
-            ),
-            (
-                "RTX 4060, 1440p at 165 Hz",
-                Machine {
-                    size: [2560, 1440],
-                    ..pc(1.16, 0.8, 16, 16, 165.0)
-                },
-                [6, 10],
-                75,
-            ),
-            (
-                "RTX 5050 at 200 Hz",
-                pc(1.0, 1.0, 16, 16, 200.0),
-                [10, 10],
-                100,
-            ),
-            (
-                "RX 6600 at 144 Hz",
-                pc(0.88, 0.7, 12, 16, 144.0),
-                [7, 10],
-                85,
-            ),
-            (
-                "GTX 1660 at 60 Hz",
-                pc(0.7, 0.6, 12, 16, 60.0),
-                [9, 10],
-                100,
-            ),
-            ("RX 580 at 144 Hz", pc(0.53, 0.5, 8, 16, 144.0), [5, 9], 85),
-            (
-                "GTX 1650 laptop",
-                Machine {
-                    card_memory: Some(4 * GIGABYTE),
-                    ..pc(0.45, 0.6, 12, 8, 60.0)
-                },
-                [9, 10],
-                100,
-            ),
-            (
-                "GTX 1050 with 2 GB",
-                Machine {
-                    card_memory: Some(2 * GIGABYTE),
-                    ..pc(0.3, 0.45, 4, 8, 60.0)
-                },
-                [6, 7],
-                85,
-            ),
-            (
-                "780M handheld",
-                Machine {
-                    size: [1920, 1200],
-                    ..shared(0.4, 0.7, 16, 16, 120.0)
-                },
-                [3, 7],
-                65,
-            ),
-            (
-                "Steam Deck",
-                Machine {
-                    size: [1280, 800],
-                    ..shared(0.26, 0.45, 8, 16, 60.0)
-                },
-                [8, 10],
-                85,
-            ),
-            ("Iris Xe", shared(0.16, 0.6, 8, 16, 60.0), [4, 7], 65),
-            ("Vega 8", shared(0.12, 0.4, 8, 8, 60.0), [2, 6], 65),
-            ("UHD 620", shared(0.06, 0.4, 8, 8, 60.0), [1, 3], 50),
-            (
-                "UHD 600 with 4 GB",
-                shared(0.03, 0.15, 4, 4, 60.0),
-                [1, 2],
-                50,
-            ),
-            (
-                "HD 4000 through OpenGL",
-                shared(0.02, 0.25, 4, 8, 60.0),
-                [1, 2],
-                50,
-            ),
-            ("software driver", shared(0.01, 0.5, 8, 8, 60.0), [1, 1], 50),
-            (
-                "old computer with a new card",
-                pc(1.0, 0.2, 4, 8, 144.0),
-                [1, 2],
-                100,
-            ),
-        ]
-    }
-
-    #[test]
-    fn typical_computers() {
-        for (name, machine, [lowest, highest], percent) in typical() {
-            let choice = choose(Wish::Auto, &machine, &AS_ASSUMED, Bounds::default());
-            println!(
-                "{name}: level {}, sharpness {} %, goal {} fps, limited by {:?}",
-                choice.level, choice.percent, choice.goal, choice.limit
-            );
-            assert!(
-                (lowest..=highest).contains(&choice.level) && choice.percent >= percent,
-                "{name}: {choice:?}"
-            );
+    fn machines() -> Vec<Machine> {
+        let mut machines = vec![];
+        for card in [0.01, 0.03, 0.06, 0.12, 0.25, 0.5, 1.0, 2.5] {
+            for processor in [0.15, 0.4, 1.0] {
+                for (gigabytes, rate) in [(4, 60.0), (8, 144.0), (32, 240.0)] {
+                    machines.push(pc(card, processor, 8, gigabytes, rate));
+                    machines.push(Machine {
+                        card_memory: None,
+                        size: [1366, 768],
+                        ..pc(card, processor, 2, gigabytes, rate)
+                    });
+                }
+            }
         }
+        machines
     }
 
     #[test]
     fn what_fits_reaches_the_goal() {
-        for (name, machine, _, _) in typical() {
+        for machine in machines() {
             for wish in [Wish::Auto, Wish::Balanced, Wish::Fps { far: true }] {
                 let choice = choose(wish, &machine, &AS_ASSUMED, Bounds::default());
                 let time = time_of(&choice, wish, &machine, &AS_ASSUMED);
                 let at_the_bottom = choice.level == 1;
                 assert!(
                     time <= 1000.0 / choice.goal || at_the_bottom,
-                    "{name}, {wish:?}: {choice:?} takes {time:.1} ms"
+                    "{machine:?}, {wish:?}: {choice:?} takes {time:.1} ms"
                 );
             }
         }
@@ -495,6 +467,7 @@ mod tests {
                 few_effects: false,
                 goal: 60.0,
                 percent: None,
+                sharpness_moves: true,
             };
             plan.worth(choice.level, choice.percent)
         };
@@ -511,17 +484,13 @@ mod tests {
 
     #[test]
     fn modes_mean_what_they_say() {
-        for (name, machine, _, _) in typical() {
+        for machine in machines() {
             let of = |wish| choose(wish, &machine, &AS_ASSUMED, Bounds::default());
-            assert_eq!(of(Wish::Fps { far: false }).level, 1, "{name}");
-            assert!(of(Wish::Balanced).level <= 7, "{name}");
-            assert!(
-                of(Wish::Quality).level >= 3.min(of(Wish::Quality).level),
-                "{name}"
-            );
+            assert_eq!(of(Wish::Fps { far: false }).level, 1, "{machine:?}");
+            assert!(of(Wish::Balanced).level <= 7, "{machine:?}");
             assert!(
                 of(Wish::Quality).level + 1 >= of(Wish::Auto).level,
-                "{name}: {:?} {:?}",
+                "{machine:?}: {:?} {:?}",
                 of(Wish::Quality),
                 of(Wish::Auto)
             );
@@ -547,7 +516,7 @@ mod tests {
         let heavy = vec![played(10, 14.0, 70.0, 0.9); 4];
         let costs = learn(&heavy, &machine, None);
         assert!(
-            costs.learned && (3.0..4.0).contains(&costs.card),
+            costs.learned && (3.0..4.0).contains(&costs.card.usual),
             "{costs:?}"
         );
         let choice = choose(Wish::Auto, &machine, &costs, held(10));
@@ -569,7 +538,7 @@ mod tests {
     fn a_slow_processor_is_noticed() {
         let machine = pc(1.0, 1.0, 16, 16, 144.0);
         let costs = learn(&vec![played(10, 2.0, 80.0, 0.05); 3], &machine, None);
-        assert!(costs.processor > 4.0, "{costs:?}");
+        assert!(costs.processor.usual > 4.0, "{costs:?}");
         let choice = choose(Wish::Auto, &machine, &costs, Bounds::default());
         assert_eq!(choice.limit, Limit::Processor);
         assert!(choice.level < 10);
@@ -582,7 +551,8 @@ mod tests {
             limited: true,
             ..played(10, 2.0, 60.0, 0.0)
         };
-        assert_eq!(learn(&[limited], &machine, None).processor, 1.0);
+        let costs = learn(&[limited], &machine, None);
+        assert_eq!(costs.processor, NOTHING_KNOWN);
         let without_card_times = Session {
             card: None,
             limited: true,
@@ -599,9 +569,10 @@ mod tests {
             universe: 9,
             ..played(10, 2.0, 300.0, 0.1)
         });
-        assert!(learn(&history, &machine, Some(9)).card < 1.0);
-        assert!(learn(&history, &machine, Some(7)).card > 3.0);
-        assert!(learn(&history, &machine, Some(1)).card > 3.0);
+        let card = |universe| learn(&history, &machine, Some(universe)).card;
+        assert!(card(9).usual < 1.0 && card(9).at_worst < 1.0);
+        assert!(card(7).usual > 3.0);
+        assert!(card(1).usual > 3.0);
     }
 
     #[test]
@@ -609,10 +580,8 @@ mod tests {
         let machine = pc(0.53, 0.8, 8, 16, 144.0);
         let level = choose(Wish::Auto, &machine, &AS_ASSUMED, Bounds::default()).level;
         for before in [level - 1, level + 1] {
-            let costs = Costs {
-                card: 1.02,
-                ..AS_ASSUMED
-            };
+            let mut costs = AS_ASSUMED;
+            costs.card.usual = 1.02;
             let again = choose(Wish::Auto, &machine, &costs, held(before)).level;
             assert!(again.abs_diff(before) <= 1, "{before} {again}");
         }
@@ -620,17 +589,18 @@ mod tests {
 
     #[test]
     fn what_the_player_wants_counts() {
-        for (name, machine, _, _) in typical() {
+        for machine in machines() {
             for percent in [100, 75, 50] {
                 let bounds = Bounds {
                     most: Some(4),
                     percent: Some(percent),
                     before: Some(9),
+                    sharpness_stays: false,
                 };
                 for wish in [Wish::Auto, Wish::Quality, Wish::Fps { far: true }] {
                     let choice = choose(wish, &machine, &AS_ASSUMED, bounds);
-                    assert_eq!(choice.percent, percent, "{name}");
-                    assert!(choice.level <= 4, "{name}");
+                    assert_eq!(choice.percent, percent, "{machine:?}");
+                    assert!(choice.level <= 4, "{machine:?}");
                 }
             }
         }

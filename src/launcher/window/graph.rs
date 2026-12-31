@@ -37,16 +37,23 @@ fn column(painter: &mut Painter, place: Rect, low: f64, bright: bool) {
 pub fn draw(painter: &mut Painter, games: &[Session], place: Rect) {
     let (x, wide) = (place.x + 18.0, place.w - 36.0);
     let title = say!("Your last games");
+    let games = newest(games);
+    let room = if games.is_empty() {
+        wide
+    } else {
+        draw_keys(painter, x + wide, place.y) - x
+    };
+    let title = painter.pen.fitted(13.0, false, &title, room);
     painter
         .pen
         .text(x, place.y + 28.0, 0.0, 13.0, false, &title, SOFT);
-    let games = newest(games);
     if games.is_empty() {
         let text = say!("After your next game you see here how fast it ran.");
         for (line, text) in painter.pen.wrapped(13.0, &text, wide).iter().enumerate() {
             let y = place.y + 54.0 + 18.0 * line as f64;
             painter.pen.text(x, y, 0.0, 13.0, false, text, TEXT);
         }
+        draw_what_will_be(painter, x, wide, place.y + 184.0);
         return;
     }
 
@@ -97,16 +104,33 @@ pub fn draw(painter: &mut Painter, games: &[Session], place: Rect) {
     painter
         .pen
         .text(x, bottom + 42.0, 0.0, SMALL, false, &numbers, SOFT);
+}
 
-    let mut right = x + wide;
+fn draw_what_will_be(painter: &mut Painter, x: f64, wide: f64, bottom: f64) {
+    const HEIGHTS: [f64; MOST_COLUMNS] = [
+        26.0, 34.0, 30.0, 42.0, 38.0, 50.0, 46.0, 58.0, 52.0, 66.0, 62.0, 74.0,
+    ];
+    let step = wide / MOST_COLUMNS as f64;
+    let color = mix(BACK, LINE, 0.75);
+    for (index, high) in HEIGHTS.into_iter().enumerate() {
+        let left = x + step * index as f64 + (step - COLUMN) / 2.0;
+        let bar = rect(left, bottom - high, COLUMN, high);
+        painter.pen.fill(bar, ROUND, color);
+    }
+    let line = rect(x, bottom + 4.0, wide, 1.0);
+    painter.pen.fill(line, 0.0, LINE);
+}
+
+fn draw_keys(painter: &mut Painter, mut right: f64, top: f64) -> f64 {
     for (text, strength) in [(say!("average"), 0.38 * 0.62), (say!("1% low"), 0.62)] {
         right -= painter.pen.width(11.0, false, &text);
         painter
             .pen
-            .text(right, place.y + 28.0, 0.0, 11.0, false, &text, SOFT);
+            .text(right, top + 28.0, 0.0, 11.0, false, &text, SOFT);
         right -= 13.0;
-        let key = rect(right, place.y + 20.0, 8.0, 8.0);
+        let key = rect(right, top + 20.0, 8.0, 8.0);
         painter.pen.fill(key, 2.0, mix(BACK, FULL, strength));
         right -= 12.0;
     }
+    right
 }

@@ -6,16 +6,16 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use super::cards;
 use super::hardware::cores_with_most_cache;
 use super::wait_for;
 use crate::files::own_temporary;
-use crate::launcher::picked::{Picked, Way};
+use crate::launcher::picked::{Picked, Reason, Way};
 use crate::launcher::roblox::id_of;
 use crate::launcher::settings::{Rate, Settings};
 use crate::launcher::tune::{lift_frame_limit, Mode};
 use crate::launcher::{history, last, Fallible, Running};
 use crate::mac::appkit::door::{self, State};
-use crate::power;
 use crate::sys::file_for_the_end_of;
 use crate::words;
 
@@ -128,12 +128,14 @@ pub fn launch(
     fs::create_dir_all(log.parent().unwrap()).map_err(explain)?;
     fs::rename(&log, log.with_file_name("roblox.old.log")).ok();
     let mut errors = File::create(&log).map_err(explain)?;
-    let start = history::start_line(
-        picked.level(),
-        settings.mode == Mode::Fps,
-        settings.rate != Rate::Unlimited,
-    );
-    errors.write_all(start.as_bytes()).map_err(explain)?;
+    let start = history::Start {
+        level: picked.level(),
+        few_effects: settings.mode == Mode::Fps,
+        limited: picked.rate(settings) != Rate::Unlimited,
+        opengl: picked.way == Way::OpenGl,
+        tried: matches!(picked.reason, Reason::TriesOpenGl | Reason::OpenGlIsFaster),
+    };
+    errors.write_all(start.line().as_bytes()).map_err(explain)?;
     remove_empty_folders_of_earlier_starts();
 
     let (ready, signal) = std::io::pipe().map_err(explain)?;
@@ -172,9 +174,15 @@ fn variables(settings: &Settings, picked: &Picked) -> Vec<(&'static str, String)
     } else {
         "full"
     };
+    let only_when_needed = settings.mode == Mode::Auto && picked.on_a_laptop && moves;
+    let full_power = if only_when_needed && picked.way == Way::Vulkan {
+        "needed"
+    } else {
+        on(fast)
+    };
     let mut variables = vec![
         ("YX_METAL", metal.into()),
-        ("YX_FPS", settings.rate.to_string()),
+        ("YX_FPS", picked.rate(settings).to_string()),
         ("YX_SCALE", format!("{scale}{percent}")),
         ("YX_GOAL", format!("{:.0}", picked.goal())),
         ("YX_COUNTER", on(settings.counter).into()),
@@ -182,15 +190,15 @@ fn variables(settings: &Settings, picked: &Picked) -> Vec<(&'static str, String)
         ("YX_SERVERS", servers.into()),
         ("YX_MICROPHONE", settings.microphone.word().into()),
         ("YX_VR", on(settings.vr).into()),
-        ("YX_FULL_POWER", on(fast).into()),
+        ("YX_FULL_POWER", full_power.into()),
         ("YX_LARGE_PAGES", on(fast && picked.plenty_of_memory).into()),
         ("YX_BATTERY", battery.into()),
         ("YX_LANGUAGE", words::chosen().code().into()),
     ];
     if picked.way == Way::OpenGl {
         variables.push(("mesa_glthread", "true".into()));
-        if power::has_battery() {
-            variables.push(("DRI_PRIME", "1".into()));
+        if std::env::var_os("DRI_PRIME").is_none() {
+            variables.extend(cards::variables_for_opengl());
         }
     }
     variables

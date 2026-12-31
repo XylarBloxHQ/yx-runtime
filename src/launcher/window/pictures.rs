@@ -134,13 +134,10 @@ fn example() -> (Shown, State) {
             low,
             card: Some(3.6),
             card_was_slow: 0.3,
-            processors: 1.6,
-            megabytes: 1500.0,
             size: [1920, 1080],
             percent: 100,
             level: 8,
-            few_effects: false,
-            limited: false,
+            ..Session::default()
         })
         .collect();
     let facts = Facts {
@@ -251,10 +248,27 @@ fn film_of_the_launcher(folder: &std::path::Path) {
     film.go_to(Tab::Play, Some(0.0));
 }
 
+fn paint(window: &mut Window, scale: usize) -> (usize, usize) {
+    let size = (WIDTH as usize * scale, HEIGHT as usize * scale);
+    let of_the_window = Size {
+        wide: size.0 as i32,
+        high: size.1 as i32,
+        scale: scale as f64,
+    };
+    window.mood.time = START;
+    window.marker = window.tab.index() as f64;
+    window.paint(of_the_window, true);
+    size
+}
+
+fn folder() -> PathBuf {
+    PathBuf::from(std::env::var_os("YX_PICTURES").expect("YX_PICTURES is a folder"))
+}
+
 #[test]
 #[ignore]
 fn pictures_for_the_readme() {
-    let folder = PathBuf::from(std::env::var_os("YX_PICTURES").expect("YX_PICTURES is a folder"));
+    let folder = folder();
     film_of_the_launcher(&folder);
 
     let (columns, rows) = (110, 65);
@@ -268,4 +282,75 @@ fn pictures_for_the_readme() {
         },
         |i, pixels| save(&folder, &format!("wall-{i:03}"), (columns, rows), pixels),
     );
+}
+
+#[test]
+#[ignore]
+fn states_of_the_window() {
+    let folder = folder();
+    let example = || example().0;
+    let mut window = Window::new(Board::new(None));
+    let first_start = Shown {
+        past: Past::default(),
+        picked: None,
+        hardware: None,
+        speed: None,
+        version: None,
+        installed: false,
+        ..example()
+    };
+    let busy = |text: String, part| Shown {
+        view: View::Busy(text, part),
+        ..example()
+    };
+    let failed = "Roblox ended before its window came up (signal: 6). See \
+                  ~/.local/share/yx/logs/roblox.log";
+    let laptop = || {
+        Shown {
+        tips: vec![
+            say!("Only {} GB of memory are free. Close other programs, such as the browser, before you play.", "1.4"),
+            say!("The laptop runs on battery, so 60 fps are enough for yx. Plug it in for full speed."),
+            say!("The graphics card is the slow part in your games."),
+        ],
+        ..example()
+    }
+    };
+    let states = [
+        ("first", first_start, Tab::Play),
+        (
+            "loading",
+            busy(say!("Downloading {} of {} MB", 73, 170), Some(0.43)),
+            Tab::Play,
+        ),
+        (
+            "starting",
+            busy(say!("Starting Roblox"), None),
+            Tab::Graphics,
+        ),
+        (
+            "failed",
+            Shown {
+                view: View::Failed(failed.into()),
+                ..example()
+            },
+            Tab::Play,
+        ),
+        (
+            "playing",
+            Shown {
+                view: View::Playing,
+                news: Some(say!("yx {} is out.", "0.1.9")),
+                ..example()
+            },
+            Tab::Play,
+        ),
+        ("tips", laptop(), Tab::Speed),
+        ("laptop", laptop(), Tab::Play),
+    ];
+    for (name, shown, tab) in states {
+        window.shown = shown;
+        window.tab = tab;
+        let size = paint(&mut window, 1);
+        save(&folder, name, size, &window.pixels);
+    }
 }

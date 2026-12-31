@@ -694,7 +694,7 @@ impl Work {
             |b, keep| self.state.build(b, keep),
         )
         .unwrap_or_else(|e| {
-            eprintln!("yx: Metal: {}: {e}", self.state.vertex.name);
+            eprintln!("yx: Vulkan: {}: {e}", self.state.vertex.name);
             NEVER
         });
         let _l = WORK.0.lock().unwrap();
@@ -853,7 +853,7 @@ impl Comp {
         let p = match compute(code, s) {
             Ok(p) => p,
             Err(error) => {
-                eprintln!("yx: Metal: {}: {error}", code.name);
+                eprintln!("yx: Vulkan: {}: {error}", code.name);
                 0
             }
         };

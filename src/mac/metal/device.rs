@@ -3,6 +3,7 @@ use super::resource::*;
 use super::*;
 use crate::mac::appkit::ui;
 use crate::mac::vr::{self, Headset};
+use crate::words::say;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -184,7 +185,7 @@ fn own_memory(memory: &vk::PhysicalDeviceMemoryProperties) -> u64 {
 
 unsafe fn open() -> Option<Gpu> {
     let no = |why: &str| {
-        eprintln!("yx: Metal: {why}");
+        eprintln!("yx: Vulkan: {why}");
         None::<Gpu>
     };
     let check = std::env::var_os("YX_VK_CHECK").is_some_and(|v| v != "0");
@@ -561,9 +562,11 @@ pub fn device() -> Id {
         let Some(gpu) = open() else {
             if crate::mac::appkit::door::launched() {
                 crate::mac::misc::tell(
-                    "Roblox is using OpenGL",
-                    "Metal, the faster way, needs a newer graphics driver: at least NVIDIA 550 or \
-                     Mesa 24.0.",
+                    &say!("Roblox is using OpenGL"),
+                    &say!(
+                        "Vulkan, the faster way, needs a newer graphics driver: at least NVIDIA 550 \
+                         or Mesa 24.0."
+                    ),
                 );
             }
             return;

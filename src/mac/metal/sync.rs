@@ -1146,7 +1146,7 @@ impl State {
             };
             vr::submitted();
             if error != 0 && !self.lost {
-                eprintln!("yx: Metal: the graphics driver refused the work ({error})");
+                eprintln!("yx: Vulkan: the graphics driver refused the work ({error})");
                 self.lost = true;
                 LOST.store(true, Release);
             }
@@ -1345,7 +1345,7 @@ unsafe fn done_loop() {
             );
             if error != 0 {
                 if !LOST.swap(true, AcqRel) {
-                    eprintln!("yx: Metal: the graphics card stopped working ({error})");
+                    eprintln!("yx: Vulkan: the graphics card stopped working ({error})");
                 }
             } else {
                 vk::GetSemaphoreCounterValue(g.dev, sem, &mut reached);
