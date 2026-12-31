@@ -11,13 +11,13 @@ STUN_REQUEST = b"\0\1"
 STUN_ANSWER = b"\1\1"
 
 
-def answer_late(server, delay):
+def answer_late(server, delay, at_a_location):
     known = set()
     while True:
         data, sender = server.recvfrom(2000)
         if data.startswith(STUN_REQUEST):
             data = STUN_ANSWER + data[2:]
-        if delay == LOCATION_DELAY:
+        if at_a_location:
             threading.Timer(delay, server.sendto, (data, sender)).start()
             continue
         if sender not in known:
@@ -26,10 +26,11 @@ def answer_late(server, delay):
         server.sendto(data, sender)
 
 
-def start_server(port, delay):
+def start_server(port, delay, location=0):
     server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    server.bind(("127.0.0.1", port))
-    threading.Thread(target=answer_late, args=(server, delay), daemon=True).start()
+    server.bind((f"127.0.{location}.1", port))
+    arguments = (server, delay, port == LOCATION_PORT)
+    threading.Thread(target=answer_late, args=arguments, daemon=True).start()
     return server.getsockname()[1]
 
 

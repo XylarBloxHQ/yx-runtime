@@ -5,7 +5,12 @@ dispatch_queue_t dispatch_get_global_queue(long, unsigned long);
 
 typedef struct tm tm;
 
-long time(long *);
+struct timeval {
+    long seconds;
+    int microseconds;
+};
+
+int gettimeofday(struct timeval *, void *);
 tm *gmtime(const long *);
 size_t strftime(char *, size_t, const char *, const tm *);
 char *strstr(const char *, const char *);
@@ -22,12 +27,17 @@ int atexit(void (*)(void));
 
 static char **servers;
 static int count, place, app_log, deaf;
+static double begun;
+
+double CACurrentMediaTime(void);
 
 static void log_line(const char *text) {
     char stamp[40], line[600];
-    long now = time(0);
-    strftime(stamp, 40, "%Y-%m-%dT%H:%M:%S.000Z", gmtime(&now));
-    int length = snprintf(line, 600, "%s,1.0,3f,6 %s\n", stamp, text);
+    struct timeval now;
+    gettimeofday(&now, 0);
+    strftime(stamp, 40, "%Y-%m-%dT%H:%M:%S", gmtime(&now.seconds));
+    int length = snprintf(line, 600, "%s.%03dZ,1.0,3f,6 %s\n", stamp,
+                          now.microseconds / 1000, text);
     write(app_log, line, length);
 }
 
@@ -43,11 +53,8 @@ static void join(const char *name, const char *how) {
                  place);
         log_line(text);
         int port = atoi(servers[k] + length + 1);
-        dispatch_async(dispatch_get_global_queue(0, 0), ^{
-            for (int i = 0; i < 3; i++)
-                ask(3478, 1);
-            game(port, 0, 260);
-        });
+        int location = atoi(strchr(servers[k], '@') + 1);
+        dispatch_async(dispatch_get_global_queue(0, 0), ^{ game(port | location << 16, 0, 260); });
     }
 }
 
@@ -55,7 +62,7 @@ static void join(const char *name, const char *how) {
 
 - (void)application:(id)a openURLs:(NSArray *)l {
     const char *link = [[(NSURL *)[l objectAtIndex:0] absoluteString] UTF8String];
-    printf("link %s\n", link);
+    printf("after %.0f ms link %s\n", (CACurrentMediaTime() - begun) * 1e3, link);
     fflush(0);
     char *server = strstr(link, "gameInstanceId=");
     if (server && !deaf)
@@ -74,6 +81,9 @@ int main(int c, char **v) {
     double seconds = atoi(v[4]);
     servers = v + 6;
     count = c - 6;
+    for (int i = 0; i < 9; i++)
+        ask(3478 | (i % 3 + 1) << 16, 1);
+    begun = CACurrentMediaTime();
     join("start", v[5]);
     dispatch_after(dispatch_time(0, seconds * 1e9), &_dispatch_main_q, ^{ exit(0); });
     [NSApp run];

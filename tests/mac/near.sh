@@ -18,8 +18,8 @@ write_bus_config "$work"
 start_screen
 
 play() {
-    local name=$1 place=$2 seconds=$3 how=$4
-    shift 4
+    local name=$1 place=$2 known=$3 seconds=$4 how=$5
+    shift 5
     local app=$work/$name.app/Contents
     local home=$work/$name
     local logs=$home/Library/Logs/Roblox
@@ -28,6 +28,11 @@ play() {
     write_plist "$app/Info.plist" CFBundleExecutable near \
         CFBundleIdentifier "org.yx.near.$name" CFBundleURLSchemes roblox
     sed "s|path=.*/bus<|path=$home/bus<|" "$work/bus.conf" > "$home/bus.conf"
+    mkdir -p -m 700 "$home/yx"
+    local now=$(date +%s)
+    for server in $(echo "$known" | tr , ' '); do
+        [ "$server" = - ] || echo "$place ${server%:*} ${server#*:} $now" >> "$home/yx/servers"
+    done
     local choice=near
     [ "$name" != off ] || choice=any
     XDG_DATA_HOME=$home YX_HOME=$home YX_SERVERS=$choice \

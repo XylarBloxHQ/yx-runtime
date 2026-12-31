@@ -46,7 +46,7 @@ Build the test programs with `tests/mac/build.sh` (Windows ones: `tests/win/buil
 | `metal.sh frame` with `WIDTH HEIGHT SAMPLES FRAMES` | a frame like a game's, to look at what the driver makes of it |
 | `metal.sh metalpack` with `METAL_PACK=file`, `STEP=n` | turns every n-th shader library of a file into pipelines |
 | `drivers.sh [all]` | the Metal tests on Mesa's software renderer (real pictures; it lacks only pixel format 11, which exists on Apple's own chips) and on AMD's driver with a stand-in for a card (no pictures, but the driver and Vulkan's validation see every command), each with descriptor heaps and without. `all` takes more generations of cards |
-| `near.sh` | near servers, with a stand-in for Roblox's log and servers: which one is asked for, when it stops, and what is left alone |
+| `near.sh` | near servers, with a stand-in for Roblox's log, its locations and its servers: which one is asked for, how soon, when it stops, and what is left alone (friends, parties, private servers) |
 | `servers.sh` | the page with a game's servers, against made-up answers on this computer |
 | `x11.sh` | windows, mouse, keys, turning the camera and the clipboard on X11 (an invisible Xwayland). `DESK=x11` in front of `appkit.sh`, `glwin.sh`, `metal.sh`, `launcher.sh` or `drive.sh` runs those there, `FLOAT=1` with windows that keep their own size |
 | `boost.sh` | the power service and GameMode, with stand-ins on a D-Bus of its own |
