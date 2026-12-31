@@ -9,12 +9,14 @@ pub mod program;
 pub mod report;
 #[cfg(target_os = "linux")]
 pub mod state;
+#[cfg(target_os = "freebsd")]
+pub mod state {
+    pub use super::facts::look;
+}
 
 pub use self::facts::write_to_the_disk;
 pub use crate::mac::misc::tell;
 use crate::mac::vr::openxr::Runtime;
-#[cfg(target_os = "freebsd")]
-pub use facts as state;
 
 pub const IS_INSTALLED: &str = "yx is in the menu.";
 pub const WHAT_A_WINDOW_NEEDS: &str =

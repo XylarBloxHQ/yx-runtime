@@ -3,7 +3,7 @@ use std::fs::{self, File};
 use std::os::fd::AsRawFd;
 use std::path::Path;
 
-use crate::sys;
+pub use crate::sys::freebsd_below;
 
 const SOUND: [(&str, &str); 2] = [
     ("libasound.so.2", "sound without PipeWire"),
@@ -66,7 +66,7 @@ pub fn cores_with_most_cache() -> Option<Vec<usize>> {
 }
 
 pub fn sound_is_there(all_there: impl Fn(&[(&str, &str)]) -> bool) -> bool {
-    all_there(match sys::freebsd_below() {
+    all_there(match freebsd_below() {
         Some(_) => &SOUND[..1],
         None => &SOUND,
     })
@@ -81,7 +81,7 @@ pub fn system() -> String {
         .trim_matches(['"', '\'']);
     let kernel = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
     let libc = unsafe { CStr::from_ptr(gnu_get_libc_version()) }.to_string_lossy();
-    let below = match sys::freebsd_below() {
+    let below = match freebsd_below() {
         Some(version) => format!("{version} with Linux programs from "),
         None => String::new(),
     };

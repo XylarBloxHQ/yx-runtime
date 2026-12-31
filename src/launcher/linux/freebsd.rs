@@ -10,6 +10,10 @@ extern "C" {
     fn sync();
 }
 
+pub fn freebsd_below() -> Option<&'static str> {
+    None
+}
+
 pub fn memory() -> u64 {
     sys::number("hw.physmem").unwrap_or(0)
 }
