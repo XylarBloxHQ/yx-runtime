@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
+use super::track::GENERAL;
 use super::*;
 
 const ALL: u32 = 0x31;
@@ -113,11 +114,11 @@ impl Classic {
         vk::CmdPushConstants(c, self.layout, ALL, at_, size, data);
     }
 
-    unsafe fn write(&self, slot: u32, kind: u32, h: Handle) {
+    unsafe fn write(&self, slot: u32, kind: u32, h: Handle, layout: u32) {
         let i = vk::DescriptorImageInfo {
             sampler: if kind == 0 { h } else { 0 },
             view: if kind == 0 { 0 } else { h },
-            layout: 1,
+            layout,
         };
         let w = vk::WriteDescriptorSet {
             set: self.set,
@@ -133,13 +134,13 @@ impl Classic {
         vk::UpdateDescriptorSets(gpu().dev, 1, &w, 0, 0);
     }
 
-    pub unsafe fn image(&self, slot: u32, kind: u32, i: &vk::ImageViewCreateInfo) {
+    pub unsafe fn image(&self, slot: u32, kind: u32, i: &vk::ImageViewCreateInfo, layout: u32) {
         let mut value = 0;
         if vk::CreateImageView(gpu().dev, i, 0, &mut value) != 0 {
             once!("no view of a texture");
             return;
         }
-        self.write(slot, kind, value);
+        self.write(slot, kind, value, layout);
         self.views.lock().unwrap()[slot as usize] = (kind, value);
     }
 
@@ -149,7 +150,7 @@ impl Classic {
             once!("no view of a buffer");
             return;
         }
-        self.write(slot, kind, value);
+        self.write(slot, kind, value, GENERAL);
         self.views.lock().unwrap()[slot as usize] = (kind, value);
     }
 
@@ -159,12 +160,12 @@ impl Classic {
             once!("no sampler from the driver");
             return;
         }
-        self.write(slot, 0, s);
+        self.write(slot, 0, s, GENERAL);
     }
 
     pub unsafe fn empty(&self) {
         for k in 2..6 {
-            self.write(0, k, 0);
+            self.write(0, k, 0, GENERAL);
         }
     }
 

@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 use super::encode::Cmd;
 use super::format::{Format, COLOR};
 use super::memory::Alloc;
+use super::track::{Track, Use, GENERAL};
 use super::{layer, *};
 use crate::mac::vr;
 
@@ -21,6 +22,10 @@ fn mask(t: &[u64; 6], m: u8) -> u64 {
 }
 
 pub unsafe fn barrier(c: usize, src: u8, dst: u8) {
+    barrier_with(c, src, dst, &[]);
+}
+
+unsafe fn barrier_with(c: usize, src: u8, dst: u8, turns: &[vk::ImageMemoryBarrier2]) {
     let memory_barrier2 = vk::MemoryBarrier2 {
         src: mask(&STAGE, src),
         src_access: mask(&WRITE, src),
@@ -31,14 +36,32 @@ pub unsafe fn barrier(c: usize, src: u8, dst: u8) {
     vk::CmdPipelineBarrier2(
         c,
         &vk::DependencyInfo {
-            memory_count: 1,
+            memory_count: (src != 0) as u32,
             memory: &memory_barrier2,
+            image_count: turns.len() as u32,
+            images: turns.as_ptr(),
             ..Default::default()
         },
     );
 }
 
-fn whole(aspect: u32) -> vk::ImageSubresourceRange {
+fn change_for(u: &Use, track: &Track) -> vk::ImageMemoryBarrier2 {
+    let on = u.read | u.write;
+    let readers = (0..5)
+        .filter(|c| track.read[*c] > 0)
+        .fold(0, |all, c| all | 1 << c);
+    let before = match track.by | readers {
+        0 => V | F | A | C | T,
+        some => some,
+    };
+    track.turn(
+        u.enter,
+        [mask(&STAGE, before), mask(&WRITE, track.by)],
+        [mask(&STAGE, on), mask(&READ, on) | mask(&WRITE, u.write)],
+    )
+}
+
+pub fn whole(aspect: u32) -> vk::ImageSubresourceRange {
     vk::ImageSubresourceRange {
         aspect,
         level: 0,
@@ -133,21 +156,6 @@ pub unsafe fn layout(c: usize, image: Handle, aspect: u32, old: u32, new: u32, s
 }
 
 #[derive(Default)]
-pub struct Track {
-    pub wrote: u64,
-    pub by: u8,
-    pub read: [u64; 5],
-    pub swap: usize,
-}
-
-#[derive(Clone, Copy)]
-pub struct Use {
-    pub track: *mut Track,
-    pub read: u8,
-    pub write: u8,
-}
-
-#[derive(Default)]
 pub struct Pass {
     pub id: u32,
     pub commands: usize,
@@ -165,17 +173,22 @@ pub struct Pass {
 }
 
 impl Pass {
-    pub fn touch(&mut self, track: *mut Track, read: u8, write: u8) {
-        if let Some(u) = self.uses.iter_mut().find(|u| u.track == track) {
-            u.read |= read;
-            u.write |= write;
-        } else {
+    pub fn touch(&mut self, track: *mut Track, read: u8, write: u8, layout: u32) -> &mut Use {
+        let i = self.uses.iter().position(|u| u.track == track);
+        let i = i.unwrap_or_else(|| {
             self.uses.push(Use {
-                track: track,
+                track,
                 read,
                 write,
+                enter: layout,
+                leave: layout,
             });
-        }
+            self.uses.len() - 1
+        });
+        let u = &mut self.uses[i];
+        u.read |= read;
+        u.write |= write;
+        u
     }
 
     pub fn after(a: &mut u32, id: u32) {
@@ -484,7 +497,7 @@ pub unsafe fn trash(trash: Trash) {
         FRESH.lock().unwrap().retain(|fresh| match fresh {
             Fresh::Image(i, ..) => *i != image,
             Fresh::Buffer(a) => (a.block, a.off) != at,
-            Fresh::Upload(i, alloc, _) => {
+            Fresh::Upload(i, _, alloc, _) => {
                 if *i == image {
                     memory::free(*alloc);
                 }
@@ -549,7 +562,7 @@ unsafe fn gone(trash: Trash) {
 enum Fresh {
     Image(Handle, Format, vk::ImageCreateInfo),
     Buffer(Alloc),
-    Upload(Handle, Alloc, vk::BufferImageCopy),
+    Upload(Handle, *mut Track, Alloc, vk::BufferImageCopy),
     Changed {
         to: Alloc,
         from: Alloc,
@@ -576,8 +589,8 @@ pub fn empty(a: Alloc) {
     soon(Fresh::Buffer(a));
 }
 
-pub fn upload(image: Handle, from: Alloc, r: vk::BufferImageCopy) {
-    soon(Fresh::Upload(image, from, r));
+pub fn upload(image: Handle, track: *mut Track, from: Alloc, r: vk::BufferImageCopy) {
+    soon(Fresh::Upload(image, track, from, r));
 }
 
 pub fn changed(to: Alloc, from: Alloc, at: u64, count: u64) {
@@ -613,7 +626,12 @@ enum Job {
     Cmd(Id),
     Present(Id, f64, f64),
     Wake,
-    Now(Box<Rec>, usize, &'static (Mutex<u64>, Condvar)),
+    Now(
+        Box<Rec>,
+        usize,
+        *mut Track,
+        &'static (Mutex<u64>, Condvar),
+    ),
 }
 
 unsafe impl Send for Job {}
@@ -664,13 +682,13 @@ pub fn present(drawable: Id, at: f64, after: f64) {
     send(Job::Present(unsafe { objc_retain(drawable) }, at, after));
 }
 
-pub unsafe fn now(f: impl FnOnce(usize)) {
+pub unsafe fn now(track: *mut Track, f: impl FnOnce(usize)) {
     let mut record = Rec::get();
     let c = record.begin();
     f(c);
     let w: &'static (Mutex<u64>, Condvar) = Box::leak(Box::default());
     let seq = born();
-    send(Job::Now(record, c, w));
+    send(Job::Now(record, c, track, w));
     let mut v = w.0.lock().unwrap();
     while *v == 0 {
         v = w.1.wait(v).unwrap();
@@ -712,6 +730,7 @@ struct State {
     shown: Vec<(usize, f64, f64)>,
     done: Vec<(u64, Done)>,
     parked: Vec<Id>,
+    turns: Vec<vk::ImageMemoryBarrier2>,
     since: f64,
 }
 
@@ -783,11 +802,17 @@ impl State {
     unsafe fn before(&mut self, pass: &Pass) -> (u8, u8) {
         let (mut s, mut d) = (0, 0);
         const ALL: u8 = V | F | A | C | T;
+        self.turns.clear();
         for u in &pass.uses {
             let track = &*u.track;
             let on = u.read | u.write;
+            if track.layout != u.enter {
+                self.turns.push(change_for(u, track));
+                continue;
+            }
             if track.wrote > 0 {
-                self.need(track.by, track.wrote, on, &mut s, &mut d);
+                let waiting = on & !track.settled;
+                self.need(track.by, track.wrote, waiting, &mut s, &mut d);
             }
             if u.write != 0 {
                 for c in 0..5 {
@@ -845,9 +870,17 @@ impl State {
         PLACES[pass.id as usize & 0xffff].store((pass.id as u64 >> 16) << 48 | number, Relaxed);
         for u in &pass.uses {
             let track = &mut *u.track;
+            if track.layout != u.enter {
+                track.wrote = number;
+                track.by = u.read | u.write;
+                track.settled = track.by;
+                track.read = [0; 5];
+            }
+            track.layout = u.leave;
             if u.write != 0 {
                 track.wrote = number;
                 track.by = u.write;
+                track.settled = 0;
                 track.read = [0; 5];
             }
             for c in 0..5 {
@@ -889,13 +922,14 @@ impl State {
 
         for i in 0..record.used_passes {
             for k in 0..record.passes[i].uses.len() {
-                let w = (*record.passes[i].uses[k].track).swap;
+                let u = record.passes[i].uses[k];
+                let w = (*u.track).swap;
                 if w != 0 {
                     if let Some(sem) = layer::first_use(w) {
                         if pre == 0 {
                             pre = record.begin();
                         }
-                        self.first(pre, w, sem);
+                        self.first(pre, w, sem, u.enter);
                     }
                 }
             }
@@ -905,7 +939,7 @@ impl State {
                 if pre == 0 {
                     pre = record.begin();
                 }
-                self.first(pre, layer::picture(present.0), sem);
+                self.first(pre, layer::picture(present.0), sem, GENERAL);
             }
         }
         let mut open = pre;
@@ -924,11 +958,11 @@ impl State {
                 l.mark(open, Some(&record.passes[i]));
             }
             let (s, d) = self.before(&record.passes[i]);
-            if s != 0 {
+            if s != 0 || !self.turns.is_empty() {
                 if open == 0 {
                     open = record.begin();
                 }
-                barrier(open, s, d);
+                barrier_with(open, s, d, &self.turns);
             }
             if open != 0 {
                 vk::EndCommandBuffer(open);
@@ -980,9 +1014,10 @@ impl State {
         self.done.push((self.value, Done::Cmd(id)));
     }
 
-    unsafe fn first(&mut self, pre: usize, w: usize, sem: Handle) {
+    unsafe fn first(&mut self, pre: usize, w: usize, sem: Handle, to: u32) {
         let on = 0x1f80;
-        layout(pre, layer::image(w), 1, 0, 1, on, on);
+        layout(pre, layer::image(w), 1, 0, to, on, on);
+        (*layer::track(w)).layout = to;
         self.waits.push(vk::SemaphoreSubmitInfo {
             semaphore: sem,
             stages: on,
@@ -1034,7 +1069,10 @@ impl State {
             barrier(c, V | F | A | C | T, T);
             for fresh in &freshes {
                 match fresh {
-                    Fresh::Upload(image, alloc, buffer_image_copy) => {
+                    Fresh::Upload(image, track, alloc, buffer_image_copy) => {
+                        if !track.is_null() {
+                            (**track).change(c, GENERAL, STAGE[4], STAGE[4]);
+                        }
                         vk::CmdCopyBufferToImage(
                             c,
                             alloc.block_of().buffer,
@@ -1191,7 +1229,7 @@ unsafe fn submit_loop() {
                         let mut record = Rec::get();
                         let c = record.begin();
                         if let Some(sem) = layer::first_use(w) {
-                            state.first(c, w, sem);
+                            state.first(c, w, sem, GENERAL);
                         }
                         let sem = layer::last_use(c, w);
                         vk::EndCommandBuffer(c);
@@ -1209,7 +1247,7 @@ unsafe fn submit_loop() {
                         state.shown.push((d, at, after));
                         state.flush();
                     }
-                    Job::Now(record, c, w) => {
+                    Job::Now(record, c, track, w) => {
                         let from = [state.waits.len(), state.cbs.len(), state.signals.len()];
                         let mut r = record;
                         let pre = r.begin();
@@ -1218,6 +1256,9 @@ unsafe fn submit_loop() {
                             state.fresh(pre, l, &mut r.held);
                         }
                         barrier(pre, V | F | A | C | T, T);
+                        if !track.is_null() {
+                            (*track).change(pre, GENERAL, STAGE[4], STAGE[4]);
+                        }
                         vk::EndCommandBuffer(pre);
                         barrier(c, T, V | F | A | C | T | HOST);
                         vk::EndCommandBuffer(c);

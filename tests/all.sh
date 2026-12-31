@@ -35,11 +35,13 @@ start tests/mac/appkit.sh appkit
 start tests/mac/appkit.sh appkit2
 start tests/mac/door.sh
 start tests/mac/quit.sh
+start tests/mac/busy.sh
 start tests/mac/start.sh
 start tests/mac/gl.sh gl pad
 start tests/mac/glwin.sh
 start tests/mac/metal.sh
 start tests/mac/metal.sh metalwin
+start env YX_LAYOUTS=on tests/mac/metal.sh layouts
 start tests/mac/menus.sh
 start tests/mac/headset.sh
 start tests/mac/servers.sh

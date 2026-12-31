@@ -24,6 +24,7 @@ mod resource;
 mod shader;
 mod stats;
 mod sync;
+mod track;
 
 pub use device::{card, card_name};
 pub use layer::shown;
@@ -231,6 +232,7 @@ struct Has {
     present_wait: bool,
     null: bool,
     d24s8: bool,
+    layouts: bool,
 }
 
 unsafe impl Sync for Gpu {}

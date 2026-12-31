@@ -474,6 +474,7 @@ unsafe fn open() -> Option<Gpu> {
             binary: on("VK_KHR_pipeline_binary"),
             present_wait: on("VK_KHR_present_id2") && on("VK_KHR_present_wait2"),
             null: on("VK_KHR_robustness2"),
+            layouts: track::wanted(physical_device_properties.vendor),
             ..Default::default()
         };
         let driver = Hash::new()

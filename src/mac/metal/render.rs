@@ -2,7 +2,8 @@ use super::desc::{Attachment, Pass as PassDesc};
 use super::encode::*;
 use super::pipeline::{Depth, Pipe};
 use super::resource::*;
-use super::sync::{self, Pass, Track, A, F, V};
+use super::sync::{self, Pass, A, F, V};
+use super::track::{self, Track};
 use super::*;
 
 #[repr(C)]
@@ -103,20 +104,22 @@ unsafe fn setup(pass_desc: &PassDesc, pass: &mut Pass, held: Option<&mut Cmd>) -
         s.w = s.w.min(extent.w);
         s.h = s.h.min(extent.h);
         s.samples = texture.desc.samples as u32;
-        p.touch(texture.track, A, A);
+        let layout = (*texture.track).target();
+        p.touch(texture.track, A, A, layout);
 
         let mut i = vk::RenderingAttachmentInfo {
             view: texture.target(a.level, a.slice, a.plane, pass_desc.layers),
-            layout: 1,
+            layout,
             load: (a.load == 2) as u32,
             store: 0,
             ..Default::default()
         };
         if a.store & 2 != 0 && a.resolve.0 != 0 {
             let r = &*data_of::<Tex>(a.resolve.0);
-            p.touch(r.track, A, A);
+            let layout = (*r.track).target();
+            p.touch(r.track, A, A, layout);
             i.resolve = r.target(a.rlevel, a.rslice, a.rplane, pass_desc.layers);
-            i.resolve_layout = 1;
+            i.resolve_layout = layout;
             i.resolve_mode = if texture.format.aspect == 1 {
                 if texture.format.kind == 0 {
                     2
@@ -405,7 +408,7 @@ unsafe fn texture(me: Id, s: usize, t: Id, i: usize) {
                 hold(render, t);
             }
         }
-        (x.slots, x.track)
+        (x.bound(), x.track)
     } else {
         (0, std::ptr::null_mut())
     };
@@ -472,11 +475,12 @@ unsafe fn bind(render: &mut Render) -> bool {
         while m != 0 {
             let i = m.trailing_zeros() as usize;
             m &= m - 1;
-            (*render.pass).touch(
-                render.tracks[s][i],
-                on,
-                if layout.wtexs >> i & 1 != 0 { on } else { 0 },
-            );
+            let track = render.tracks[s][i];
+            let write = if layout.wtexs >> i & 1 != 0 { on } else { 0 };
+            let sampled = track::sampled(track);
+            (*render.pass)
+                .touch(track, on, write, sampled)
+                .also(sampled);
         }
         let mut buffers = d.0 & layout.wbufs;
         while buffers != 0 {
@@ -730,7 +734,7 @@ unsafe fn end_parallel(parallel: &mut Parallel) {
         let part = &mut *data_of::<Part>(object);
         pass.between.push(part.commands);
         for u in part.pass.uses.drain(..) {
-            pass.touch(u.track, u.read, u.write);
+            pass.touch(u.track, u.read, u.write, u.enter).also(u.enter);
         }
         Pass::after(&mut pass.war, part.pass.war);
         pass.release |= part.pass.release;

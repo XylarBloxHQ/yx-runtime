@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use super::resource::*;
 use super::sync::{self, Trash};
+use super::track::{Track, GENERAL};
 use super::*;
 use crate::mac::appkit;
 use crate::mac::appkit::ui::{now, x11};
@@ -661,26 +662,24 @@ pub unsafe fn first_use(w: usize) -> Option<Handle> {
     std::mem::take(&mut p.fresh).then_some(p.ready)
 }
 
+pub unsafe fn track(w: usize) -> *mut Track {
+    let picture = &*(w as *const Picture);
+    (*data_of::<Tex>(picture.tex)).track
+}
+
 pub unsafe fn last_use(commands: usize, w: usize) -> Handle {
-    const GENERAL: u32 = 1;
     const ON_THE_SCREEN: u32 = 1000001002;
     const COPIES: u64 = 0x1000;
     const EVERYTHING: u64 = 0x1f80;
     let picture = &*(w as *const Picture);
+    let track = &mut *track(w);
     if vr::wanted() {
+        track.change(commands, GENERAL, EVERYTHING, EVERYTHING);
         let (image, size) = picture.drawn_on.unwrap_or((picture.image, picture.size));
         vr::draw(commands, image, size, picture.format);
     }
     let Some((own, size)) = picture.drawn_on else {
-        sync::layout(
-            commands,
-            picture.image,
-            1,
-            GENERAL,
-            ON_THE_SCREEN,
-            EVERYTHING,
-            0,
-        );
+        track.change(commands, ON_THE_SCREEN, EVERYTHING, 0);
         return picture.drawn;
     };
     let whole = |size: vk::Extent2D| {
@@ -699,7 +698,9 @@ pub unsafe fn last_use(commands: usize, w: usize) -> Handle {
         layer: 0,
         layers: 1,
     };
-    sync::layout(commands, own, 1, GENERAL, GENERAL, EVERYTHING, COPIES);
+    let now = track.layout;
+    sync::layout(commands, own, 1, now, GENERAL, EVERYTHING, COPIES);
+    track.layout = GENERAL;
     sync::layout(commands, picture.image, 1, 0, GENERAL, EVERYTHING, COPIES);
     vk::CmdBlitImage(
         commands,

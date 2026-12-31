@@ -4,7 +4,8 @@ use super::format::Format;
 use super::pipeline::Comp;
 use super::resource::*;
 use super::shader::Layout;
-use super::sync::{self, Pass, Rec, Track, C, T};
+use super::sync::{self, Pass, Rec, C, T};
+use super::track::{self, Track, GENERAL};
 use super::*;
 
 #[derive(Default)]
@@ -193,11 +194,15 @@ impl Cmd {
             Pass::after(&mut (*pass).raw, w);
         }
         if !track.is_null() {
-            (*pass).touch(
-                track,
-                if write { 0 } else { on },
-                if write { on } else { 0 },
-            );
+            let (reads, writes) = if write { (0, on) } else { (on, 0) };
+            if on == T {
+                let layout = (*track).copied(write);
+                (*pass)
+                    .touch(track, reads, writes, layout)
+                    .also_copied(layout, (*pass).commands);
+            } else {
+                (*pass).touch(track, reads, writes, (*track).sampled());
+            }
         }
         if write {
             if r != id {
@@ -295,6 +300,12 @@ impl Copy {
     unsafe fn command_buffer(&self) -> usize {
         (*self.pass).commands
     }
+
+    unsafe fn layout(&self, texture: &Tex) -> u32 {
+        let uses = &(*self.pass).uses;
+        let known = uses.iter().find(|u| u.track == texture.track);
+        known.map_or(GENERAL, |u| u.leave)
+    }
 }
 
 fn aspect(format: &Format, options: usize) -> (u32, Format) {
@@ -355,9 +366,23 @@ unsafe fn buffer_image(
         extent,
     };
     if into {
-        vk::CmdCopyBufferToImage(copy.command_buffer(), h, x.image, 1, 1, &buffer_image_copy);
+        vk::CmdCopyBufferToImage(
+            copy.command_buffer(),
+            h,
+            x.image,
+            copy.layout(x),
+            1,
+            &buffer_image_copy,
+        );
     } else {
-        vk::CmdCopyImageToBuffer(copy.command_buffer(), x.image, 1, h, 1, &buffer_image_copy);
+        vk::CmdCopyImageToBuffer(
+            copy.command_buffer(),
+            x.image,
+            copy.layout(x),
+            h,
+            1,
+            &buffer_image_copy,
+        );
     }
 }
 
@@ -408,9 +433,9 @@ unsafe fn image_image(
     vk::CmdCopyImage(
         copy.command_buffer(),
         x.image,
-        1,
+        copy.layout(x),
         y.image,
-        1,
+        copy.layout(y),
         1,
         &vk::ImageCopy {
             src: all(src, x),
@@ -543,7 +568,8 @@ impl Compute {
             let w = lay.wtexs >> i & 1 != 0;
             if self.free {
                 if !t.track.is_null() {
-                    (*self.pass).touch(t.track, C, if w { C } else { 0 });
+                    let written = if w { C } else { 0 };
+                    (*self.pass).touch(t.track, C, written, track::sampled(t.track));
                 }
                 (*t.stamps).seen((*self.pass).id);
                 continue;
@@ -622,7 +648,7 @@ impl Compute {
         self.tex[i] = if t == 0 {
             0
         } else {
-            (*data_of::<Tex>(t)).slots
+            (*data_of::<Tex>(t)).bound()
         };
         self.texd |= 1 << i;
     }
@@ -1178,7 +1204,15 @@ crate::classes! {
                     extent: x.extent(lv + k),
                 })
                 .collect();
-            vk::CmdCopyImage(copy.command_buffer(), x.image, 1, y.image, 1, image_copies.len() as u32, image_copies.as_ptr());
+            vk::CmdCopyImage(
+                copy.command_buffer(),
+                x.image,
+                copy.layout(x),
+                y.image,
+                copy.layout(y),
+                image_copies.len() as u32,
+                image_copies.as_ptr(),
+            );
         }
 
         - "copyFromTexture:toTexture:" "v@:@@"
@@ -1266,9 +1300,9 @@ crate::classes! {
                 vk::CmdBlitImage(
                     copy.command_buffer(),
                     x.image,
-                    1,
+                    GENERAL,
                     x.image,
-                    1,
+                    GENERAL,
                     1,
                     &vk::ImageBlit {
                         src: sub(level - 1),
