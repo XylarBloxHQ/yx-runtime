@@ -161,7 +161,7 @@ Sprache
 Die Sprache von yx. Roblox selbst richtet sich nach deinem System und deinem Konto.
 yx aktuell halten
 yx sucht nach eigenen neuen Versionen und übernimmt sie. Roblox bleibt immer aktuell.
-Über yx
+Info
 noch nicht installiert
 Gemacht von
 yx und sonst niemandem
