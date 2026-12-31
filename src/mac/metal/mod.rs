@@ -130,7 +130,7 @@ macro_rules! metal_once {
     ($($t:tt)*) => {{
         static S: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if !S.swap(true, crate::order::Relaxed) {
-            eprintln!("yx: Metal: {}", format!($($t)*));
+            eprintln!("yx: Vulkan: {}", format!($($t)*));
         }
     }};
 }
@@ -138,7 +138,7 @@ macro_rules! metal_once {
 use crate::metal_once as once;
 
 unsafe fn error(to: *mut Id, text: &str) {
-    eprintln!("yx: Metal: {text}");
+    eprintln!("yx: Vulkan: {text}");
     if to.is_null() {
         return;
     }

@@ -256,7 +256,7 @@ fn states_of_the_window() {
         ("first", first_start, Tab::Play),
         (
             "loading",
-            busy(say!("Downloading Roblox"), Some(0.43)),
+            busy(say!("Downloading {} of {} MB", 73, 170), Some(0.43)),
             Tab::Play,
         ),
         (
