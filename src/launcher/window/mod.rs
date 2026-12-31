@@ -7,7 +7,7 @@ mod pictures;
 use std::f64::consts::TAU;
 
 use self::pages::Shown;
-use self::paint::{spot_at, Painter};
+use self::paint::{spot_at, Painter, TOP_BAR};
 use super::art::{draw_heap, draw_name};
 use super::board::{Act, Board, View};
 use super::system::{pane, state};
@@ -300,10 +300,9 @@ impl Window {
             return true;
         };
         let (width, height) = size.in_points();
+        let changed = std::mem::take(&mut self.dirty);
         self.animate(width, height);
-        let whole = self.dirty;
-        self.dirty = false;
-        self.paint(size, whole);
+        self.paint(size, changed || self.dirty);
         let shown = pane::show(&self.pixels, size);
         self.dirty |= !shown;
         shown
@@ -384,6 +383,15 @@ impl Window {
         painter.y = start;
         pages::draw(self.tab, &mut painter, &self.shown);
         let end = painter.y - start + TOP + 14.0;
+        let under_the_bar = ((self.scrolled - 34.0) / 20.0).clamp(0.0, 1.0);
+        if under_the_bar > 0.0 && self.tab != Tab::Play {
+            painter.top_bar(&self.tab.label(), under_the_bar);
+            for (_, place) in &mut painter.places {
+                let hidden = (TOP_BAR - place.y).clamp(0.0, place.h);
+                place.y += hidden;
+                place.h -= hidden;
+            }
+        }
         self.places = std::mem::take(&mut painter.places);
         self.longest_scroll = (end - height).max(0.0);
         if self.longest_scroll > 0.0 {
@@ -623,12 +631,12 @@ impl Window {
         self.dirty = true;
         let height = pane::size().map_or(HEIGHT, |size| size.in_points().1);
         if place.x >= RAIL {
-            let above = place.y - AIR;
+            let above = place.y - AIR - TOP_BAR;
             let below = place.y + place.h + AIR - height;
-            if above < 0.0 {
-                self.scroll_by(above);
-            } else if below > 0.0 {
+            if below > 0.0 {
                 self.scroll_by(below);
+            } else if above < 0.0 {
+                self.scroll_by(above);
             }
         }
     }

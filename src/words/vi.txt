@@ -1,0 +1,274 @@
+Khoảng 170 MB, từ chính máy chủ của Roblox.
+yx {} đã có và sẽ chạy từ lần mở sau.
+yx {} đã ra mắt.
+yx không tìm thấy phần mềm VR nào. Hãy cài SteamVR, Monado hoặc WiVRn trước.
+Không thể thay đổi cài đặt của màn hình nền: {}
+Roblox {} là bản mới nhất.
+Bản cập nhật đã sẵn sàng. Nó sẽ có ở lần mở sau.
+Đã cập nhật lên Roblox {}.
+Cập nhật không thành công. "Chơi" sẽ thử lại.
+Đang cập nhật Roblox
+Đang cập nhật Roblox: {} / {} MB
+Đang cập nhật Roblox: giải nén, {} %
+Đang tải
+Đang tải {} / {} MB
+Đang giải nén
+Roblox đang mở sẵn
+Roblox đang chạy nhưng không phản hồi.
+Roblox đã chạy từ trước lần cập nhật yx gần nhất. Nếu bạn không thấy cửa sổ của nó, hãy khởi động lại.
+Đang đóng Roblox cũ
+Roblox mới không mở được.
+Đang thử Roblox {}
+Đang thử OpenGL
+{} với {} GB
+{}, dùng chung RAM
+Không có card nào chạy được Vulkan 1.3
+{}, {} nhân, {} luồng
+{}, {} nhân
+{} GB
+Bạn đã chọn như vậy.
+Cách nhanh nhất cho card đồ họa của bạn.
+Kính VR cần Vulkan.
+yx không tìm thấy card đồ họa nào có driver cho Vulkan 1.3.
+Vulkan cần driver mới hơn: NVIDIA 550, Mesa 24.0 trở lên.
+Ở đây Roblox không chạy được với Vulkan, nên yx dùng OpenGL.
+Bạn đã để đồ họa tự động trong menu Roblox, và yx theo đó.
+Bạn đã đặt đồ họa {} trong menu Roblox, và yx theo đó.
+yx theo những gì bạn đặt trong menu Roblox.
+Máy này còn dư sức.
+Cao hơn nữa thì quá sức card đồ họa.
+Cao hơn nữa thì quá sức bộ xử lý.
+Muốn cao hơn thì cần thêm bộ nhớ.
+Không cao hơn, vì có lần bạn đã đặt đồ họa {} trong menu Roblox. Chọn lại Tự động để bỏ giới hạn đó.
+Học từ những lần chơi gần đây của bạn.
+Ước tính ban đầu. yx học từ mỗi lần chơi.
+Driver NVIDIA là bản {}. Từ 550 trở lên, yx dùng được Vulkan, nhanh hơn.
+Với driver đồ họa mới hơn, yx có thể dùng Vulkan, nhanh hơn.
+Card NVIDIA của bạn đang dùng driver tự do. Driver của chính NVIDIA chạy game nhanh hơn.
+Màn hình đang chạy {} Hz nhưng có thể lên đến {}. Hãy tăng trong cài đặt màn hình.
+Máy đang ở chế độ tiết kiệm điện. Hãy chọn cân bằng hoặc hiệu năng trong cài đặt nguồn.
+Bộ xử lý bị giữ ở tốc độ thấp nhất (governor powersave). Để chơi game, schedutil hoặc performance tốt hơn.
+Chỉ còn trống {} GB bộ nhớ. Hãy đóng các chương trình khác, như trình duyệt, trước khi chơi.
+Máy này có ít bộ nhớ, nên hãy đóng trình duyệt khi chơi.
+Laptop đang chạy pin, nên với yx 60 fps là đủ. Cắm sạc để chạy hết tốc độ.
+Card đồ họa là phần chậm khi bạn chơi. Để độ nét ở Tự động giúp nhiều nhất.
+Card đồ họa là phần chậm khi bạn chơi.
+Bộ xử lý là phần chậm khi bạn chơi. Đóng bớt chương trình có ích hơn giảm độ nét.
+Các lần chơi gần đây
+Sau lần chơi tới, bạn sẽ thấy ở đây game chạy nhanh thế nào.
+Một game
+trung bình {} fps, 1% low {}, {} phút
+trung bình
+1% low
+Chơi
+Đồ họa
+Tốc độ
+Trực tuyến
+Hệ thống
+Hiện Roblox
+Mở lại Roblox
+Thử lại
+Cài đặt và chơi
+Chờ một chút
+Roblox đang mở
+Không thành công
+Sẵn sàng chơi
+Chưa có Roblox
+Trở lại {}
+Tự động
+Chất lượng
+Cân bằng
+FPS tối đa
+Menu Roblox
+Đã chọn cho máy này
+Đang xem phần cứng của bạn
+Đồ họa {} trên 10
+Đồ họa tự động của Roblox
+Đồ họa theo menu Roblox
+Chế độ
+Vẽ bằng
+Độ nét
+Mục tiêu
+Roblox trông thế nào, và tốn bao nhiêu sức máy.
+Điều gì quan trọng với bạn?
+Lựa chọn tốt nhất cho đa số. yx đo máy và học từ những lần bạn chơi: mượt trước, rồi đẹp hết mức có thể.
+Đẹp hết mức máy bạn làm được ở 60 fps. Cho game chậm và đẹp, và card đồ họa mạnh.
+Đẹp mà vẫn dư sức. Êm hơn, mát hơn và ổn định trong game đông người.
+Ít hiệu ứng nhất có thể. Cho game bắn súng, màn hình tần số cao và máy yếu.
+yx không thay đổi gì. Đồ họa bạn đặt trong menu Roblox được giữ nguyên, yx không thêm gì.
+Bạn muốn nhìn xa đến đâu?
+Chỉ những gì ở gần
+Nhiều fps nhất. Những thứ ở xa không hiện ra.
+Xa hết mức máy chịu được
+Bạn thấy đối thủ từ xa. Tốn một ít fps.
+yx nên vẽ bằng gì?
+Tự động: Vulkan
+Tự động: OpenGL
+yx xem card đồ họa và driver của bạn rồi chọn cái chạy tốt nhất. Nếu Vulkan không chạy, yx tiếp tục với OpenGL.
+Nhanh nhất. Cho card đồ họa từ khoảng 2015, với driver NVIDIA từ 550 hoặc Mesa từ 24.0.
+Cho card đồ họa cũ, và khi có gì đó hiển thị sai với Vulkan. Chậm hơn trên đa số máy.
+Hiện tại: {}. {}
+Dưới 100 %, game vẽ hình nhỏ hơn, rồi yx phóng to và làm nét. Điều này giúp card đồ họa yếu và màn hình 4K nhiều nhất. Tự động chỉ làm vậy khi card đồ họa của bạn không theo kịp.
+Roblox chạy nhanh đến đâu, và điều gì kìm nó lại.
+Mẹo cho máy này
+Máy này
+Card đồ họa
+Bộ xử lý
+Bộ nhớ
+Màn hình
+Driver
+Đo được
+card đồ họa {}, bộ xử lý {} (1.00 là RTX 5050 với Ryzen 7 7800X3D)
+bộ xử lý {} (1.00 là Ryzen 7 7800X3D)
+Đang đo
+Đo máy của tôi
+Không giới hạn
+Theo màn hình
+Tốc độ khung hình
+Không giới hạn phản hồi nhanh nhất. Có giới hạn thì máy êm và mát hơn, nhờ vậy laptop có thể giữ tốc độ tốt hơn khi chơi lâu.
+Hiện tốc độ khung hình trong game
+Fps, 1% low và mức tải của card đồ họa. Shift+F8 cũng làm được.
+Tiết kiệm pin
+60 fps khi laptop chạy pin, và hết tốc độ khi cắm sạc.
+Máy chủ, trò chuyện thoại và liên kết từ trang web.
+Máy chủ nào?
+Gần tôi
+yx tìm máy chủ trong khu vực của bạn trước khi game kết nối, để ping tốt hơn. Bạn bè, máy chủ riêng và liên kết đến một máy chủ cụ thể giữ nguyên.
+Tùy Roblox chọn
+yx không tìm máy chủ khác. Chỉ Roblox quyết định.
+Micrô cho trò chuyện thoại
+Trò chuyện thoại chỉ hoạt động nếu đã bật trong tài khoản Roblox của bạn. "Hỏi" nghĩa là yx hỏi bạn một lần, khi Roblox muốn nghe lần đầu.
+Hỏi
+Cho phép
+Không bao giờ
+Mở liên kết "Chơi" từ trang web
+Khi bạn nhấn "Chơi" trên roblox.com, game sẽ mở trong yx.
+yx khởi động thế nào, ngôn ngữ và cập nhật.
+yx nên mở gì?
+Trình khởi chạy
+Cửa sổ này. Nó đóng lại khi Roblox mở.
+Roblox
+Vào thẳng Roblox. "yx launcher" mở lại cửa sổ này.
+Cả hai
+Roblox mở, và cửa sổ này vẫn ở bên cạnh.
+Bạn muốn chơi ở đâu?
+Trong cửa sổ
+Trên màn hình của bạn, như mọi khi.
+Trong kính VR
+Trên màn hình lớn trước mặt bạn, và trên màn hình nền. Cần SteamVR, Monado hoặc WiVRn.
+Theo hệ thống
+Ngôn ngữ
+Ngôn ngữ của yx. Roblox theo hệ thống và tài khoản của bạn.
+Luôn cập nhật yx
+yx tự tìm bản mới của mình và cài đặt. Roblox luôn được cập nhật.
+Giới thiệu
+chưa cài đặt
+Làm bởi
+yx, không ai khác
+Độc lập
+Không do Roblox làm ra hay bảo trợ.
+Đang tìm bản cập nhật
+Đang mở Roblox
+Cho Roblox dùng micrô của bạn?
+Dùng cho trò chuyện thoại: người chơi khác có thể nghe bạn. Bạn có thể đổi câu trả lời trong yx, ở mục "Trực tuyến".
+Không cho phép
+Nhấn lần nữa để xác nhận
+Nhập tên rồi nhấn Enter
+Hiện thêm
+Roblox không biết game này.
+Máy chủ
+Cửa hàng
+{} người đang chơi
+đang chơi
+lượt ghé thăm
+thích
+Tác giả
+của {}
+Tối đa {} người chơi  ·  cập nhật {}
+Vé
+đã đạt {} lần
+Huy hiệu
+Rời khỏi
+Tham gia
+Chủ sở hữu
+Diễn đàn
+thành viên
+Game
+{} thành viên
+Vai trò
+Cộng đồng của bạn
+Ở đây chưa có gì.
+Bạn bè
+Người theo dõi
+Đang theo dõi
+Lời mời
+Chưa có ai.
+Không có lời mời kết bạn.
+Từ chối
+Chấp nhận
+Tìm người
+Tên có ít nhất ba chữ cái.
+Không ai có tên này.
+Máy chủ riêng
+Bạn chưa có máy chủ nào trong game này. Mở nó trong trình duyệt để tạo.
+Máy chủ có bạn bè
+Máy chủ công cộng
+Hiện không có ai chơi.
+trống
+{} / {} người chơi
+kết nối tốt
+kết nối tạm ổn
+kết nối yếu
+ping trung bình {} ms
+Roblox không trả lời kịp.
+Không kết nối được với Roblox.
+Roblox trả lời không hiểu được.
+Roblox chỉ hiện mục này khi bạn đã đăng nhập.
+Roblox cần kiểm tra bảo mật trước. Hãy làm việc đó trong trình duyệt.
+Roblox không cho phép điều này.
+Roblox không biết trang này.
+Roblox cần nghỉ một chút trước lần thử tới.
+Roblox trả về lỗi {}.
+{} lượt ghé thăm
+Người chơi này để kho đồ riêng tư.
+Của bạn
+{} Robux
+Game này không bán vé.
+Vé được mua trên trang của Roblox, trong trình duyệt.
+Hồ sơ
+Kho đồ
+Yêu thích
+Xem tất cả
+Đang chơi {}
+Trong game
+Trong Studio
+Hủy kết bạn
+Kết bạn
+Bỏ theo dõi
+Theo dõi
+bạn bè
+người theo dõi
+đang theo dõi
+Vào game
+@{}  ·  từ {}
+Tài khoản này đã bị cấm.
+Bạn bè ({})
+Cộng đồng
+Đang tải…
+Mở trong trình duyệt
+Tải lại
+Quay lại
+Roblox đang dùng OpenGL
+Vulkan nhanh hơn, nhưng cần driver đồ họa mới hơn: ít nhất NVIDIA 550 hoặc Mesa 24.0.
+Vulkan vẫn chậm trong các lần chơi gần đây, nên yx thử OpenGL một lần rồi so sánh.
+Khi bạn chơi, OpenGL nhanh hơn Vulkan.
+Cao hơn nữa có thể quá sức ở game nặng.
+Màn hình của bạn cắm vào bo mạch chủ chứ không phải card đồ họa. Mỗi khung hình phải đi vòng nên chậm hơn, hãy đổi chỗ cắm cáp.
+Laptop nóng đến mức chạy chậm lại trong các lần chơi gần đây. Tự động giờ giữ theo tần số màn hình: mát hơn và đều hơn.
+Laptop nóng đến mức chạy chậm lại trong các lần chơi gần đây. Kê phía sau cao lên một chút, hoặc đặt fps bằng tần số màn hình.
+PC nóng đến mức chạy chậm lại trong các lần chơi gần đây. Hãy vệ sinh quạt và tấm lọc.
+Card đồ họa là phần chậm khi bạn chơi. Tự động chọn đồ họa vừa sức nó.
+Ít hiệu ứng, tầm nhìn {} trên 10
+Hiện tại: đồ họa {} trên 10, độ nét {} %, cho {} fps.
+Card đồ họa đã dừng
+Driver của nó đã bỏ cuộc nên hình đứng yên. Hãy đóng Roblox rồi mở lại.

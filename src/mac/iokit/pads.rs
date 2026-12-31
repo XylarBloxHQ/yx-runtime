@@ -8,8 +8,32 @@ use std::sync::{Arc, Mutex, Once, Weak};
 use crate::mac::system::thread_start;
 use crate::sys::{self, Event};
 
+#[cfg_attr(target_os = "freebsd", path = "pads/freebsd.rs")]
+#[cfg_attr(target_os = "linux", path = "pads/linux.rs")]
+mod nodes;
+
 extern "C" {
     fn ioctl(fd: i32, r: usize, a: usize) -> i32;
+}
+
+pub struct Node {
+    key: String,
+    file: PathBuf,
+    keys: Vec<u8>,
+    axes: Vec<u8>,
+}
+
+pub struct Details {
+    name: String,
+    maker: String,
+    ids: [u32; 4],
+    hid: Option<PathBuf>,
+    description: Vec<u8>,
+    is_xbox: bool,
+    has_usual_names: bool,
+    only_numbers: bool,
+    rumbles: bool,
+    touchpads: Vec<PathBuf>,
 }
 
 pub const A: usize = 0;
@@ -77,6 +101,7 @@ pub struct Pad {
     pub id: u32,
     fd: i32,
     extra: Vec<i32>,
+    only_numbers: bool,
     pub alive: AtomicBool,
     range: HashMap<u16, [i32; 3]>,
     keys: Vec<u8>,
@@ -97,35 +122,6 @@ impl Drop for Pad {
             }
         }
     }
-}
-
-fn root() -> Option<PathBuf> {
-    std::env::var_os("YX_INPUT").map(PathBuf::from)
-}
-
-fn dirs() -> (PathBuf, PathBuf) {
-    match root() {
-        Some(r) => (r.join("sys"), r.join("dev")),
-        None => ("/sys/class/input".into(), "/dev/input".into()),
-    }
-}
-
-fn line(path: PathBuf) -> String {
-    std::fs::read_to_string(path)
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default()
-}
-
-fn hex(p: PathBuf) -> u32 {
-    u32::from_str_radix(&line(p), 16).unwrap_or(0)
-}
-
-fn bits(path: PathBuf) -> Vec<u8> {
-    line(path)
-        .split_whitespace()
-        .rev()
-        .flat_map(|w| u64::from_str_radix(w, 16).unwrap_or(0).to_le_bytes())
-        .collect()
 }
 
 fn has(b: &[u8], n: u16) -> bool {
@@ -321,40 +317,70 @@ pub fn all() -> Vec<Arc<Pad>> {
     O.call_once(|| unsafe {
         let queue = sys::new_queue();
         QUEUE.store(queue, Relaxed);
-        let n = sys::new_folder_watch();
-        let d = CString::new(dirs().1.to_string_lossy().as_bytes()).unwrap();
-        sys::watch_folder(n, d.as_ptr(), 0x100 | 0x200 | 0x40 | 0x80 | 4);
-        watch(n, 0);
+        let news = nodes::news();
+        if news >= 0 {
+            watch(news, 0);
+        }
         scan();
         std::thread::Builder::new()
             .name("controllers".into())
             .stack_size(128 << 10)
-            .spawn(move || run(queue, n))
+            .spawn(move || run(queue, news))
             .ok();
     });
     PADS.lock().unwrap().clone()
 }
 
-unsafe fn run(queue: i32, inotify: i32) {
+unsafe fn read_the_news(file: i32) -> bool {
+    let mut bytes = [0u8; 4096];
+    let mut has_news = false;
+    loop {
+        let size = sys::read(file, bytes.as_mut_ptr() as _, bytes.len());
+        if size <= 0 {
+            return has_news;
+        }
+        has_news |= nodes::is_news(&bytes[..size as usize]);
+    }
+}
+
+fn look_again() {
+    if scan() {
+        say(None);
+    }
+}
+
+unsafe fn run(queue: i32, news: i32) {
+    const BETWEEN_LOOKS: u64 = 500_000_000;
     thread_start();
     let mut events = [Event::default(); 8];
     let mut b = [0u8; 4096];
+    let usual_limit = nodes::LOOKS_WITHOUT_NEWS_EVERY.filter(|_| news < 0);
+    let mut looks_left = 0;
     loop {
-        let count = sys::wait_for_events(queue, &mut events, None);
+        let limit = if looks_left > 0 {
+            Some(BETWEEN_LOOKS)
+        } else {
+            usual_limit
+        };
+        let count = sys::wait_for_events(queue, &mut events, limit);
         if count < 0 {
-            if sys::errno() == 4 {
+            if sys::errno() == sys::INTERRUPTED {
                 continue;
             }
             return;
         }
+        if count == 0 {
+            looks_left = looks_left.max(1) - 1;
+            look_again();
+        }
         for x in &events[..count as usize] {
             let id = x.id;
             if id == 0 {
-                while sys::read(inotify, b.as_mut_ptr() as _, 4096) > 0 {}
-                std::thread::sleep(std::time::Duration::from_millis(50));
-                while sys::read(inotify, b.as_mut_ptr() as _, 4096) > 0 {}
-                if scan() {
-                    say(None);
+                if read_the_news(news) {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    read_the_news(news);
+                    look_again();
+                    looks_left = nodes::LOOKS_AFTER_NEWS - 1;
                 }
                 continue;
             }
@@ -383,7 +409,7 @@ unsafe fn run(queue: i32, inotify: i32) {
             };
             let k = sys::read(fd, b.as_mut_ptr() as _, 4080);
             if k <= 0 {
-                if k == 0 || sys::errno() != 11 {
+                if k == 0 || sys::errno() != sys::TRY_AGAIN {
                     sys::unwatch(queue, fd);
                 }
                 continue;
@@ -396,35 +422,17 @@ unsafe fn run(queue: i32, inotify: i32) {
 }
 
 fn scan() -> bool {
-    let (sys_dir, dev_dir) = dirs();
-    let mut nodes: Vec<String> = std::fs::read_dir(&sys_dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.starts_with("event") && dev_dir.join(n).exists())
-        .collect();
-    nodes.sort_by_key(|n| (n.len(), n.clone()));
-    let dir_of =
-        |n: &str| std::fs::canonicalize(sys_dir.join(n).join("device")).unwrap_or_default();
-    let mut found: Vec<Arc<Pad>> = vec![];
+    let nodes = nodes::nodes();
     let known = PADS.lock().unwrap().clone();
-    for node in &nodes {
-        let dir = dir_of(node);
-        let key = dir.to_string_lossy().into_owned();
-        let keys = bits(dir.join("capabilities/key"));
-        let abs = bits(dir.join("capabilities/abs"));
-        if !(0x120..0x140).any(|k| has(&keys, k)) || !has(&abs, 0) {
-            continue;
-        }
-        if let Some(p) = known.iter().find(|p| p.key == key) {
-            found.push(p.clone());
-            continue;
-        }
-        if let Some(p) = unsafe { open(node, &dir, key, keys, &nodes, &dir_of) } {
-            found.push(p);
-        }
-    }
+    let is_pad = |node: &&Node| {
+        let has_buttons = (0x120..0x140).any(|key| has(&node.keys, key));
+        has_buttons && has(&node.axes, 0)
+    };
+    let pad = |node: &Node| {
+        let old = known.iter().find(|pad| pad.key == node.key);
+        old.cloned().or_else(|| unsafe { open(node, &nodes) })
+    };
+    let found: Vec<Arc<Pad>> = nodes.iter().filter(is_pad).filter_map(pad).collect();
     let changed =
         found.len() != known.len() || found.iter().zip(&known).any(|(a, b)| !Arc::ptr_eq(a, b));
     for pad in &known {
@@ -436,136 +444,116 @@ fn scan() -> bool {
     changed
 }
 
-unsafe fn open(
-    node: &str,
-    path: &Path,
-    key: String,
-    keys: Vec<u8>,
-    nodes: &[String],
-    dir_of: &dyn Fn(&str) -> PathBuf,
-) -> Option<Arc<Pad>> {
-    let dev_dir = dirs().1;
-    let file = |n: &str, f: i32| {
-        let c = CString::new(dev_dir.join(n).to_string_lossy().as_bytes()).unwrap();
-        sys::open(c.as_ptr(), f | sys::CLOSE_ON_START | sys::NEVER_WAIT)
+fn by_number(code: (u16, u16)) -> (u16, u16) {
+    const KEY: u16 = 1;
+    const AXIS: u16 = 3;
+    const KEYS: [u16; 13] = [
+        0x134, 0x130, 0x131, 0x133, 0x136, 0x137, 0x138, 0x139, 0x13a, 0x13b, 0x13d, 0x13e, 0x13c,
+    ];
+    match code {
+        (KEY, number @ 0x120..0x12d) => (KEY, KEYS[number as usize - 0x120]),
+        (AXIS, 2) => (AXIS, 3),
+        (AXIS, 5) => (AXIS, 4),
+        (AXIS, 3) => (AXIS, 2),
+        (AXIS, 4) => (AXIS, 5),
+        other => other,
+    }
+}
+
+unsafe fn open(node: &Node, all: &[Node]) -> Option<Arc<Pad>> {
+    const READ_AND_WRITE: i32 = 2;
+    const READ: i32 = 0;
+    let file = |path: &Path, way: i32| {
+        let path = CString::new(path.to_string_lossy().as_bytes()).unwrap();
+        sys::open(path.as_ptr(), way | sys::CLOSE_ON_START | sys::NEVER_WAIT)
     };
-    let real = std::fs::canonicalize(path.join("device")).ok();
-    let hid = real
-        .clone()
-        .filter(|h| h.join("report_descriptor").exists());
-    let desc = hid
-        .as_ref()
-        .and_then(|h| std::fs::read(h.join("report_descriptor")).ok())
-        .unwrap_or_default();
-    let (fields, usage, report_ids) = describe(&desc);
-    if hid.is_some() && !(usage.0 == 1 && matches!(usage.1, 4 | 5 | 8)) {
+    let details = node.details(all)?;
+    let (fields, usage, report_ids) = describe(&details.description);
+    if details.hid.is_some() && !(usage.0 == 1 && matches!(usage.1, 4 | 5 | 8)) {
         return None;
     }
 
-    let mut fd = file(node, 2);
+    let mut fd = file(&node.file, READ_AND_WRITE);
     if fd < 0 {
-        fd = file(node, 0);
+        fd = file(&node.file, READ);
     }
     if fd < 0 {
         return None;
     }
-    let id = |f: &str| hex(path.join("id").join(f));
-    let (vid, pid) = (id("vendor"), id("product"));
-    let driver = real
-        .as_ref()
-        .and_then(|r| std::fs::read_link(r.join("driver")).ok())
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_default();
-    let name = line(path.join("name"));
+    let [bus, vid, pid, ver] = details.ids;
+    let name = details.name;
     let kind = match (vid, pid) {
         (0x54c, 0xce6 | 0xdf2) => Kind::DualSense,
         (0x54c, _) => Kind::DualShock,
         (0x57e, _) => Kind::Switch,
         (0x45e, _) => Kind::Xbox,
-        _ if driver == "xpad" || name.contains("X-Box") || name.contains("Xbox") => Kind::Xbox,
+        _ if details.is_xbox || name.contains("X-Box") || name.contains("Xbox") => Kind::Xbox,
         _ => Kind::Other,
     };
+    let has_two_sticks_by_number = details.only_numbers && has(&node.axes, 2) && has(&node.axes, 3);
+    let standard = |code: (u16, u16)| match code.0 {
+        1 if details.only_numbers => by_number(code),
+        3 if has_two_sticks_by_number => by_number(code),
+        _ => code,
+    };
+    let mut keys = vec![0u8; node.keys.len().max(96)];
+    for key in (0..0x300).filter(|key| has(&node.keys, *key)) {
+        let (_, key) = standard((1, key));
+        keys[key as usize / 8] |= 1 << (key % 8);
+    }
 
-    let layout = has(&keys, 0x130)
-        && has(&bits(path.join("capabilities/abs")), 1)
-        && (driver != "hid-generic" || vid == 0x45e);
+    let layout = has(&keys, 0x130) && has(&node.axes, 1) && details.has_usual_names;
     let mut extra = vec![];
     if kind == Kind::DualShock || kind == Kind::DualSense {
-        for n in nodes {
-            let dir = dir_of(n);
-            if n != node
-                && real.is_some()
-                && std::fs::canonicalize(dir.join("device")).ok() == real
-                && line(dir.join("name")).contains("Touchpad")
-            {
-                let f = file(n, 0);
-                if f >= 0 {
-                    extra.push(f);
-                }
-            }
-        }
+        let files = details.touchpads.iter().map(|path| file(path, READ));
+        extra.extend(files.filter(|file| *file >= 0));
     }
     let mut range = HashMap::new();
     let mut raw = HashMap::new();
-    let fake: HashMap<u16, [i32; 6]> = if root().is_some() {
-        line(path.join("absinfo"))
-            .lines()
-            .filter_map(|line| {
-                let w: Vec<i32> = line
-                    .split_whitespace()
-                    .filter_map(|w| w.parse().ok())
-                    .collect();
-                Some((*w.first()? as u16, w.get(1..7)?.try_into().ok()?))
-            })
-            .collect()
-    } else {
-        HashMap::new()
-    };
-    let abs = bits(path.join("capabilities/abs"));
-
-    for a in (0..0x40).filter(|a| has(&abs, *a)) {
-        let mut i = [0i32; 6];
-        if ioctl(fd, 0x80184540 + a as usize, i.as_mut_ptr() as usize) < 0 {
-            match fake.get(&a) {
-                Some(f) => i = *f,
+    for axis in (0..0x40).filter(|axis| has(&node.axes, *axis)) {
+        let mut facts = [0i32; 6];
+        let question = nodes::AXIS + axis as usize;
+        if ioctl(fd, question, facts.as_mut_ptr() as usize) < 0 {
+            match node.axis_without_a_device(axis) {
+                Some(other) => facts = other,
                 None => continue,
             }
         }
-        range.insert(a, [i[1], i[2], i[4]]);
-        raw.insert((3, a), i[0]);
+        let code = standard((3, axis));
+        range.insert(code.1, [facts[1], facts[2], facts[4]]);
+        raw.insert(code, facts[0]);
     }
     let mut down = [0u8; 96];
-    if ioctl(fd, 0x80604518, down.as_mut_ptr() as usize) >= 0 {
-        for k in (0..0x300).filter(|k| has(&down, *k)) {
-            raw.insert((1, k), 1);
+    if ioctl(fd, nodes::KEYS_DOWN, down.as_mut_ptr() as usize) >= 0 {
+        for key in (0..0x300).filter(|key| has(&down, *key)) {
+            raw.insert(standard((1, key)), 1);
         }
     }
 
     static ID: AtomicU32 = AtomicU32::new(1);
-    let maker = line(hid.as_deref().unwrap_or(path).join("../../manufacturer"));
-    let ff = has(&bits(path.join("capabilities/ff")), 0x50);
     let pad = Arc::new(Pad {
-        key,
+        key: node.key.clone(),
         name,
-        maker,
-        bus: id("bustype"),
+        maker: details.maker,
+        bus,
         vid,
         pid,
-        ver: id("version"),
+        ver,
         kind,
         layout,
-        hid,
-        desc,
+        hid: details.hid,
+        desc: details.description,
         usage,
         fields,
         report_ids,
         id: ID.fetch_add(1, Relaxed),
         fd,
         extra,
+        only_numbers: details.only_numbers,
         alive: AtomicBool::new(true),
         range,
         keys,
-        rumbles: ff,
+        rumbles: details.rumbles,
         raw: Mutex::new(raw),
         values: [const { AtomicU32::new(0) }; COUNT],
         watched: AtomicBool::new(false),
@@ -599,6 +587,7 @@ impl Pad {
             id: 0,
             fd: -1,
             extra: vec![],
+            only_numbers: false,
             alive: AtomicBool::new(true),
             range: HashMap::new(),
             keys: vec![],
@@ -627,6 +616,18 @@ impl Pad {
         }
     }
 
+    fn standard(&self, code: (u16, u16)) -> (u16, u16) {
+        if self.only_numbers && (code.0 == 1 || self.has_two_sticks()) {
+            by_number(code)
+        } else {
+            code
+        }
+    }
+
+    fn has_two_sticks(&self) -> bool {
+        self.range.contains_key(&3)
+    }
+
     fn take(&self, bytes: &[u8], main: bool) -> bool {
         let mut done = false;
         let mut raw = self.raw.lock().unwrap();
@@ -639,7 +640,7 @@ impl Pad {
             match (t, main) {
                 (0, _) => done = true,
                 (1 | 3, true) => {
-                    raw.insert((t, letter), value);
+                    raw.insert(self.standard((t, letter)), value);
                 }
                 (1, false) if letter == 0x110 => {
                     raw.insert((0xff, 0), value);
@@ -679,13 +680,18 @@ impl Pad {
             _ => key(k),
         };
 
-        let (x, y) = if matches!(self.kind, Kind::DualShock | Kind::DualSense | Kind::Switch) {
+        let by_place = nodes::NAMES_FOLLOW_PLACES
+            || matches!(self.kind, Kind::DualShock | Kind::DualSense | Kind::Switch);
+        let (x, y) = if by_place {
             (0x134, 0x133)
         } else {
             (0x133, 0x134)
         };
-        let twin = self.range.contains_key(&3);
-        let (rx, ry, lt, rt) = if twin { (3, 4, 2, 5) } else { (2, 5, 10, 9) };
+        let (rx, ry, lt, rt) = if self.has_two_sticks() {
+            (3, 4, 2, 5)
+        } else {
+            (2, 5, 10, 9)
+        };
         for (i, letter) in [
             (A, 0x130),
             (B, 0x131),
@@ -743,7 +749,8 @@ impl Pad {
 
     pub fn effect(&self, e: &mut [u8; 48]) -> i32 {
         unsafe {
-            if self.alive.load(Relaxed) && ioctl(self.fd, 0x40304580, e.as_mut_ptr() as usize) >= 0
+            if self.alive.load(Relaxed)
+                && ioctl(self.fd, nodes::NEW_EFFECT, e.as_mut_ptr() as usize) >= 0
             {
                 i16::from_ne_bytes([e[2], e[3]]) as i32
             } else {
@@ -754,7 +761,7 @@ impl Pad {
 
     pub fn forget(&self, id: i32) {
         unsafe {
-            ioctl(self.fd, 0x40044581, id as usize);
+            ioctl(self.fd, nodes::FORGET_EFFECT, id as usize);
         }
     }
 
@@ -790,32 +797,48 @@ impl Pad {
     }
 
     pub fn battery(&self) -> Option<(f32, i64)> {
-        let path = std::fs::read_dir(self.hid.as_ref()?.join("power_supply"))
-            .ok()?
-            .flatten()
-            .next()?
-            .path();
-        let c: f32 = line(path.join("capacity")).parse().ok()?;
-        Some((
-            c / 100.0,
-            match line(path.join("status")).as_str() {
-                "Charging" => 1,
-                "Full" => 2,
-                "Discharging" | "Not charging" => 0,
-                _ => -1,
-            },
-        ))
+        nodes::battery(self.hid.as_ref()?)
     }
 
     pub fn open_raw(&self) -> Option<i32> {
-        let h = std::fs::read_dir(self.hid.as_ref()?.join("hidraw"))
-            .ok()?
-            .flatten()
-            .next()?
-            .file_name();
-        let dir = root().map_or("/dev".into(), |r| r.join("dev"));
-        let c = CString::new(dir.join(h).to_string_lossy().as_bytes()).ok()?;
-        let f = unsafe { sys::open(c.as_ptr(), 2 | sys::CLOSE_ON_START | sys::NEVER_WAIT) };
-        (f >= 0).then_some(f)
+        const READ_AND_WRITE: i32 = 2;
+        let path = nodes::raw_file(self.hid.as_ref()?)?;
+        let path = CString::new(path.to_string_lossy().as_bytes()).ok()?;
+        let way = READ_AND_WRITE | sys::CLOSE_ON_START | sys::NEVER_WAIT;
+        let file = unsafe { sys::open(path.as_ptr(), way) };
+        (file >= 0).then_some(file)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn buttons_that_only_have_numbers() {
+    assert_eq!(by_number((1, 0x121)), (1, 0x130));
+    assert_eq!(by_number((1, 0x12c)), (1, 0x13c));
+    assert_eq!(by_number((1, 0x12d)), (1, 0x12d));
+    assert_eq!(by_number((3, 2)), (3, 3));
+    assert_eq!(by_number((3, 16)), (3, 16));
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "needs a gamepad that is moved"]
+fn a_real_gamepad() {
+    let begun = std::time::Instant::now();
+    let mut before = String::new();
+    while begun.elapsed().as_secs() < 8 {
+        let tell = |pad: &Arc<Pad>| {
+            let values: Vec<_> = (0..COUNT)
+                .filter(|place| pad.get(*place) != 0.0)
+                .map(|place| (place, pad.get(place)))
+                .collect();
+            format!("{} {:?} {} {values:?}", pad.name, pad.kind, pad.layout)
+        };
+        let now = all().iter().map(tell).collect::<Vec<_>>().join("; ");
+        if now != before {
+            println!("{:.1} s: {now}", begun.elapsed().as_secs_f64());
+            before = now;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }

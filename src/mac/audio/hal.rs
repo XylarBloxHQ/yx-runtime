@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::pipewire;
 use super::stream::{self, Kind, List, Spec, Stamp, Stream};
+use super::{direct, pipewire};
 use crate::mac::cpu::clock;
 use crate::mac::objc::{self, cfstr};
 use crate::mac::system::uptime;
@@ -97,6 +97,17 @@ pub struct Device {
     pub bus: u32,
 }
 
+pub fn by_default(name: &str, title: &str, input: bool) -> Device {
+    Device {
+        name: name.into(),
+        title: title.into(),
+        input,
+        channels: 2,
+        bus: four_letters("virt"),
+        ..Default::default()
+    }
+}
+
 pub fn output() -> Option<String> {
     std::env::var("YX_AUDIO")
         .ok()
@@ -122,37 +133,17 @@ struct Model {
 
 fn model() -> Model {
     let Some(pipewire) = pipewire::get() else {
-        let title = match output().as_deref() {
-            Some("null") => "No sound".into(),
-            Some(o) => o.to_string(),
-            None => "ALSA default output".into(),
+        let devices = match output().as_deref() {
+            Some("null") => vec![by_default("default", "No sound", false)],
+            Some(name) => vec![by_default("default", name, false)],
+            None => direct::devices(),
         };
-        let device = Device {
-            name: "default".into(),
-            title,
-            channels: 2,
-            bus: four_letters("virt"),
-            ..Default::default()
-        };
-        let n = number("default");
-        let mut list = vec![(n, device)];
-        let mut inp = 0;
-        if output().is_none() && stream::can_record() {
-            inp = number("default microphone");
-            let device = Device {
-                name: "default microphone".into(),
-                title: "ALSA default microphone".into(),
-                input: true,
-                channels: 2,
-                bus: four_letters("virt"),
-                ..Default::default()
-            };
-            list.push((inp, device));
-        }
+        let list: Vec<_> = devices.into_iter().map(|d| (number(&d.name), d)).collect();
+        let first = |input| list.iter().find(|x| x.1.input == input).map_or(0, |x| x.0);
         return Model {
+            out: first(false),
+            inp: first(true),
             list,
-            out: n,
-            inp,
             rate: 48000,
         };
     };

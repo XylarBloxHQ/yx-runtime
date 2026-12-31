@@ -10,6 +10,12 @@ pub enum Power {
     BatteryRunsDown,
 }
 
+pub struct Battery {
+    pub percent: Option<i32>,
+    pub is_charging: bool,
+    pub runs_down: bool,
+}
+
 fn text(folder: &Path, file: &str) -> String {
     let text = fs::read_to_string(folder.join(file)).unwrap_or_default();
     text.trim().to_string()
@@ -24,8 +30,16 @@ fn folder() -> PathBuf {
     std::env::var_os("YX_SUPPLIES").map_or(SUPPLIES.into(), PathBuf::from)
 }
 
-pub fn batteries() -> Vec<PathBuf> {
-    batteries_in(&folder())
+pub fn batteries() -> Vec<Battery> {
+    let battery = |path: PathBuf| {
+        let status = text(&path, "status");
+        Battery {
+            percent: text(&path, "capacity").parse().ok(),
+            is_charging: status == "Charging",
+            runs_down: status == "Discharging",
+        }
+    };
+    batteries_in(&folder()).into_iter().map(battery).collect()
 }
 
 pub fn has_battery() -> bool {

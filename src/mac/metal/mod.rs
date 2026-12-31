@@ -34,7 +34,7 @@ mod track;
 
 pub use device::{card, card_name};
 pub use layer::shown;
-pub use live::toggle as toggle_counter;
+pub use live::{is_slower_than_the_screen, toggle as toggle_counter};
 pub use stats::{drawn_size, picture_through_opengl};
 pub use sync::{layout, thread};
 
@@ -130,7 +130,7 @@ macro_rules! metal_once {
     ($($t:tt)*) => {{
         static S: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if !S.swap(true, crate::order::Relaxed) {
-            eprintln!("yx: Metal: {}", format!($($t)*));
+            eprintln!("yx: Vulkan: {}", format!($($t)*));
         }
     }};
 }
@@ -138,7 +138,7 @@ macro_rules! metal_once {
 use crate::metal_once as once;
 
 unsafe fn error(to: *mut Id, text: &str) {
-    eprintln!("yx: Metal: {text}");
+    eprintln!("yx: Vulkan: {text}");
     if to.is_null() {
         return;
     }
@@ -223,6 +223,7 @@ struct Gpu {
     limits: vk::PhysicalDeviceLimits,
     memory: vk::PhysicalDeviceMemoryProperties,
     vram: u64,
+    shares_memory: bool,
     bar: bool,
     pools: [Mutex<memory::Pool>; 6],
     heaps: resource::Heaps,
@@ -241,6 +242,7 @@ struct Has {
     null: bool,
     d24s8: bool,
     layouts: bool,
+    budget: bool,
 }
 
 unsafe impl Sync for Gpu {}

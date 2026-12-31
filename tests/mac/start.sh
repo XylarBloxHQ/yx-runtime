@@ -167,6 +167,32 @@ back_to_the_last_game() {
     check wait_until 100 launcher_ends
 }
 
+title_is_bright() {
+    local brightest='import sys; sys.exit(max(sys.stdin.buffer.read()[15:]) < 240)'
+    grim -t ppm -g "728,292 120x32" - | python3 -I -c "$brightest"
+}
+
+sleeps() {
+    local before
+    before=$(cut -d ' ' -f 14 "/proc/$(pgrep -P "$launcher")/stat")
+    sleep 2
+    [ $(($(cut -d ' ' -f 14 "/proc/$(pgrep -P "$launcher")/stat") - before)) -lt 10 ]
+}
+
+pages_that_slide_in() {
+    unset YX_STILL
+    open_yx launcher
+    sleep 2
+    for number in 3 4 5 6; do
+        tell key $number
+        sleep 0.8
+        check title_is_bright
+    done
+    check sleeps
+    tell quit
+    check wait_until 100 launcher_ends
+}
+
 expect() {
     printf '%s\n' "$2" > "$work/$1.wanted"
     diff "$work/$1.wanted" "$work/$1.txt" > "$work/$1.difference" 2>&1 && return
@@ -195,6 +221,7 @@ prepare_home both both
 prepare_home roblox roblox
 prepare_home launcher both
 prepare_home last launcher
+prepare_home slide launcher
 in_own_home both both > "$work/both.errors" 2>&1 &
 first=$!
 in_own_home roblox only_roblox > "$work/roblox.errors" 2>&1 &
@@ -203,9 +230,11 @@ in_own_home launcher only_the_launcher > "$work/launcher.errors" 2>&1 &
 third=$!
 in_own_home last back_to_the_last_game > "$work/last.errors" 2>&1 &
 fourth=$!
+in_own_home slide pages_that_slide_in > "$work/slide.errors" 2>&1 &
+fifth=$!
 renew good
 renew damaged
-for job in $first $second $third $fourth; do
+for job in $first $second $third $fourth $fifth; do
     wait "$job" || true
 done
 
@@ -232,6 +261,12 @@ vr = on
 servers = any
 wait_until 100 launcher_ends: yes"
 expect last "wait_until 160 app_says link roblox://placeId=4242: yes
+wait_until 100 launcher_ends: yes"
+expect slide "title_is_bright: yes
+title_is_bright: yes
+title_is_bright: yes
+title_is_bright: yes
+sleeps: yes
 wait_until 100 launcher_ends: yes"
 expect good "yx 99.0.0 is installed.
 yx 99.0.0"

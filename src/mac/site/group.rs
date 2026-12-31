@@ -106,7 +106,7 @@ pub fn roles(page: &Where, service: &Service, _: &str) -> Answer {
         if role.get("rank").number() > 0.0 && count > 0.0 {
             blocks.push(Block::Row(Row {
                 title: role.get("name").text().into(),
-                about: say!("{} members", short(count)),
+                about: say!("Members: {}", short(count)),
                 ..Row::default()
             }));
         }

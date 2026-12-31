@@ -194,7 +194,7 @@ Owner
 Forum
 members
 Games
-{} members
+Members: {}
 Roles
 Your communities
 Nothing here yet.
@@ -258,3 +258,17 @@ Looking…
 Open in browser
 Look again
 Back
+Roblox is using OpenGL
+Vulkan, the faster way, needs a newer graphics driver: at least NVIDIA 550 or Mesa 24.0.
+Vulkan stayed slow in your last games, so yx tries OpenGL once and compares.
+OpenGL was faster than Vulkan in your games.
+More could be too much in heavy games.
+Your screen is plugged into the mainboard and not into the graphics card. Every picture takes a detour that costs speed, so move the cable.
+The laptop got so hot in your last games that it slowed down. Auto now stays at the rate of your screen, which keeps it cooler and steadier.
+The laptop got so hot in your last games that it slowed down. Raise its back a little, or set the frame rate to that of your screen.
+The PC got so hot in your last games that it slowed down. Clean its fans and filters.
+The graphics card is the slow part in your games. Auto picks graphics that fit it.
+Few effects, view {} of 10
+Now: graphics {} of 10, sharpness {} %, for {} fps.
+The graphics card stopped
+Its driver gave up, so the picture stands still. Please close Roblox and start it again.

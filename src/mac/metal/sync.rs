@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 use super::encode::Cmd;
 use super::format::{Format, COLOR};
@@ -6,7 +6,9 @@ use super::memory::Alloc;
 use super::tape::{Real, Tape};
 use super::track::{Track, Use, GENERAL};
 use super::{layer, *};
+use crate::mac::misc::tell;
 use crate::mac::vr;
+use crate::words::say;
 
 pub const V: u8 = 1;
 pub const F: u8 = 2;
@@ -551,6 +553,36 @@ unsafe fn gone(trash: Trash) {
     }
 }
 
+#[derive(Default)]
+struct Uploads(HashMap<(Handle, u32, u32), Vec<[i32; 6]>>);
+
+impl Uploads {
+    const MOST: usize = 64;
+
+    fn covers_an_earlier_one(&mut self, image: Handle, copy: &vk::BufferImageCopy) -> bool {
+        let (at, size) = (&copy.at, &copy.extent);
+        let place = [
+            at.x,
+            at.y,
+            at.z,
+            at.x + size.w as i32,
+            at.y + size.h as i32,
+            at.z + size.d as i32,
+        ];
+        let part = (image, copy.sub.level, copy.sub.layer);
+        let earlier = self.0.entry(part).or_default();
+        let covers = |other: &[i32; 6]| {
+            (0..3).all(|axis| place[axis] < other[axis + 3] && other[axis] < place[axis + 3])
+        };
+        let covered = earlier.len() == Uploads::MOST || earlier.iter().any(covers);
+        if covered {
+            self.0.clear();
+        }
+        self.0.entry(part).or_default().push(place);
+        covered
+    }
+}
+
 enum Fresh {
     Image(Handle, Format, vk::ImageCreateInfo),
     Buffer(Alloc),
@@ -693,16 +725,15 @@ pub unsafe fn now(track: *mut Track, f: impl FnOnce(usize)) {
     }
     let (s, number) = (TIMELINE.load(Relaxed), *v);
     drop(v);
-    vk::WaitSemaphores(
-        gpu().dev,
-        &vk::SemaphoreWaitInfo {
-            count: 1,
-            semaphores: &s,
-            values: &number,
-            ..Default::default()
-        },
-        !0,
-    );
+    const NOT_YET: i32 = 2;
+    const A_MOMENT: u64 = 250_000_000;
+    let wait = vk::SemaphoreWaitInfo {
+        count: 1,
+        semaphores: &s,
+        values: &number,
+        ..Default::default()
+    };
+    while !LOST.load(Acquire) && vk::WaitSemaphores(gpu().dev, &wait, A_MOMENT) == NOT_YET {}
     drop(Box::from_raw(w as *const _ as *mut (Mutex<u64>, Condvar)));
     died(seq);
 }
@@ -1066,9 +1097,13 @@ impl State {
         }
         if up {
             barrier(c, V | F | A | C | T, T);
+            let mut uploads = Uploads::default();
             for fresh in &freshes {
                 match fresh {
                     Fresh::Upload(image, track, alloc, buffer_image_copy) => {
+                        if uploads.covers_an_earlier_one(*image, buffer_image_copy) {
+                            barrier(c, T, T);
+                        }
                         if !track.is_null() {
                             (**track).change(c, GENERAL, STAGE[4], STAGE[4]);
                         }
@@ -1146,9 +1181,8 @@ impl State {
             };
             vr::submitted();
             if error != 0 && !self.lost {
-                eprintln!("yx: Metal: the graphics driver refused the work ({error})");
                 self.lost = true;
-                LOST.store(true, Release);
+                lost("the graphics driver refused the work", error);
             }
             let now = crate::mac::appkit::ui::now();
             let before = self.value - self.batches.len() as u64;
@@ -1297,6 +1331,19 @@ unsafe fn submit_loop() {
 
 pub static LOST: AtomicBool = AtomicBool::new(false);
 
+fn lost(what: &str, error: i32) {
+    if !LOST.swap(true, AcqRel) {
+        eprintln!("yx: Vulkan: {what} ({error})");
+        tell(
+            &say!("The graphics card stopped"),
+            &say!(
+                "Its driver gave up, so the picture stands still. Please close Roblox and start it \
+                 again."
+            ),
+        );
+    }
+}
+
 enum Done {
     Cmd(Id),
     Rec(Box<Rec>, u64),
@@ -1344,9 +1391,7 @@ unsafe fn done_loop() {
                 !0,
             );
             if error != 0 {
-                if !LOST.swap(true, AcqRel) {
-                    eprintln!("yx: Metal: the graphics card stopped working ({error})");
-                }
+                lost("the graphics card stopped working", error);
             } else {
                 vk::GetSemaphoreCounterValue(g.dev, sem, &mut reached);
                 FINISHED.store(reached, Release);

@@ -1,5 +1,6 @@
-use super::picked::{card_is_slow, processor_is_slow, Facts, Picked, Reason, Way};
+use super::picked::{card_is_slow, got_hot, processor_is_slow, Facts, Picked, Reason, Way};
 use super::settings::Settings;
+use super::tune::Mode;
 use crate::words::say;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -9,6 +10,7 @@ pub struct State {
     pub saves_power: bool,
     pub processor_is_held_back: bool,
     pub nvidia_driver: Option<u32>,
+    pub screen_hangs_on_a_weaker_card: bool,
 }
 
 const MOST_TIPS: usize = 4;
@@ -35,6 +37,28 @@ pub fn tips(settings: &Settings, facts: &Facts, picked: &Picked, state: &State) 
     if driver.contains("NVK") || driver.contains("nouveau") {
         tips.push(say!(
             "Your NVIDIA card runs with the free driver. NVIDIA's own driver is faster in games."
+        ));
+    }
+
+    if state.screen_hangs_on_a_weaker_card && !facts.hardware.laptop {
+        tips.push(say!(
+            "Your screen is plugged into the mainboard and not into the graphics card. Every picture \
+             takes a detour that costs speed, so move the cable."
+        ));
+    }
+    if picked.stays_cool {
+        tips.push(say!(
+            "The laptop got so hot in your last games that it slowed down. Auto now stays at the rate \
+             of your screen, which keeps it cooler and steadier."
+        ));
+    } else if got_hot(facts) && facts.hardware.laptop {
+        tips.push(say!(
+            "The laptop got so hot in your last games that it slowed down. Raise its back a little, \
+             or set the frame rate to that of your screen."
+        ));
+    } else if got_hot(facts) {
+        tips.push(say!(
+            "The PC got so hot in your last games that it slowed down. Clean its fans and filters."
         ));
     }
 
@@ -81,6 +105,8 @@ pub fn tips(settings: &Settings, facts: &Facts, picked: &Picked, state: &State) 
     if card_is_slow(facts, picked) {
         tips.push(if settings.sharpness == Some(100) {
             say!("The graphics card is the slow part in your games. Sharpness on Auto helps most.")
+        } else if settings.mode == Mode::Quality {
+            say!("The graphics card is the slow part in your games. Auto picks graphics that fit it.")
         } else {
             say!("The graphics card is the slow part in your games.")
         });
@@ -181,12 +207,30 @@ mod tests {
             saves_power: true,
             processor_is_held_back: true,
             nvidia_driver: None,
+            ..State::default()
         };
         let tips = of(&facts(), &state);
         assert_eq!(tips.len(), MOST_TIPS);
         for word in ["144", "save power", "governor", "1.0 GB"] {
             assert!(has(&tips, word), "{word}: {tips:?}");
         }
+
+        let state = State {
+            screen_hangs_on_a_weaker_card: true,
+            ..State::default()
+        };
+        let mut hot = facts();
+        hot.history = vec![Session {
+            minutes: 20.0,
+            pictures: 200.0,
+            hot: 0.5,
+            ..Session::default()
+        }];
+        assert!(has(&of(&hot, &state), "mainboard"));
+        assert!(has(&of(&hot, &state), "fans and filters"));
+        hot.hardware.laptop = true;
+        assert!(!has(&of(&hot, &state), "mainboard"));
+        assert!(has(&of(&hot, &state), "Auto now stays"));
 
         let mut old = facts();
         old.hardware.card = None;

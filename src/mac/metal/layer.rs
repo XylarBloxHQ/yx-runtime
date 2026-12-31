@@ -404,6 +404,10 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
     } else {
         2
     };
+    if !modes.contains(&mode) {
+        once!("the driver shows no pictures in this window");
+        return None;
+    }
     let present = vk::SurfacePresentModeKHR {
         mode,
         ..Default::default()

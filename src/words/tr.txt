@@ -1,0 +1,274 @@
+Yaklaşık 170 MB, Roblox'un kendi sunucularından.
+yx {} hazır, bir sonraki açılışta başlar.
+yx {} çıktı.
+yx hiçbir VR yazılımı bulamadı. Önce SteamVR, Monado veya WiVRn kur.
+Masaüstü ayarları değiştirilemiyor: {}
+Roblox {} güncel.
+Güncelleme hazır. Bir sonraki açılışta gelir.
+Roblox {} sürümüne güncellendi.
+Güncelleme olmadı. "Oyna" yeniden dener.
+Roblox güncelleniyor
+Roblox güncelleniyor: {} / {} MB
+Roblox güncelleniyor: açılıyor, % {}
+İndiriliyor
+İndiriliyor: {} / {} MB
+Arşiv açılıyor
+Roblox zaten açık
+Roblox çalışıyor ama yanıt vermiyor.
+Roblox, yx'in son güncellemesinden önce açılmış. Penceresini görmüyorsan yeniden başlat.
+Önceki Roblox kapatılıyor
+Yeni Roblox açılmadı.
+Roblox {} deneniyor
+OpenGL deneniyor
+{}, {} GB
+{}, RAM'i paylaşıyor
+Vulkan 1.3 destekleyen yok
+{}, {} çekirdek, {} iş parçacığı
+{}, {} çekirdek
+{} GB
+Bunu sen seçtin.
+Ekran kartın için en hızlı yol.
+VR başlıkları Vulkan ister.
+yx, Vulkan 1.3 sürücüsü olan bir ekran kartı bulamadı.
+Vulkan daha yeni bir sürücü ister: NVIDIA 550, Mesa 24.0 veya üstü.
+Roblox burada Vulkan ile açılmadı, bu yüzden yx OpenGL kullanıyor.
+Roblox menüsünde grafikleri otomatik yaptın, geçerli olan o.
+Roblox menüsünde grafikleri {} yaptın, geçerli olan o.
+Roblox menüsünde ne ayarladıysan o geçerli.
+Bu bilgisayarın gücü bol.
+Daha fazlası ekran kartına ağır gelir.
+Daha fazlası işlemciye ağır gelir.
+Daha fazlası için daha çok bellek gerekir.
+Daha yüksek değil, çünkü bir kez Roblox menüsünde grafikleri {} yaptın. Bunu kaldırmak için yeniden Otomatik seç.
+Son oyunlarından öğrenildi.
+İlk tahmin. yx her oyundan öğrenir.
+NVIDIA sürücüsünün sürümü {}. 550'den itibaren yx daha hızlı olan Vulkan'ı kullanabilir.
+Daha yeni bir ekran kartı sürücüsüyle yx, daha hızlı olan Vulkan'ı kullanabilir.
+NVIDIA kartın özgür sürücüyle çalışıyor. NVIDIA'nın kendi sürücüsü oyunlarda daha hızlı.
+Ekranın {} Hz'de çalışıyor ama {} yapabiliyor. Ekran ayarlarından yükselt.
+Bilgisayarın güç tasarrufunda. Güç ayarlarından dengeli veya performans modunu seç.
+İşlemci en düşük hızında tutuluyor (governor powersave). Oyunlar için schedutil veya performance daha iyi.
+Yalnızca {} GB bellek boş. Oynamadan önce tarayıcı gibi diğer programları kapat.
+Bu bilgisayarda az bellek var, oynarken tarayıcıyı kapat.
+Dizüstü pille çalışıyor, bu yüzden yx için 60 fps yeterli. Tam hız için prize tak.
+Oyunlarında yavaş kalan ekran kartı. En çok, netliği Otomatik yapmak işe yarar.
+Oyunlarında yavaş kalan ekran kartı.
+Oyunlarında yavaş kalan işlemci. Program kapatmak, netliği düşürmekten daha çok işe yarar.
+Son oyunların
+Bir sonraki oyunundan sonra ne kadar hızlı çalıştığını burada görürsün.
+Bir oyun
+ortalama {} fps, 1% low {}, {} dk
+ortalama
+1% low
+Oyna
+Grafik
+Hız
+Çevrim içi
+Sistem
+Roblox'u göster
+Yeniden başlat
+Tekrar dene
+Kur ve oyna
+Bir saniye
+Roblox açık
+Olmadı
+Oynamaya hazır
+Roblox henüz burada değil
+Dön: {}
+Otomatik
+Kalite
+Dengeli
+Maks. FPS
+Roblox menüsü
+Bu bilgisayar için seçildi
+Donanımına bakılıyor
+Grafik {} / 10
+Roblox'un otomatik grafikleri
+Roblox menüsündeki grafikler
+Mod
+Çizim
+Netlik
+Hedef
+Roblox nasıl görünür ve bunun bedeli ne.
+Senin için ne önemli?
+Çoğu kişi için en iyisi. yx bilgisayarını ölçer ve oyunlarından öğrenir: önce akıcı, sonra olabildiğince güzel.
+Bilgisayarının 60 fps'de yapabildiği kadar güzel. Sakin, güzel oyunlar ve güçlü ekran kartları için.
+Güzel görünür, güç de kalır. Daha sessiz, daha serin ve kalabalık oyunlarda kararlı.
+Olabildiğince az efekt. Nişancı oyunları, hızlı ekranlar ve zayıf bilgisayarlar için.
+yx hiçbir şeyi değiştirmez. Roblox menüsündeki grafikler geçerli olur, yx bir şey eklemez.
+Ne kadar uzağı görmek istersin?
+Yalnızca yakındakileri
+En çok fps. Uzaktaki şeyler görünmez.
+Bilgisayarın yettiği kadar
+Rakipleri uzaktan görürsün. Biraz fps götürür.
+yx neyle çizsin?
+Otomatik: Vulkan
+Otomatik: OpenGL
+yx ekran kartına ve sürücüsüne bakar, en iyi çalışanı alır. Vulkan açılmazsa OpenGL ile devam eder.
+En hızlısı. Yaklaşık 2015 ve sonrası ekran kartları için, NVIDIA sürücüsü 550 veya Mesa 24.0 ve üstüyle.
+Eski ekran kartları için ve Vulkan ile bir şey yanlış görünürse. Çoğu bilgisayarda daha yavaş.
+Şimdi: {}. {}
+% 100'ün altında oyun daha küçük bir görüntü çizer, yx de onu büyütüp netleştirir. En çok zayıf ekran kartlarına ve 4K ekranlara yarar. Otomatik bunu yalnızca ekran kartın yetişemediğinde yapar.
+Roblox ne kadar hızlı çalışıyor ve onu ne yavaşlatıyor.
+İpuçları
+Bu bilgisayar
+Ekran kartı
+İşlemci
+Bellek
+Ekran
+Sürücü
+Ölçülen
+ekran kartı {}, işlemci {} (1.00, Ryzen 7 7800X3D ile bir RTX 5050 demek)
+işlemci {} (1.00, bir Ryzen 7 7800X3D demek)
+Ölçülüyor
+Bilgisayarımı ölç
+Sınırsız
+Ekran gibi
+Kare hızı
+Sınırsız en hızlı tepkiyi verir. Sınır, bilgisayarı daha sessiz ve serin yapar; dizüstü de uzun oyunlarda hızını daha iyi korur.
+Oyunda kare hızını göster
+Fps, 1% low ve ekran kartının yükü. Shift+F8 de aynısını yapar.
+Pili koru
+Dizüstü pildeyken 60 fps, prizdeyken tam hız.
+Sunucular, sesli sohbet ve sitedeki bağlantılar.
+Hangi sunucular?
+Bana yakın
+yx, daha iyi ping için oyun bağlanmadan önce bölgende bir sunucu arar. Arkadaşlar, özel sunucular ve belli bir sunucuya giden bağlantılar olduğu gibi kalır.
+Roblox ne seçerse
+yx başka sunucu aramaz. Kararı yalnızca Roblox verir.
+Sesli sohbet için mikrofon
+Sesli sohbet yalnızca Roblox hesabında açıksa çalışır. "Sor", Roblox ilk kez dinlemek istediğinde yx'in sana bir kez sorması demek.
+Sor
+İzin ver
+Asla
+Sitedeki "Oyna" bağlantılarını aç
+roblox.com'da "Oyna"ya bastığında oyun yx'te açılır.
+yx nasıl başlar, dili ve güncellemeleri.
+yx neyi açsın?
+Başlatıcıyı
+Bu pencere. Roblox açılınca kapanır.
+Roblox
+Doğrudan Roblox. "yx launcher" bu pencereyi geri getirir.
+İkisini de
+Roblox açılır, bu pencere de yanında kalır.
+Nerede oynamak istersin?
+Pencerede
+Her zamanki gibi ekranında.
+VR başlığında
+Önünde büyük bir ekranda ve masaüstünde. SteamVR, Monado veya WiVRn gerekir.
+Sistem gibi
+Dil
+yx'in dili. Roblox kendisi sistemine ve hesabına uyar.
+yx'i güncel tut
+yx kendi yeni sürümlerini arar ve kurar. Roblox her zaman güncel tutulur.
+Hakkında
+henüz kurulmadı
+Yapan
+yalnızca yx
+Bağımsız
+Roblox tarafından yapılmadı veya onaylanmadı.
+Güncelleme aranıyor
+Roblox başlatılıyor
+Roblox mikrofonunu kullanabilir mi?
+Sesli sohbet için: diğer oyuncular seni duyabilir. Yanıtını yx'te, "Çevrim içi" altında değiştirebilirsin.
+İzin verme
+Onaylamak için tekrar tıkla
+Bir ad yaz ve Enter'a bas
+Daha fazla
+Roblox bu oyunu tanımıyor.
+Sunucular
+Mağaza
+{} kişi oynuyor
+oynuyor
+ziyaret
+beğeniyor
+Yapımcı
+yapan: {}
+En çok {} oyuncu  ·  güncelleme {}
+Geçişler
+{} kez kazanıldı
+Rozetler
+Ayrıl
+Katıl
+Sahibi
+Forum
+üye
+Oyunlar
+{} üye
+Roller
+Toplulukların
+Burada henüz bir şey yok.
+Arkadaşlar
+Takipçiler
+Takip edilenler
+İstekler
+Henüz kimse yok.
+Arkadaşlık isteği yok.
+Reddet
+Kabul et
+Kişi bul
+Adlar en az üç harflidir.
+Bu adda kimse yok.
+Özel sunucular
+Bu oyunda henüz hiç yok. Oluşturmak için oyunu tarayıcında aç.
+Arkadaşlarının sunucuları
+Herkese açık sunucular
+Şu anda bunu kimse oynamıyor.
+boş
+{} / {} oyuncu
+iyi bağlantı
+orta bağlantı
+zayıf bağlantı
+ortalama ping {} ms
+Roblox zamanında yanıt vermedi.
+Roblox'a ulaşılamıyor.
+Roblox anlamsız bir yanıt verdi.
+Roblox bunu yalnızca giriş yaptığında gösterir.
+Roblox önce bir güvenlik kontrolü istiyor. Bunu tarayıcında yap.
+Roblox buna izin vermiyor.
+Roblox bu sayfayı tanımıyor.
+Roblox yeniden denemeden önce kısa bir ara istiyor.
+Roblox {} hatasıyla yanıt verdi.
+{} ziyaret
+Bu oyuncu envanterini gizli tutuyor.
+Senin
+{} Robux
+Bu oyun geçiş satmıyor.
+Geçişler Roblox'un kendi sayfasında, tarayıcında satın alınır.
+Profil
+Envanter
+Favoriler
+Tümünü gör
+Oynuyor: {}
+Oyunda
+Studio'da
+Arkadaşlıktan çıkar
+Arkadaş ekle
+Takibi bırak
+Takip et
+arkadaş
+takipçi
+takip
+Oyuna katıl
+@{}  ·  katılım {}
+Bu hesap yasaklandı.
+Arkadaşlar ({})
+Topluluklar
+Yükleniyor…
+Tarayıcıda aç
+Yenile
+Geri
+Roblox OpenGL kullanıyor
+Daha hızlı yol olan Vulkan daha yeni bir ekran kartı sürücüsü ister: en az NVIDIA 550 veya Mesa 24.0.
+Vulkan son oyunlarında yavaş kaldı, bu yüzden yx bir kez OpenGL deneyip karşılaştırıyor.
+Oyunlarında OpenGL, Vulkan'dan hızlıydı.
+Daha fazlası ağır oyunlarda çok gelebilir.
+Ekranın ekran kartına değil, anakarta takılı. Her görüntü hız kaybettiren bir yoldan dolaşıyor, kabloyu değiştir.
+Dizüstü son oyunlarında o kadar ısındı ki yavaşladı. Otomatik artık ekranının hızında kalıyor: daha serin ve daha düzgün.
+Dizüstü son oyunlarında o kadar ısındı ki yavaşladı. Arkasını biraz yükselt ya da fps'i ekranının hızına ayarla.
+Bilgisayar son oyunlarında o kadar ısındı ki yavaşladı. Fanlarını ve filtrelerini temizle.
+Oyunlarında yavaş kalan ekran kartı. Otomatik, ona uygun grafiği seçer.
+Az efekt, görüş {} / 10
+Şimdi: grafik {} / 10, netlik % {}, hedef {} fps.
+Ekran kartı durdu
+Sürücüsü pes etti, görüntü dondu. Lütfen Roblox'u kapatıp yeniden aç.

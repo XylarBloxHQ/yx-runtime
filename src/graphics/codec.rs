@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use crate::library::{c, library, symbol};
+use crate::library::{c, library, symbol, ZIP};
 
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Pic {
@@ -580,11 +580,7 @@ pub fn to_png(picture: &Pic) -> Vec<u8> {
             list = c;
         }
     }
-    let l = library(if cfg!(target_os = "macos") {
-        "/usr/lib/libz.1.dylib"
-    } else {
-        "libz.so.1"
-    });
+    let l = library(ZIP);
     let f = symbol(l, "compress2");
     let mut bytes = vec![0u8; raw.len() + raw.len() / 500 + 64];
     let mut count = bytes.len();

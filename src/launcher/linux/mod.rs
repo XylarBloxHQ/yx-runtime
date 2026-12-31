@@ -1,16 +1,21 @@
+pub mod cards;
 pub mod check;
 pub mod desk;
+#[cfg_attr(target_os = "freebsd", path = "freebsd.rs")]
+mod facts;
 pub mod hardware;
 pub mod pane;
 pub mod player;
 pub mod program;
 pub mod report;
+#[cfg(target_os = "linux")]
 pub mod state;
+#[cfg(target_os = "freebsd")]
+pub mod state {
+    pub use super::facts::{details, look};
+}
 
-use std::fs::File;
-use std::os::fd::AsRawFd;
-use std::path::Path;
-
+pub use self::facts::write_to_the_disk;
 pub use crate::mac::misc::tell;
 use crate::mac::vr::openxr::Runtime;
 
@@ -28,7 +33,6 @@ struct Watched {
 }
 
 extern "C" {
-    fn syncfs(file: i32) -> i32;
     fn poll(files: *mut Watched, count: u64, milliseconds: i32) -> i32;
 }
 
@@ -50,12 +54,4 @@ pub fn vr_software() -> Option<String> {
 
 pub fn explain(_error: &std::io::Error) -> Option<String> {
     None
-}
-
-pub fn write_to_the_disk(folder: &Path) {
-    if let Ok(folder) = File::open(folder) {
-        unsafe {
-            syncfs(folder.as_raw_fd());
-        }
-    }
 }

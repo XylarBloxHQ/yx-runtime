@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::Path;
 
+use super::cards;
 use crate::launcher::tips::{most_pictures_in, State};
+use crate::power::{self, Power};
 
 fn first_line(path: impl AsRef<Path>) -> Option<String> {
     let text = fs::read_to_string(path).ok()?;
@@ -51,7 +53,48 @@ pub fn look() -> State {
         saves_power: matches!(profile.as_deref(), Some("low-power" | "quiet")),
         processor_is_held_back: is_held_back(Path::new("/sys/devices/system/cpu/cpu0/cpufreq")),
         nvidia_driver: nvidia_version(&nvidia),
+        screen_hangs_on_a_weaker_card: cards::screen_hangs_on_a_weaker_card(),
     }
+}
+
+fn megabytes(meminfo: &str, name: &str) -> u64 {
+    let line = meminfo.lines().find_map(|line| line.strip_prefix(name));
+    let number = line.and_then(|rest| rest.trim().strip_suffix(" kB")?.parse::<u64>().ok());
+    number.unwrap_or(0) >> 10
+}
+
+pub fn details() -> Vec<String> {
+    let processor = Path::new("/sys/devices/system/cpu/cpu0/cpufreq");
+    let of = |file: &str| first_line(processor.join(file)).unwrap_or("?".into());
+    let or_none = |path: &str| first_line(path).unwrap_or("none".into());
+    let meminfo = fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let swap_free = megabytes(&meminfo, "SwapFree:");
+    let swap_total = megabytes(&meminfo, "SwapTotal:");
+    let supply = match power::look() {
+        Power::Socket => "no battery",
+        Power::BatteryIsCharging => "laptop, plugged in",
+        Power::BatteryRunsDown => "laptop, on battery",
+    };
+    let load = or_none("/proc/loadavg");
+    let load: Vec<&str> = load.split(' ').take(3).collect();
+    let mut details = vec![
+        format!(
+            "Power: {supply}, profile {}, {} with {}, {} preference",
+            or_none("/sys/firmware/acpi/platform_profile"),
+            of("scaling_driver"),
+            of("scaling_governor"),
+            of("energy_performance_preference"),
+        ),
+        format!(
+            "Memory now: {} MB free, swap {} of {swap_total} MB used, large pages {}",
+            megabytes(&meminfo, "MemAvailable:"),
+            swap_total.saturating_sub(swap_free),
+            or_none("/sys/kernel/mm/transparent_hugepage/enabled"),
+        ),
+        format!("Load: {}", load.join(" ")),
+    ];
+    details.extend(cards::about());
+    details
 }
 
 #[cfg(test)]

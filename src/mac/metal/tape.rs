@@ -5,7 +5,7 @@ use super::*;
 
 const FEWEST_PROCESSORS: usize = 4;
 const FIRST_ROOM: usize = 1 << 10;
-const MOST_KEPT: usize = 1 << 17;
+const KEPT_ANYWAY: usize = 1 << 17;
 
 pub fn wanted() -> bool {
     static WANTED: OnceLock<bool> = OnceLock::new();
@@ -149,8 +149,9 @@ impl Tape {
     }
 
     pub fn reset(&mut self) {
+        let used = self.words.len();
         self.words.clear();
-        self.words.shrink_to(MOST_KEPT);
+        self.words.shrink_to(used.max(KEPT_ANYWAY));
         self.later.clear();
         self.played = 0;
         self.ended = false;

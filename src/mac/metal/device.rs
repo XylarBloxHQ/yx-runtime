@@ -3,6 +3,7 @@ use super::resource::*;
 use super::*;
 use crate::mac::appkit::ui;
 use crate::mac::vr::{self, Headset};
+use crate::words::say;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -184,7 +185,7 @@ fn own_memory(memory: &vk::PhysicalDeviceMemoryProperties) -> u64 {
 
 unsafe fn open() -> Option<Gpu> {
     let no = |why: &str| {
-        eprintln!("yx: Metal: {why}");
+        eprintln!("yx: Vulkan: {why}");
         None::<Gpu>
     };
     let check = std::env::var_os("YX_VK_CHECK").is_some_and(|v| v != "0");
@@ -390,7 +391,7 @@ unsafe fn open() -> Option<Gpu> {
         } else {
             1 << 30
         };
-        let main_memory = types(&[(14, 1, 0), (6, 1, 0), (6, 0, 0)]);
+        let main_memory = types(&[(14, 1, 0), (14, 0, 0), (6, 1, 0), (6, 0, 0)]);
         let pools = [
             (
                 memory::Kind::Device,
@@ -475,6 +476,7 @@ unsafe fn open() -> Option<Gpu> {
             present_wait: on("VK_KHR_present_id2") && on("VK_KHR_present_wait2"),
             null: on("VK_KHR_robustness2"),
             layouts: track::wanted(physical_device_properties.vendor),
+            budget: on("VK_EXT_memory_budget"),
             ..Default::default()
         };
         let driver = Hash::new()
@@ -495,6 +497,11 @@ unsafe fn open() -> Option<Gpu> {
             limits: physical_device_properties.limits,
             memory: m,
             vram,
+            shares_memory: match std::env::var("YX_SHARED_MEMORY").as_deref() {
+                Ok("on") => true,
+                Ok("off") => false,
+                _ => physical_device_properties.kind == SHARED,
+            },
             bar,
             pools: pools.map(|(k, t)| Mutex::new(memory::Pool::new(k, t))),
             heaps,
@@ -561,9 +568,11 @@ pub fn device() -> Id {
         let Some(gpu) = open() else {
             if crate::mac::appkit::door::launched() {
                 crate::mac::misc::tell(
-                    "Roblox is using OpenGL",
-                    "Metal, the faster way, needs a newer graphics driver: at least NVIDIA 550 or \
-                     Mesa 24.0.",
+                    &say!("Roblox is using OpenGL"),
+                    &say!(
+                        "Vulkan, the faster way, needs a newer graphics driver: at least NVIDIA 550 \
+                         or Mesa 24.0."
+                    ),
                 );
             }
             return;
@@ -650,7 +659,7 @@ crate::classes! {
 
         - "isLowPower" "c@:"
         fn(me: Id, s: Sel) -> bool {
-            false
+            gpu().shares_memory
         }
 
         - "isHeadless" "c@:"
@@ -665,12 +674,18 @@ crate::classes! {
 
         - "hasUnifiedMemory" "c@:"
         fn(me: Id, s: Sel) -> bool {
-            false
+            gpu().shares_memory
         }
 
         - "location" "Q@:"
         fn(me: Id, s: Sel) -> usize {
-            1
+            const BUILT_IN: usize = 0;
+            const IN_A_SLOT: usize = 1;
+            if gpu().shares_memory {
+                BUILT_IN
+            } else {
+                IN_A_SLOT
+            }
         }
 
         - "locationNumber" "Q@:"
@@ -680,7 +695,12 @@ crate::classes! {
 
         - "recommendedMaxWorkingSetSize" "Q@:"
         fn(me: Id, s: Sel) -> u64 {
-            gpu().vram
+            static SIZE: OnceLock<u64> = OnceLock::new();
+            *SIZE.get_or_init(|| {
+                let vram = gpu().vram;
+                let most = if gpu().shares_memory { vram / 2 } else { vram };
+                memory::room().map_or(most, |room| room.budget.clamp(most / 2, most))
+            })
         }
 
         - "currentAllocatedSize" "Q@:"

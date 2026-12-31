@@ -10,6 +10,8 @@ mod files;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod gl;
 mod graphics;
+#[cfg(not(target_os = "macos"))]
+mod heat;
 mod json;
 mod launcher;
 mod library;
@@ -17,6 +19,7 @@ mod library;
 mod mac;
 mod net;
 mod order;
+#[cfg_attr(target_os = "freebsd", path = "power/freebsd.rs")]
 mod power;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod programs;

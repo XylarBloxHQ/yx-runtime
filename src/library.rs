@@ -3,6 +3,14 @@ use std::path::PathBuf;
 
 use crate::files::data_dir;
 
+pub const ZIP: &str = if cfg!(target_os = "macos") {
+    "/usr/lib/libz.1.dylib"
+} else if cfg!(target_os = "freebsd") {
+    "libz.so.6"
+} else {
+    "libz.so.1"
+};
+
 extern "C" {
     fn dlopen(n: *const c_char, f: c_int) -> *mut c_void;
     fn dlsym(h: *mut c_void, n: *const c_char) -> *mut c_void;
