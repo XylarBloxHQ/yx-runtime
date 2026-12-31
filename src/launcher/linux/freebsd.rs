@@ -6,7 +6,8 @@ use crate::launcher::tips::State;
 use crate::sys;
 
 extern "C" {
-    fn sched_setaffinity(process: i32, size: usize, mask: *const u64) -> i32;
+    fn pthread_self() -> usize;
+    fn pthread_setaffinity_np(thread: usize, size: usize, mask: *const u64) -> i32;
     fn sync();
 }
 
@@ -82,7 +83,8 @@ fn cache_of(core: usize) -> Option<(u64, u32)> {
     let look = move || {
         let mut mask = [0u64; 16];
         *mask.get_mut(core / 64)? = 1 << (core % 64);
-        let moved = unsafe { sched_setaffinity(0, size_of_val(&mask), mask.as_ptr()) };
+        let size = size_of_val(&mask);
+        let moved = unsafe { pthread_setaffinity_np(pthread_self(), size, mask.as_ptr()) };
         (moved == 0).then(cache_of_this_core)?
     };
     std::thread::spawn(look).join().ok()?
