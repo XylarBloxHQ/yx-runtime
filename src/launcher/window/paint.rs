@@ -58,6 +58,13 @@ impl Painter<'_, '_> {
         }
     }
 
+    pub fn squeezed(&self, size: f64, bold: bool, text: &str, room: f64) -> (f64, String) {
+        const SMALLEST: f64 = 0.8;
+        let share = room / self.pen.width(size, bold, text).max(1.0);
+        let size = size * share.clamp(SMALLEST, 1.0);
+        (size, self.pen.fitted(size, bold, text, room + 0.5))
+    }
+
     pub fn small_text(&mut self, x: f64, text: &str, wide: f64) {
         for line in self.pen.wrapped(SMALL, text, wide) {
             self.y += LINE_OF_SMALL_TEXT;
@@ -160,9 +167,9 @@ impl Painter<'_, '_> {
             self.pen.ring(grown(dot, -0.6), 5.9, 1.2, color);
         }
         let color = if card.chosen || hovered { FULL } else { TEXT };
-        let title = self.pen.fitted(PLAIN, card.chosen, &card.title, room);
+        let (size, title) = self.squeezed(PLAIN, card.chosen, &card.title, room);
         let (x, y) = (place.x + MARGIN, place.y + 26.0);
-        self.pen.text(x, y, 0.0, PLAIN, card.chosen, &title, color);
+        self.pen.text(x, y, 0.0, size, card.chosen, &title, color);
     }
 
     pub fn cards(&mut self, columns: usize, cards: &[Card]) {
@@ -366,11 +373,8 @@ impl Painter<'_, '_> {
     pub fn main_button(&mut self, place: Rect, label: &str, busy: Option<Option<f64>>, size: f64) {
         let round = place.h / 2.0;
         let room = place.w - 24.0;
-        let sizes = [size, size - 1.0, size - 2.0, size - 3.0];
-        let fits = |size: &f64| self.pen.width(*size, true, label) <= room;
-        let size = sizes.into_iter().find(fits).unwrap_or(size - 3.0);
+        let (size, label) = self.squeezed(size, true, label, room);
         let (x, y) = (place.x + place.w / 2.0, place.y + round + size * 0.35);
-        let label = self.pen.fitted(size, true, label, room);
         if let Some(part) = busy {
             self.pen.fill(place, round, DARK);
             self.pen.text(x, y, 0.5, size, true, &label, TEXT);

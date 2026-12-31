@@ -194,10 +194,10 @@ fn picked_box(painter: &mut Painter, shown: &Shown, x: f64, top: f64, wide: f64)
         Some(_) => say!("Roblox's own automatic graphics"),
         None => say!("Graphics from Roblox's menu"),
     };
-    let headline = painter.pen.fitted(18.0, true, &headline, wide);
+    let (size, headline) = painter.squeezed(18.0, true, &headline, wide);
     painter
         .pen
-        .text(x, top + 56.0, 0.0, 18.0, true, &headline, FULL);
+        .text(x, top + 56.0, 0.0, size, true, &headline, FULL);
     let mut facts = vec![
         (say!("Mode"), name_of(settings.mode)),
         (say!("Draws with"), picked.about_the_way()),
