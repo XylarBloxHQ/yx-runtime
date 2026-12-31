@@ -38,7 +38,7 @@ run_with() {
     python3 "$here/boost.py" "$@" > "$work/said" 2>&1 &
     services=$!
     expect ready "$work/said"
-    YX_BOOST=1 "$yx" "$work/boost" > "$work/log" 2>&1
+    YX_BOOST="${boost-1}" "$yx" "$work/boost" > "$work/log" 2>&1
 }
 
 without() {
@@ -82,6 +82,12 @@ run_with power game
 expect "HoldProfile performance Roblox is running yx" "$work/said"
 expect "RegisterGame [0-9]" "$work/said"
 without "are enough"
+
+boost=
+export YX_FULL_POWER=needed
+run_with power game
+without "HoldProfile\|RegisterGame"
+unset boost YX_FULL_POWER
 unset YX_SUPPLIES YX_BATTERY
 
 YX_BOOST='' DBUS_SYSTEM_BUS_ADDRESS="$NO_SESSION_BUS" "$yx" "$work/boost"

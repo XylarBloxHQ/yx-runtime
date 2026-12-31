@@ -59,8 +59,12 @@ fn goal() -> f64 {
 pub fn is_slower_than_the_screen() -> bool {
     let rates = screen::all().into_iter().map(|(.., rate)| rate);
     let rate = rates.fold(60.0, f64::max);
+    let wished = match screen::wish() {
+        0.0 => rate,
+        limit => limit.min(rate),
+    };
     let numbers = TALLY.lock().unwrap().numbers;
-    numbers.is_some_and(|now| now.pictures < rate)
+    numbers.is_some_and(|now| now.pictures < 0.9 * wished)
 }
 
 pub fn stay_sharp() {
