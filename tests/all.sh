@@ -41,6 +41,7 @@ start tests/mac/metal.sh
 start tests/mac/metal.sh metalwin
 start tests/mac/sound.sh
 start tests/mac/servers.sh
+start tests/mac/boost.sh
 start tests/mac/x11.sh
 start env DESK=x11 tests/mac/appkit.sh appkit
 start env DESK=x11 tests/mac/glwin.sh
