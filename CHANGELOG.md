@@ -8,7 +8,7 @@
 - **ARM.** yx runs on 64-bit ARM Linux, with the version of Roblox made for Apple's own chips, so nothing has to be translated. It needs a processor of the kind Cortex-A55, Cortex-A76, Snapdragon X or Apple M1, or newer.
 - **FreeBSD** 14 and 15, through FreeBSD's own support for Linux programs.
 - **Macs.** There, yx is a launcher for Roblox's own app: the modes, the frame limit, your last game and Play links.
-- **An install line for each of them,** see the [README](README.md#install).
+- **An install line for each of them,** see the [README](https://github.com/usbstarzz-ux/yx#install).
 - **You choose what yx opens:** the launcher, Roblox, or both. With both, the launcher stays open beside Roblox. A right-click on yx in your menu always offers the launcher, and so does `yx launcher`.
 - **Back to your last game** with one click. yx reads which one it was from Roblox's own log on your PC.
 - **yx updates itself.** It takes the newest version from GitHub, checks it, and starts it the next time. Packages and builds of your own stay as they are; there yx only says that a new version is out.

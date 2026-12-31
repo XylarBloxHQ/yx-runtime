@@ -45,7 +45,8 @@ test_the_runtime() {
 
 page_is_there() {
     grim "$work/page.png"
-    button=$(convert "$work/page.png" -crop 60x30+1060+450 -format '%[fx:mean]' info: 2> /dev/null)
+    button=$(convert "$work/page.png" -crop 340x160+790+380 +repage -scale '1x32!' \
+        -format '%[fx:maxima]' info: 2> /dev/null)
     around=$(convert "$work/page.png" -resize 1x1 -format '%[fx:mean]' info: 2> /dev/null)
     awk "BEGIN { exit !($button > 0.9 && $around < 0.5) }"
 }
