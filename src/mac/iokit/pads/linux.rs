@@ -14,7 +14,8 @@ pub const AXIS: usize = 0x8018_4540;
 pub const KEYS_DOWN: usize = 0x8060_4518;
 pub const NEW_EFFECT: usize = 0x4030_4580;
 pub const FORGET_EFFECT: usize = 0x4004_4581;
-pub const LOOKS_AGAIN_AFTER: Option<u64> = None;
+pub const LOOKS_WITHOUT_NEWS_EVERY: Option<u64> = None;
+pub const LOOKS_AFTER_NEWS: u32 = 1;
 pub const NAMES_FOLLOW_PLACES: bool = false;
 
 fn root() -> Option<PathBuf> {

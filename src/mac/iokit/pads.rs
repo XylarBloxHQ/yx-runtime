@@ -350,11 +350,18 @@ fn look_again() {
 }
 
 unsafe fn run(queue: i32, news: i32) {
+    const BETWEEN_LOOKS: u64 = 500_000_000;
     thread_start();
     let mut events = [Event::default(); 8];
     let mut b = [0u8; 4096];
-    let limit = nodes::LOOKS_AGAIN_AFTER.filter(|_| news < 0);
+    let usual_limit = nodes::LOOKS_WITHOUT_NEWS_EVERY.filter(|_| news < 0);
+    let mut looks_left = 0;
     loop {
+        let limit = if looks_left > 0 {
+            Some(BETWEEN_LOOKS)
+        } else {
+            usual_limit
+        };
         let count = sys::wait_for_events(queue, &mut events, limit);
         if count < 0 {
             if sys::errno() == sys::INTERRUPTED {
@@ -363,6 +370,7 @@ unsafe fn run(queue: i32, news: i32) {
             return;
         }
         if count == 0 {
+            looks_left = looks_left.max(1) - 1;
             look_again();
         }
         for x in &events[..count as usize] {
@@ -372,6 +380,7 @@ unsafe fn run(queue: i32, news: i32) {
                     std::thread::sleep(std::time::Duration::from_millis(50));
                     read_the_news(news);
                     look_again();
+                    looks_left = nodes::LOOKS_AFTER_NEWS - 1;
                 }
                 continue;
             }

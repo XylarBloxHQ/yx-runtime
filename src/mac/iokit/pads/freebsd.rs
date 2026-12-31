@@ -20,7 +20,8 @@ pub const AXIS: usize = GIVES | 0x18_4540;
 pub const KEYS_DOWN: usize = GIVES | 0x60_4518;
 pub const NEW_EFFECT: usize = TAKES | 0x30_4580;
 pub const FORGET_EFFECT: usize = 0x2004_4581;
-pub const LOOKS_AGAIN_AFTER: Option<u64> = Some(3_000_000_000);
+pub const LOOKS_WITHOUT_NEWS_EVERY: Option<u64> = Some(3_000_000_000);
+pub const LOOKS_AFTER_NEWS: u32 = 4;
 pub const NAMES_FOLLOW_PLACES: bool = true;
 
 const IDS: usize = GIVES | 8 << 16 | 0x4502;

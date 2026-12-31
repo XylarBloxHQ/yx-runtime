@@ -73,6 +73,46 @@ get() {
         stop "$1 was damaged on the way, nothing was installed"
 }
 
+gamepad_rule() {
+    cat << 'END'
+notify 100 {
+    match "system" "DEVFS";
+    match "subsystem" "CDEV";
+    match "type" "CREATE";
+    match "cdev" "input/event[0-9]+";
+    action "/bin/sh /usr/local/libexec/yx-gamepad $cdev";
+};
+END
+}
+
+gamepad_program() {
+    cat << 'END'
+#!/bin/sh
+case $(sysctl -n "kern.evdev.input.${1#input/event}.name") in
+    *[Gg]amepad* | *[Gg]ame\ [Pp]ad* | *[Jj]oystick* | *[Cc]ontroller* | *[Dd]ual[Ss]*)
+        chgrp video "/dev/$1"
+        chmod 660 "/dev/$1"
+        ;;
+esac
+END
+}
+
+let_games_read_gamepads() {
+    rule=/usr/local/etc/devd/yx.conf
+    program=/usr/local/libexec/yx-gamepad
+    gamepad_rule > "$work/rule"
+    gamepad_program > "$work/program"
+    ! cmp -s "$work/rule" $rule || ! cmp -s "$work/program" $program || return 0
+    say "Letting the group \"video\" read gamepads, through $rule"
+    cat > "$work/gamepads.sh" << END
+mkdir -p ${rule%/*} ${program%/*}
+install -m 644 "$work/rule" $rule
+install -m 755 "$work/program" $program
+service devd restart > /dev/null
+END
+    as_root sh "$work/gamepads.sh"
+}
+
 has_a_card_from() {
     pciconf -l | grep '^vga' | grep -q "vendor=0x$1"
 }
@@ -125,6 +165,7 @@ main() {
         say "yx now runs without FreeBSD's support for Linux programs."
         say "If nothing else needs it, turn it off as root: sysrc linux_enable=NO"
     fi
+    [ "${YX_PACKAGES:-yes}" = no ] || let_games_read_gamepads || say "Only root can use gamepads for now"
     status=0
     "$programs/yx" check || status=$?
     [ $status != 1 ] ||
