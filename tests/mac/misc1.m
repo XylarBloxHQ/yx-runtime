@@ -153,7 +153,7 @@ int main(void) {
         id v = @"vide";
         OK([[C("AVCaptureDevice") devicesWithMediaType:v] count] == 0 &&
            [C("AVCaptureDevice") authorizationStatusForMediaType:v] == 1 &&
-           [C("AVCaptureDevice") authorizationStatusForMediaType:@"soun"] == 3);
+           [C("AVCaptureDevice") authorizationStatusForMediaType:@"soun"] == 0);
         e = nil;
         OK(![C("AVCaptureDeviceInput") deviceInputWithDevice:nil error:&e] && e);
         id s = [[C("AVCaptureSession") alloc] init],

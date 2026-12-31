@@ -30,6 +30,7 @@ The biggest update so far, for every kind of PC.
 - **New shaders no longer stop the picture.** One that needs 680 ms to get ready used to stop everything that long; now the longest gap is 2.8 ms. What needs it appears when it is ready.
 - **AMD and Intel cards keep their pictures compressed.** yx had kept every picture in a form these cards cannot compress. That cost them memory traffic, most of all with smoothed edges on AMD cards older than the RX 7000. Seen in the commands of AMD's driver, not yet on a real card.
 - **Large memory pages only with 11 GB of memory or more.** They cost up to 90 MB, which hurts on small PCs.
+- **A nearly full graphics card stays fast.** The pictures that Roblox draws on keep their place in the card's own memory, and new textures go into main memory instead. It used to be the other way round. Tested with a card that was made small on purpose.
 - **OpenGL:** Mesa's driver may use a second thread.
 - A fast mouse no longer costs Roblox so much: movements that come thousands of times a second are added up. With 8000 a second, the runtime needs a third less processor time for them.
 
@@ -40,6 +41,10 @@ The biggest update so far, for every kind of PC.
 - A light line at the right and lower edge on desktops with a scale such as 125 %.
 - The numbers in the log measure the graphics card from when it really starts.
 - With a VR headset, a picture could be thrown away while the card still needed it.
+- Two textures that came one after the other for the same place could end up in the wrong order on cards that copy several things at once.
+- Finished shaders were made again at every start after two yx had saved theirs at the same time, or after one was damaged.
+- When the graphics driver gives up, yx says so. The picture used to freeze without a word.
+- Graphics chips inside the processor told Roblox that they had a memory of their own. They share the main memory, and Roblox now knows.
 
 ## 0.1.3 (31 December 2026)
 
