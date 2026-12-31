@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::sync::{Mutex, OnceLock};
 
 use super::draw::{Canvas, Rgba, State};
@@ -42,6 +42,34 @@ fn find(name: &str, bold: bool, letter: Option<char>) -> Option<(CString, i32)> 
     })
 }
 
+const COMMON_FAMILIES: [&CStr; 5] = [
+    c"Liberation Sans",
+    c"Arimo",
+    c"DejaVu Sans",
+    c"Noto Sans",
+    c"FreeSans",
+];
+const TYPEWRITER_FAMILIES: [&CStr; 3] =
+    [c"Liberation Mono", c"DejaVu Sans Mono", c"Noto Sans Mono"];
+
+fn families_to_fall_back_on(name: &str) -> &'static [&'static CStr] {
+    let name = name.to_lowercase();
+    let typewriter = ["mono", "courier", "menlo", "monaco"];
+    if typewriter.iter().any(|word| name.contains(word)) {
+        &TYPEWRITER_FAMILIES
+    } else {
+        &COMMON_FAMILIES
+    }
+}
+
+#[repr(C)]
+struct PatternText {
+    kind: i32,
+    text: *const i8,
+}
+
+const KIND_TEXT: i32 = 3;
+
 fn find_on_the_system(name: &str, bold: bool, letter: Option<char>) -> Option<(CString, i32)> {
     let l = library("libfontconfig.so.1");
     if l == 0 {
@@ -80,6 +108,21 @@ fn find_on_the_system(name: &str, bold: bool, letter: Option<char>) -> Option<(C
             c!(f("FcCharSetDestroy"), (usize) -> (), letters);
         }
         c!(f("FcConfigSubstitute"), (usize, usize, i32) -> i32, 0, p, 0);
+        for family in families_to_fall_back_on(name) {
+            let family = PatternText {
+                kind: KIND_TEXT,
+                text: family.as_ptr(),
+            };
+            let at_the_end = 1;
+            c!(
+                f("FcPatternAddWeak"),
+                (usize, *const i8, PatternText, i32) -> i32,
+                p,
+                c"family".as_ptr(),
+                family,
+                at_the_end
+            );
+        }
         c!(f("FcDefaultSubstitute"), (usize) -> (), p);
         let mut result = 0i32;
         let m = c!(

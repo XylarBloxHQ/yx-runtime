@@ -18,6 +18,7 @@
 - New users were held at 60 fps, although the launcher said "Unlimited".
 - Emoji in names were empty boxes.
 - yx crashed at the start on a system without keyboard layout files.
+- On systems with few fonts, Debian for example, the launcher took a typewriter font and its text ran out of the window.
 
 **Lighter**
 

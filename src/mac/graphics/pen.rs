@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use super::draw::{Canvas, Path, Rgba, State, Step};
 use super::{font, Matrix, Point, Rect};
 
@@ -17,6 +19,27 @@ pub fn mix(from: Rgba, to: Rgba, part: f64) -> Rgba {
 }
 
 const FONT: &str = "sans-serif";
+const SAMPLE: &str = "Open Play links from the website";
+const PLAIN_SAMPLE_WIDTH: f64 = 14.62;
+const BOLD_SAMPLE_WIDTH: f64 = 15.73;
+
+fn shrink_wide_letters(bold: bool) -> f64 {
+    static SHARES: [OnceLock<f64>; 2] = [OnceLock::new(), OnceLock::new()];
+    *SHARES[bold as usize].get_or_init(|| {
+        let size = 100.0;
+        let planned = if bold {
+            BOLD_SAMPLE_WIDTH
+        } else {
+            PLAIN_SAMPLE_WIDTH
+        } * size;
+        let width = font::width(FONT, bold, size, SAMPLE);
+        if width > planned {
+            planned / width
+        } else {
+            1.0
+        }
+    })
+}
 
 pub struct Pen<'a> {
     canvas: &'a Canvas,
@@ -72,8 +95,12 @@ impl<'a> Pen<'a> {
         self.state.clip(canvas, path);
     }
 
+    fn letters(&self, size: f64, bold: bool) -> f64 {
+        size * self.scale * shrink_wide_letters(bold)
+    }
+
     pub fn width(&self, size: f64, bold: bool, text: &str) -> f64 {
-        font::width(FONT, bold, size * self.scale, text) / self.scale
+        font::width(FONT, bold, self.letters(size, bold), text) / self.scale
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -84,7 +111,7 @@ impl<'a> Pen<'a> {
             self.canvas,
             FONT,
             bold,
-            size * self.scale,
+            self.letters(size, bold),
             text,
             self.corner.x + x * self.scale,
             self.corner.y + y * self.scale,
@@ -108,6 +135,26 @@ impl<'a> Pen<'a> {
     }
 
     pub fn wrapped(&self, size: f64, text: &str, most: f64) -> Vec<String> {
-        font::wrap(FONT, false, size * self.scale, text, most * self.scale)
+        font::wrap(
+            FONT,
+            false,
+            self.letters(size, false),
+            text,
+            most * self.scale,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_is_never_wider_than_planned() {
+        for (bold, planned) in [(false, PLAIN_SAMPLE_WIDTH), (true, BOLD_SAMPLE_WIDTH)] {
+            let size = 100.0 * shrink_wide_letters(bold);
+            let width = font::width(FONT, bold, size, SAMPLE);
+            assert!(width <= planned * 100.0 + 1.0, "{width}");
+        }
     }
 }
