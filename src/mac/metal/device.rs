@@ -475,6 +475,7 @@ unsafe fn open() -> Option<Gpu> {
             present_wait: on("VK_KHR_present_id2") && on("VK_KHR_present_wait2"),
             null: on("VK_KHR_robustness2"),
             layouts: track::wanted(physical_device_properties.vendor),
+            budget: on("VK_EXT_memory_budget"),
             ..Default::default()
         };
         let driver = Hash::new()
@@ -680,7 +681,11 @@ crate::classes! {
 
         - "recommendedMaxWorkingSetSize" "Q@:"
         fn(me: Id, s: Sel) -> u64 {
-            gpu().vram
+            static SIZE: OnceLock<u64> = OnceLock::new();
+            *SIZE.get_or_init(|| {
+                let vram = gpu().vram;
+                memory::room().map_or(vram, |room| room.budget.clamp(vram / 2, vram))
+            })
         }
 
         - "currentAllocatedSize" "Q@:"

@@ -241,6 +241,7 @@ struct Has {
     null: bool,
     d24s8: bool,
     layouts: bool,
+    budget: bool,
 }
 
 unsafe impl Sync for Gpu {}

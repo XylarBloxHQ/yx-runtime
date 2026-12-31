@@ -21,6 +21,47 @@ pub struct Block {
     empty_since: f64,
 }
 
+pub struct Room {
+    pub budget: u64,
+    used: u64,
+}
+
+pub fn room() -> Option<Room> {
+    static LIMIT: OnceLock<u64> = OnceLock::new();
+    let limit = *LIMIT.get_or_init(|| {
+        let limit = std::env::var("YX_CARD_MEMORY").ok();
+        let megabytes: Option<u64> = limit.and_then(|limit| limit.parse().ok());
+        megabytes.map_or(u64::MAX, |megabytes| megabytes << 20)
+    });
+    if !gpu().has.budget {
+        return None;
+    }
+    let mut about = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
+    let mut memory = vk::PhysicalDeviceMemoryProperties2 {
+        next: &raw mut about as usize,
+        ..Default::default()
+    };
+    unsafe { vk::GetPhysicalDeviceMemoryProperties2(gpu().phys, &mut memory) };
+    let heaps = &memory.p.heaps[..memory.p.heap_count as usize];
+    let own = (0..heaps.len()).filter(|heap| heaps[*heap].flags & 1 != 0);
+    let largest = own.max_by_key(|heap| heaps[*heap].size)?;
+    let budget = about.budget[largest].min(limit);
+    (budget > 0).then_some(Room {
+        budget,
+        used: about.used[largest],
+    })
+}
+
+const FEWEST_FOR_TARGETS: u64 = 64 << 20;
+const MOST_FOR_TARGETS: u64 = 256 << 20;
+
+fn only_targets_fit(more: u64) -> bool {
+    room().is_some_and(|room| {
+        let kept = (room.budget / 8).clamp(FEWEST_FOR_TARGETS, MOST_FOR_TARGETS);
+        room.used + more + kept > room.budget
+    })
+}
+
 impl Block {
     unsafe fn destroy(self) {
         if self.buffer != 0 {
@@ -248,7 +289,13 @@ impl Pool {
             },
             ..Default::default()
         };
-        for &t in self.types.iter().filter(|t| types >> **t & 1 != 0) {
+        let mut order: Vec<u32> = self.types.clone();
+        order.retain(|t| types >> *t & 1 != 0);
+        if self.kind == Kind::Image && one.is_none() && only_targets_fit(size) {
+            once!("the graphics card is nearly full, so new textures go into main memory");
+            order.sort_by_key(|t| g.memory.types[*t as usize].flags & 1);
+        }
+        for t in order {
             let i = vk::MemoryAllocateInfo {
                 size,
                 kind: t,

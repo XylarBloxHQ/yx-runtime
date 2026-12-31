@@ -278,6 +278,7 @@ chained! {
     PhysicalDeviceFeatures2 = 1000059000 { f: [u32; 55] }
     PhysicalDeviceProperties2 = 1000059001 { p: PhysicalDeviceProperties }
     PhysicalDeviceMemoryProperties2 = 1000059006 { p: PhysicalDeviceMemoryProperties }
+    PhysicalDeviceMemoryBudgetPropertiesEXT = 1000237000 { budget: [u64; 16], used: [u64; 16] }
     PhysicalDeviceVulkan11Features = 49 { f: [u32; 12] }
     PhysicalDeviceVulkan12Features = 51 { f: [u32; 47] }
     PhysicalDeviceVulkan13Features = 53 { f: [u32; 15] }
