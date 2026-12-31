@@ -142,11 +142,16 @@ pub fn socket_option(socket: c_int, option: c_int) -> i32 {
     value
 }
 
-unsafe fn read_through_pipe(from: usize, size: usize, to: usize) -> bool {
+pub fn new_pipe() -> Option<[c_int; 2]> {
     let mut ends = [0; 2];
-    if pipe2(ends.as_mut_ptr(), CLOSE_ON_START) != 0 {
+    let result = unsafe { pipe2(ends.as_mut_ptr(), CLOSE_ON_START) };
+    (result == 0).then_some(ends)
+}
+
+unsafe fn read_through_pipe(from: usize, size: usize, to: usize) -> bool {
+    let Some(ends) = new_pipe() else {
         return false;
-    }
+    };
     let mut done = 0;
     while done < size {
         let part = (size - done).min(4096);

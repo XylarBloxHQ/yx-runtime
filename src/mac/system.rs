@@ -467,9 +467,9 @@ pub unsafe extern "C" fn madvise_from(a: usize, count: usize, w: c_int, from: us
     };
     let k = match w {
         0..=3 => w,
-        4 if own() => 4,
-        5 | 7 => 4,
-        10 => 21,
+        4 if own() => host::MEMORY_IS_FREE,
+        5 | 7 => host::MEMORY_IS_FREE,
+        10 => host::MEMORY_IS_SELDOM_USED,
         _ => return 0,
     };
     ext::madvise(a, count, k)

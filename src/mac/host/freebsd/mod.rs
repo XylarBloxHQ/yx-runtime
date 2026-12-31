@@ -159,6 +159,13 @@ pub const THE_LINK_ITSELF: i32 = 0x200;
 pub const A_FOLDER: i32 = 0x800;
 pub const WITH_EFFECTIVE_RIGHTS: i32 = 0x100;
 
+pub const MEMORY_IS_FREE: i32 = 5;
+pub const MEMORY_IS_SELDOM_USED: i32 = 4;
+
+pub fn allow_large_pages(_address: usize, _size: usize) {}
+
+pub fn make_large_pages(_address: usize, _size: usize) {}
+
 pub const KEEP_THE_TIME: i64 = -2;
 pub const COPY_FROM: i32 = 17;
 pub const OWNER_OF: i32 = 5;

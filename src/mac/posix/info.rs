@@ -525,9 +525,13 @@ crate::apis_c! {
     }
 
     fn getrusage(w: c_int, o: usize) -> c_int {
+        const THIS_PROGRAM: c_int = 0;
         let mut u = [0; 18];
         let result = c::getrusage(w, &mut u);
         if result == 0 {
+            if w == THIS_PROGRAM {
+                u[4] = u[4].max(sys::resident_bytes() as i64 / 1024);
+            }
             put_usage(&u, o);
         }
         result

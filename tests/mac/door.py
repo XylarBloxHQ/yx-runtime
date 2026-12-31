@@ -1,3 +1,4 @@
+import contextlib
 import os
 import select
 import socket
@@ -17,9 +18,16 @@ def connect(identifier):
     return door
 
 
+def process_behind(door):
+    if sys.platform.startswith("freebsd"):
+        return struct.unpack_from("i", door.getsockopt(0, 1, 88), 80)[0]
+    return struct.unpack("3i", door.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]
+
+
 def answer_to(door, message):
     door.sendall(message)
-    door.shutdown(socket.SHUT_WR)
+    with contextlib.suppress(OSError):
+        door.shutdown(socket.SHUT_WR)
     answer = b""
     while part := door.recv(9):
         answer += part
@@ -56,9 +64,8 @@ def ask(identifier, word=None):
     except OSError:
         print("gone")
         sys.exit(1)
-    process, _, _ = struct.unpack("3i", door.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
     message = f"\n\n{word}\n" if word else ""
-    print(process, answer_to(door, message.encode()).decode())
+    print(process_behind(door), answer_to(door, message.encode()).decode())
 
 
 def answer_like_an_old_version(identifier):

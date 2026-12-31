@@ -97,7 +97,7 @@ play_with_the_launcher() {
 
     mkfifo "$work/$name.input"
     exec 9<> "$work/$name.input"
-    YX_TEST_INPUT="$work/$name.input" timeout 25 "$yx" $command > "$work/$name.log" 2>&1 &
+    YX_TEST_INPUT="$work/$name.input" timeout --foreground 25 "$yx" $command > "$work/$name.log" 2>&1 &
     launcher=$!
     case $name in
         open)

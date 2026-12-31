@@ -434,7 +434,7 @@ pub unsafe fn test_input() {
     };
     let fd = file.into_raw_fd();
     eprintln!("yx: test input from {path}");
-    fcntl(fd, 4, 0o4000);
+    fcntl(fd, 4, crate::sys::NEVER_WAIT);
     let left = RefCell::new(Vec::new());
     crate::mac::foundation::watch(
         fd,
