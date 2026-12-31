@@ -81,7 +81,6 @@ tell_about_the_card() {
     if [ -r /dev/dri/renderD128 ] || [ -r /dev/nvidia0 ]; then
         return
     fi
-    say
     if [ -e /dev/dri ]; then
         say "Your user cannot use the graphics card yet. As root: pw groupmod video -m $(id -un)"
     elif has_a_card_from 10de; then
