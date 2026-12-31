@@ -4,30 +4,32 @@
 
 # yx
 
+> **XylarBloxHQ runtime edition.** yx was created by [yx (usbstarzz-ux)](https://github.com/usbstarzz-ux/yx), a member of the XylarBlox team. All credit for the original runtime goes to its creator. This repository maintains XylarBlox-specific adaptations under the original MIT license. See [integration notes](docs/xylarblox-runtime.md) for what is supported and what still needs validation.
+
 yx plays Roblox on Linux and FreeBSD, on PCs and on ARM computers, with its own launcher and its own runtime. It runs the official Mac version of Roblox, unchanged. On a real Mac it is a launcher for Roblox's own app. It is written from scratch in Rust, uses no other packages and has no code from Wine or from any other launcher, runtime or translator.
 
 **Linux PC**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/XylarBloxHQ/yx-runtime/main/install.sh | sh
 ```
 
 **ARM computer with Linux**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-arm.sh | sh
+curl -fsSL https://raw.githubusercontent.com/XylarBloxHQ/yx-runtime/main/install-arm.sh | sh
 ```
 
 **Mac**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-mac.sh | sh
+curl -fsSL https://raw.githubusercontent.com/XylarBloxHQ/yx-runtime/main/install-mac.sh | sh
 ```
 
 **FreeBSD**
 
 ```sh
-fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.sh | sh
+fetch -qo - https://raw.githubusercontent.com/XylarBloxHQ/yx-runtime/main/install-bsd.sh | sh
 ```
 
 <p align="center">
@@ -41,7 +43,7 @@ fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.s
 > - **VR:** works with simulated headsets.
 > - **AMD and Intel cards** have not been tried with Roblox yet.
 >
-> How many fps the modes bring in a game has not been measured either. If yx works for you, or doesn't, please [say so](https://github.com/usbstarzz-ux/yx/issues). `yx report` prints what helps, without names, addresses and links.
+> How many fps the modes bring in a game has not been measured either. If yx works for you, or doesn't, please [say so](https://github.com/XylarBloxHQ/yx-runtime/issues). `yx report` prints what helps, without names, addresses and links.
 
 yx is not made or endorsed by Roblox.
 
@@ -69,7 +71,7 @@ On Linux and FreeBSD you need a 64-bit computer, a Wayland or X11 desktop and a 
 One line for all of them, and for the systems based on them, such as CachyOS, Manjaro, Mint, Pop!_OS, Nobara and Rocky:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/XylarBloxHQ/yx-runtime/main/install.sh | sh
 ```
 
 It downloads yx (4 MB), checks it, puts it into `~/.local/bin` and into your menu. If something is missing, it goes on in this order:
@@ -85,7 +87,7 @@ On Debian 12, also look at the [graphics driver](#graphics-cards): its own is to
 ### ARM computers with Linux
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-arm.sh | sh
+curl -fsSL https://raw.githubusercontent.com/XylarBloxHQ/yx-runtime/main/install-arm.sh | sh
 ```
 
 The line first checks whether your computer can run Roblox, then does the same as the one above, on the same systems. You get the version of Roblox that was made for Apple's own chips, so nothing has to be translated.
@@ -96,7 +98,7 @@ The line first checks whether your computer can run Roblox, then does the same a
 ### Macs
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-mac.sh | sh
+curl -fsSL https://raw.githubusercontent.com/XylarBloxHQ/yx-runtime/main/install-mac.sh | sh
 ```
 
 For macOS 11 or newer, on Intel and Apple's own chips. It puts yx into your Applications. There, yx is only a launcher: it gets Roblox's own app from Roblox and keeps it up to date, with the modes, the frame limit, Play links and your last game. macOS runs the game itself, so it is as fast as without yx, apart from the settings. If you have Roblox already, that one stays as it is, because yx keeps its own copy.
@@ -104,7 +106,7 @@ For macOS 11 or newer, on Intel and Apple's own chips. It puts yx into your Appl
 ### FreeBSD
 
 ```sh
-fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.sh | sh
+fetch -qo - https://raw.githubusercontent.com/XylarBloxHQ/yx-runtime/main/install-bsd.sh | sh
 ```
 
 For FreeBSD 14 and 15 on a 64-bit PC. yx runs there through FreeBSD's own support for Linux programs. The line turns that on, installs the packages it needs and asks for a password for both. Microphones and videos inside Roblox do not work there.
@@ -114,20 +116,20 @@ For FreeBSD 14 and 15 on a 64-bit PC. yx runs there through FreeBSD's own suppor
 Try it without installing:
 
 ```sh
-nix --extra-experimental-features 'nix-command flakes' run github:usbstarzz-ux/yx
+nix --extra-experimental-features 'nix-command flakes' run github:XylarBloxHQ/yx-runtime
 ```
 
 Keep it, and add it to your menu:
 
 ```sh
-nix --extra-experimental-features 'nix-command flakes' profile install github:usbstarzz-ux/yx
+nix --extra-experimental-features 'nix-command flakes' profile install github:XylarBloxHQ/yx-runtime
 yx setup
 ```
 
 Or put it into the flake of your system:
 
 ```nix
-inputs.yx.url = "github:usbstarzz-ux/yx";
+inputs.yx.url = "github:XylarBloxHQ/yx-runtime";
 ```
 
 and into one of its modules, with `inputs` passed to it:
@@ -146,8 +148,8 @@ sudo emerge --ask --noreplace dev-vcs/git dev-lang/rust-bin net-misc/curl dev-li
     media-libs/libjpeg-turbo media-libs/libwebp media-video/pipewire media-libs/alsa-lib \
     media-libs/libglvnd media-video/ffmpeg media-fonts/liberation-fonts x11-libs/libX11 \
     x11-libs/libXi x11-libs/libXrandr x11-libs/libXcursor x11-libs/libXext
-git clone https://github.com/usbstarzz-ux/yx
-cd yx
+git clone https://github.com/XylarBloxHQ/yx-runtime
+cd yx-runtime
 cargo build --release
 install -Dm755 target/release/yx ~/.local/bin/yx
 ~/.local/bin/yx setup
@@ -159,7 +161,7 @@ On any other Linux, build it like on Gentoo, from `git clone` on. It needs Rust 
 
 ### Tested before every release
 
-GitHub's machines try each installer on Arch, Artix, CachyOS, Manjaro, Debian 12 and 13, Ubuntu 20.04 to 26.04, Mint 22, Fedora, Rocky 9, openSUSE Tumbleweed, Void and Nix, and on ARM on Debian 13, Ubuntu 26.04, Fedora and Nix; once more without any packages and once from source. On all but Nix, the launcher then has to open and react to the mouse. On Ubuntu 22.04, on an ARM computer, and on FreeBSD 14.5 and 15.2, Roblox itself has to reach its sign-in page. On two Macs, one with Intel and one with Apple's own chip, the launcher has to start and end a stand-in for Roblox. None of these machines has a graphics card for games.
+Upstream yx's release checks try each installer on Arch, Artix, CachyOS, Manjaro, Debian 12 and 13, Ubuntu 20.04 to 26.04, Mint 22, Fedora, Rocky 9, openSUSE Tumbleweed, Void and Nix, and on ARM on Debian 13, Ubuntu 26.04, Fedora and Nix; once more without any packages and once from source. On all but Nix, the launcher then has to open and react to the mouse. On Ubuntu 22.04, on an ARM computer, and on FreeBSD 14.5 and 15.2, Roblox itself has to reach its sign-in page. On two Macs, one with Intel and one with Apple's own chip, the launcher has to start and end a stand-in for Roblox. None of these machines has a graphics card for games.
 
 ## What yx opens
 

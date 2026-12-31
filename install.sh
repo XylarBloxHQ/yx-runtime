@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-repo=usbstarzz-ux/yx
+repo=XylarBloxHQ/yx-runtime
 from=${YX_FROM:-https://github.com/$repo/releases/latest/download}
 scripts=${YX_SCRIPTS:-https://raw.githubusercontent.com/$repo/main}
 processor=$(uname -m)

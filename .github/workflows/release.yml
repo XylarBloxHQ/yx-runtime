@@ -32,6 +32,7 @@ jobs:
           . /opt/rh/gcc-toolset-14/enable
           YX_READY_MADE=1 YX_BUILD=${GITHUB_SHA::7} cargo build --release --locked
           strip --strip-debug target/release/yx
+          test "$(target/release/yx --xylarblox-capabilities)" = "xylarblox-yx-v1 microphone clipboard"
           mkdir out
           tar -czf out/yx-linux-$PROCESSOR.tar.gz -C target/release yx
           tests/release/libraries.sh "$PWD/out/yx-libraries-$PROCESSOR.tar.gz"

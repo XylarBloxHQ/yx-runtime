@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-repo=usbstarzz-ux/yx
+repo=XylarBloxHQ/yx-runtime
 from=${YX_FROM:-https://github.com/$repo/releases/latest/download}
 programs=${XDG_BIN_HOME:-$HOME/.local/bin}
 own_data=${XDG_DATA_HOME:-$HOME/.local/share}/yx

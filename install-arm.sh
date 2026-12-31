@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-repo=usbstarzz-ux/yx
+repo=XylarBloxHQ/yx-runtime
 scripts=${YX_SCRIPTS:-https://raw.githubusercontent.com/$repo/main}
 
 stop() {

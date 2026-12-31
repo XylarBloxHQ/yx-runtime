@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-repo=usbstarzz-ux/yx
+repo=XylarBloxHQ/yx-runtime
 from=${YX_FROM:-https://github.com/$repo/releases/latest/download}
 name=io.github.usbstarzz-ux.yx
 archive=yx-macos.tar.gz

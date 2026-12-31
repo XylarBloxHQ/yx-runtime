@@ -12,7 +12,7 @@ use crate::files::data_dir;
 use crate::graphics::codec::inflate;
 use crate::net::curl::{self, Response};
 
-const RELEASES: &str = "https://github.com/usbstarzz-ux/yx/releases";
+const RELEASES: &str = "https://github.com/XylarBloxHQ/yx-runtime/releases";
 const THIS: &str = env!("CARGO_PKG_VERSION");
 const READY_MADE: bool = option_env!("YX_READY_MADE").is_some();
 const PATIENCE: f64 = 60.0;

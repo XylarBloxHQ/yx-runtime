@@ -7,7 +7,7 @@ use super::last;
 use super::settings::Settings;
 use super::system::report::{computer_name, desktop, system};
 
-const ISSUES: &str = "https://github.com/usbstarzz-ux/yx/issues";
+const ISSUES: &str = "https://github.com/XylarBloxHQ/yx-runtime/issues";
 const MOST_LINES: usize = 40;
 const LONG_NUMBER: usize = 7;
 
