@@ -4,9 +4,12 @@ use super::{translated, About, Direct, Disk, End, Lock, Mount, Terminal};
 use crate::mac::system::fail;
 use crate::util::*;
 
+mod functions;
+pub mod links;
 mod net;
 pub mod processor;
 mod signals;
+pub use functions::own_functions;
 pub use net::*;
 pub use signals::*;
 

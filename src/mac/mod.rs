@@ -1255,14 +1255,8 @@ pub fn check(path: &Path) -> Fallible<Vec<(String, String, bool)>> {
 }
 
 pub fn native(name: &str) -> usize {
-    static L: OnceLock<[usize; 3]> = OnceLock::new();
-    let list = L.get_or_init(|| {
-        [
-            library("libc.so.6"),
-            library("libm.so.6"),
-            library("libgcc_s.so.1"),
-        ]
-    });
+    static L: OnceLock<Vec<usize>> = OnceLock::new();
+    let list = L.get_or_init(|| sys::LIBRARIES.map(library).to_vec());
     list.iter()
         .map(|l| symbol(*l, name))
         .find(|a| *a != 0)

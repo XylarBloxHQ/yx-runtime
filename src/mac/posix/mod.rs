@@ -39,6 +39,7 @@ pub fn list(map: &mut HashMap<&'static str, usize>) {
             map.insert(name, a);
         }
     }
+    map.extend(super::host::own_functions());
     for f in [
         files::list as fn(&mut HashMap<&'static str, usize>),
         files::more,
@@ -57,4 +58,14 @@ pub fn list(map: &mut HashMap<&'static str, usize>) {
     ] {
         f(map);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn every_function_that_is_the_same_exists() {
+    let own = super::host::own_functions();
+    let is_own = |name: &&str| own.iter().any(|own| own.0 == *name);
+    let names = SAME.split_whitespace().filter(|name| !is_own(name));
+    let missing: Vec<&str> = names.filter(|name| native(name) == 0).collect();
+    assert_eq!(missing, Vec::<&str>::new());
 }

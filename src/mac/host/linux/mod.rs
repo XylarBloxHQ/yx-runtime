@@ -6,6 +6,7 @@ use crate::mac::system::fail;
 use crate::sys;
 use crate::util::*;
 
+pub mod links;
 mod net;
 pub mod processor;
 mod signals;
@@ -113,6 +114,10 @@ pub fn error_from_mac(error: i32) -> i32 {
         NO_ATTRIBUTE => 61,
         _ => super::first(error, ERRORS).unwrap_or(error),
     }
+}
+
+pub fn own_functions() -> Vec<(&'static str, usize)> {
+    vec![]
 }
 
 pub fn place_of_the_error() -> *mut c_int {

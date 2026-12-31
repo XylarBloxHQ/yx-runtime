@@ -1469,3 +1469,14 @@ pub fn table() -> HashMap<&'static str, usize> {
     map.insert("environ", host::place_of_the_environment());
     map
 }
+
+#[cfg(test)]
+#[test]
+fn every_function_that_is_the_same_exists() {
+    let own = host::own_functions();
+    let own: Vec<&str> = own.iter().map(|own| own.0).collect();
+    let alias = ALIAS.iter().filter(|(name, _)| !own.contains(name));
+    let names = SAME.split_whitespace().chain(alias.map(|(_, name)| *name));
+    let missing: Vec<&str> = names.filter(|name| native(name) == 0).collect();
+    assert_eq!(missing, Vec::<&str>::new());
+}

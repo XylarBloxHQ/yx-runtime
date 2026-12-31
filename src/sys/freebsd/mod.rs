@@ -144,6 +144,14 @@ pub const NO_SUCH_ATTRIBUTE: i32 = 87;
 pub const NOT_KNOWN: i32 = 78;
 const NO_SUCH_THING: i32 = 2;
 
+pub const LIBRARIES: [&str; 5] = [
+    "libthr.so.3",
+    "libc.so.7",
+    "libm.so.5",
+    "libgcc_s.so.1",
+    "libutil.so.9",
+];
+
 pub const FREE_SIGNAL: c_int = 79;
 pub const SIGNAL_WITH_FACTS: c_int = 0x43;
 
@@ -309,6 +317,35 @@ pub fn facts(name: &[c_int]) -> Option<Vec<u8>> {
         bytes.truncate(size);
         bytes
     })
+}
+
+fn added_later(name: &str) -> Option<usize> {
+    Some(crate::mac::native(name)).filter(|function| *function != 0)
+}
+
+pub fn new_folder_watch() -> c_int {
+    match added_later("inotify_init1") {
+        Some(start) => unsafe {
+            crate::library::c!(start, (c_int) -> c_int, CLOSE_ON_START | NEVER_WAIT)
+        },
+        None => -1,
+    }
+}
+
+pub unsafe fn watch_folder(watch: c_int, path: *const c_char, what: u32) -> c_int {
+    match added_later("inotify_add_watch") {
+        Some(add) => {
+            crate::library::c!(add, (c_int, *const c_char, u32) -> c_int, watch, path, what)
+        }
+        None => -1,
+    }
+}
+
+pub unsafe fn unwatch_folder(watch: c_int, folder: c_int) -> c_int {
+    match added_later("inotify_rm_watch") {
+        Some(remove) => crate::library::c!(remove, (c_int, c_int) -> c_int, watch, folder),
+        None => -1,
+    }
 }
 
 fn numbers_of(name: &str) -> Option<Vec<c_int>> {
