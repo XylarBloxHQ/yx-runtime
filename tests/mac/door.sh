@@ -73,7 +73,7 @@ start_with_the_launcher() {
     touch "$work/first"
     begin=$(date +%s%N)
     HOME=$home XDG_DATA_HOME= XDG_CONFIG_HOME= XDG_CACHE_HOME= DOOR_FIRST="$work/first" \
-        timeout 30 "$yx" roblox:x > "$work/launcher" 2>&1 || echo "the launcher ended with $?"
+        timeout --foreground 30 "$yx" roblox:x > "$work/launcher" 2>&1 || echo "the launcher ended with $?"
     launcher_time=$((($(date +%s%N) - begin) / 1000000))
     running || echo "nothing runs after the launcher"
     [ ! -e "$work/first" ] || echo "the first program did not start"
@@ -84,9 +84,9 @@ go_back_to_the_last_one() {
     place=${roblox%/*}
     cp -r "$roblox" "$place/.last"
     : > "$roblox/Contents/MacOS/door"
-    sed -i 's/999\.0/999.1/' "$roblox/Contents/Info.plist"
+    sed -i.before 's/999\.0/999.1/' "$roblox/Contents/Info.plist"
     HOME=$home XDG_DATA_HOME= XDG_CONFIG_HOME= XDG_CACHE_HOME= \
-        timeout 30 "$yx" roblox:x > "$work/back" 2>&1 || echo "going back ended with $?"
+        timeout --foreground 30 "$yx" roblox:x > "$work/back" 2>&1 || echo "going back ended with $?"
     running || echo "the last Roblox does not run"
     grep -q "Roblox 999.1 " "$place/.bad" || echo "the new Roblox is not marked"
     [ ! -e "$place/.failed" ] || echo "the new Roblox is still there"
