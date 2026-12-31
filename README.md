@@ -304,6 +304,10 @@ The last line of each also deletes yx's Roblox, and on Linux and FreeBSD its set
 
 [docs/source.md](docs/source.md) says what each file does, [docs/mac.md](docs/mac.md) how the Mac side fits together and how to test it, and [docs/mac-net.md](docs/mac-net.md) where logins are kept.
 
+## Contributors
+
+- [mrmariixx](https://github.com/mrmariixx)
+
 ## License
 
 [MIT](LICENSE): you may use, change and share yx, as long as the license text stays with it. Roblox is not part of yx and has its own terms. The ready-made libraries keep their own licenses, which come with them in `licenses`.
