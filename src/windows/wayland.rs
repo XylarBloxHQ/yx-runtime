@@ -224,7 +224,7 @@ impl Wire {
             None => {
                 let len = (w * h * 4) as usize;
                 let map = unsafe {
-                    let fd = memfd_create(c"fallen".as_ptr(), 1);
+                    let fd = memfd_create(c"yx".as_ptr(), 1);
                     ftruncate(fd, len as i64);
                     let pointer = mmap(std::ptr::null_mut(), len, PROT_RW, 1, fd, 0);
                     if pointer == MAP_FAILED {

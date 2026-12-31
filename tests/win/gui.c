@@ -67,12 +67,12 @@ int WINAPI WinMain(HINSTANCE i, HINSTANCE p, LPSTR c, int s) {
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = proc;
     wc.hInstance = i;
-    wc.lpszClassName = L"fallen";
+    wc.lpszClassName = L"yx";
     wc.hCursor = LoadCursorW(0, IDC_ARROW);
     RegisterClassW(&wc);
     RECT r = {0, 0, W, H};
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-    HWND h = CreateWindowExW(0, L"fallen", L"Windows app on yx", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+    HWND h = CreateWindowExW(0, L"yx", L"Windows app on yx", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                              CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, 0, 0,
                              i, 0);
     ShowWindow(h, s);

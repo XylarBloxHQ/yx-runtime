@@ -10,6 +10,7 @@ mod test_events;
 
 use std::path::Path;
 
+pub const IS_INSTALLED: &str = "yx is an app on this Mac.";
 pub const WHAT_A_WINDOW_NEEDS: &str = "Log in to the Mac's own desktop first.";
 
 const NOT_ALLOWED: i32 = 1;

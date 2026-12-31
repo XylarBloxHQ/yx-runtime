@@ -12,6 +12,7 @@ use std::path::Path;
 
 pub use crate::mac::misc::tell;
 
+pub const IS_INSTALLED: &str = "yx is in the menu.";
 pub const WHAT_A_WINDOW_NEEDS: &str =
     "It needs a Wayland or X11 desktop. \"yx check\" in a terminal says what is missing.";
 

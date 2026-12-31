@@ -158,10 +158,10 @@ fn play(board: &'static Board) -> ! {
 }
 
 fn setup(board: &Board) -> ! {
-    match board.setup() {
-        Ok(true) => println!("yx is in the menu. It opens the Play links of Roblox's website."),
-        Ok(false) => println!("yx is in the menu."),
-        Err(error) => fail(&error),
+    let links = board.setup().unwrap_or_else(|error| fail(&error));
+    println!("{}", system::IS_INSTALLED);
+    if links {
+        println!("It opens the Play links of Roblox's website.");
     }
     exit(0)
 }

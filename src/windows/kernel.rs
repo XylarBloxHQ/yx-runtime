@@ -666,7 +666,7 @@ apis! {
     fn CreateFileMappingW(f: usize, sa: usize, p: u32, hi: u32, lo: u32, n: *const u16) -> usize {
         let mut size = (hi as u64) << 32 | lo as u64;
         let fd = if f == !0 {
-            let fd = memfd_create(c"fallen".as_ptr(), 1);
+            let fd = memfd_create(c"yx".as_ptr(), 1);
             ftruncate(fd, size as i64);
             fd
         } else {
