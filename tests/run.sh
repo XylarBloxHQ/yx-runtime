@@ -22,7 +22,7 @@ check() {
     fi
 }
 
-if [ "$PROCESSOR" = x86_64 ]; then
+if [ "$PROCESSOR" = x86_64 ] && [ "${WINDOWS:-yes}" = yes ]; then
     check win/basic.exe 5 "args 2 hello world" "hello world"
     check win/basic.exe 5 "scan 77 atoi 123"
     check win/std.exe 3 "panic caught true"

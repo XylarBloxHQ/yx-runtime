@@ -10,36 +10,60 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    name: Build for ${{ matrix.processor }}
     container: almalinux:8
+    strategy:
+      matrix:
+        include:
+          - processor: x86_64
+            runner: ubuntu-latest
+          - processor: aarch64
+            runner: ubuntu-24.04-arm
     defaults:
       run:
         shell: bash
     steps:
-      - run: dnf install -y binutils gcc git gzip tar
+      - run: dnf install -y gcc gcc-toolset-14-binutils gcc-toolset-14-gcc git gzip tar
       - uses: actions/checkout@v7
       - run: |
           curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
           . "$HOME/.cargo/env"
-          YX_BUILD=${GITHUB_SHA::7} cargo build --release --locked
+          . /opt/rh/gcc-toolset-14/enable
+          YX_READY_MADE=1 YX_BUILD=${GITHUB_SHA::7} cargo build --release --locked
           strip --strip-debug target/release/yx
           mkdir out
-          cp install.sh out
-          tar -czf out/yx-linux-x86_64.tar.gz -C target/release yx
-          tar -czf out/yx-source.tar.gz --exclude=./.git --exclude=./docs --exclude=./out --exclude=./target --transform 's,^\.,yx,' .
-          tests/release/libraries.sh "$PWD/out/yx-libraries-x86_64.tar.gz"
+          tar -czf out/yx-linux-$PROCESSOR.tar.gz -C target/release yx
+          tests/release/libraries.sh "$PWD/out/yx-libraries-$PROCESSOR.tar.gz"
+          if [ $PROCESSOR = x86_64 ]; then
+              cp install.sh out
+              tar -czf out/yx-source.tar.gz --exclude=./.git --exclude=./docs --exclude=./out --exclude=./target --transform 's,^\.,yx,' .
+          fi
           cd out
           for file in *.tar.gz; do sha256sum "$file" > "$file.sha256"; done
           ls -l
+        env:
+          PROCESSOR: ${{ matrix.processor }}
       - uses: actions/upload-artifact@v7
         with:
-          name: yx
+          name: yx-${{ matrix.processor }}
+          path: out
+
+  build-mac:
+    runs-on: macos-26
+    name: Build for Macs
+    steps:
+      - uses: actions/checkout@v7
+      - run: YX_READY_MADE=1 YX_BUILD=${GITHUB_SHA::7} sh tests/release/bundle.sh out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: yx-macos
           path: out
 
   install:
     needs: build
-    runs-on: ubuntu-latest
-    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
+    name: Install on ${{ matrix.system }}
     strategy:
       fail-fast: false
       matrix:
@@ -92,6 +116,18 @@ jobs:
           - system: Void
             image: ghcr.io/void-linux/void-glibc-full:latest
             prepare: xbps-install -Syu xbps && xbps-install -yu && xbps-install -y curl
+          - system: Debian 13 on ARM
+            image: debian:13
+            runner: ubuntu-24.04-arm
+            prepare: apt-get update && apt-get install -y curl
+          - system: Ubuntu 26.04 on ARM
+            image: ubuntu:26.04
+            runner: ubuntu-24.04-arm
+            prepare: apt-get update && apt-get install -y curl
+          - system: Fedora on ARM
+            image: fedora:latest
+            runner: ubuntu-24.04-arm
+            prepare: "true"
           - system: Without packages
             image: debian:13
             prepare: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl
@@ -105,7 +141,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: yx
+          name: yx-${{ endsWith(matrix.runner, 'arm') && 'aarch64' || 'x86_64' }}
           path: yx
       - run: |
           sudo apt-get update
@@ -124,8 +160,93 @@ jobs:
           path: window.png
           if-no-files-found: ignore
 
-  nix:
+  start:
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    name: Start Roblox on ${{ matrix.system }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Ubuntu 22.04
+            runner: ubuntu-22.04
+            processor: x86_64
+          - system: Ubuntu 24.04 on ARM
+            runner: ubuntu-24.04-arm
+            processor: aarch64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: yx-${{ matrix.processor }}
+          path: yx
+      - run: bash tests/release/start.sh yx
+        env:
+          PICTURE: page.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Roblox on ${{ matrix.system }}
+          path: page.png
+          if-no-files-found: ignore
+
+  start-freebsd:
+    needs: build
     runs-on: ubuntu-latest
+    name: Start Roblox on FreeBSD ${{ matrix.release }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ["14.5", "15.2"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: yx-x86_64
+          path: yx
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          prepare: pkg install -y bash
+          run: PICTURE=page.png bash tests/release/start.sh yx
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Roblox on FreeBSD ${{ matrix.release }}
+          path: page.png
+          if-no-files-found: ignore
+
+  start-mac:
+    needs: build-mac
+    runs-on: ${{ matrix.runner }}
+    name: Start yx on ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: yx-macos
+          path: yx
+      - run: bash tests/release/mac.sh yx pictures
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: yx on ${{ matrix.runner }}
+          path: pictures
+
+  nix:
+    runs-on: ${{ matrix.runner }}
+    name: Build with Nix on ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
@@ -136,11 +257,11 @@ jobs:
           [ $status = 0 ] || [ $status = 2 ]
       - uses: actions/upload-artifact@v7
         with:
-          name: flake-lock
+          name: flake-lock of ${{ matrix.runner }}
           path: flake.lock
 
   publish:
-    needs: [build, install, nix]
+    needs: [install, start, start-freebsd, start-mac, nix]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
@@ -149,8 +270,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: yx
+          pattern: yx-*
           path: yx
+          merge-multiple: true
       - run: |
           version=${GITHUB_REF_NAME#v}
           awk -v wanted="## $version" '/^## / { on = index($0, wanted) == 1; next } on' CHANGELOG.md > notes.md
