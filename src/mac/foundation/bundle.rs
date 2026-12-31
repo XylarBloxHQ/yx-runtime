@@ -281,6 +281,18 @@ impl Bundle {
     }
 }
 
+fn names_from_exact_to_general(language: &str) -> Vec<String> {
+    let parts: Vec<&str> = language.split('-').collect();
+    let mut names = vec![language.to_string()];
+    if let [language, script, country] = parts[..] {
+        if script.len() == 4 {
+            names.push(format!("{language}-{country}"));
+        }
+    }
+    names.extend((1..parts.len()).rev().map(|count| parts[..count].join("-")));
+    names
+}
+
 fn choose(have: &[String], want: &[String]) -> Vec<String> {
     let old = |line: &str| {
         match line {
@@ -300,7 +312,7 @@ fn choose(have: &[String], want: &[String]) -> Vec<String> {
     for w in want {
         let w = old(w);
         let short = w.split('-').next().unwrap().to_string();
-        for path in [w.as_str(), short.as_str()] {
+        for path in names_from_exact_to_general(&w) {
             for h in have {
                 if old(h) == path && !list.contains(h) {
                     list.push(h.clone());
