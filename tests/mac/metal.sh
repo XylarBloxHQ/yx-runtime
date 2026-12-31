@@ -11,6 +11,7 @@ trap 'stop_screen; rm -rf "$work"' EXIT
 python3 metal_lib.py "$work/lib"
 compile_objc "$name.m" "$work/$name"
 
+export DBUS_SESSION_BUS_ADDRESS="$NO_SESSION_BUS"
 export __GL_SHADER_DISK_CACHE=0
 export METAL_LIB="$work/lib"
 export YX_METAL=1

@@ -289,13 +289,7 @@ impl Pool {
             },
             ..Default::default()
         };
-        let mut order: Vec<u32> = self.types.clone();
-        order.retain(|t| types >> *t & 1 != 0);
-        if self.kind == Kind::Image && one.is_none() && only_targets_fit(size) {
-            once!("the graphics card is nearly full, so new textures go into main memory");
-            order.sort_by_key(|t| g.memory.types[*t as usize].flags & 1);
-        }
-        for t in order {
+        for &t in self.types.iter().filter(|t| types >> **t & 1 != 0) {
             let i = vk::MemoryAllocateInfo {
                 size,
                 kind: t,
@@ -319,10 +313,6 @@ impl Pool {
             if block.buffer != 0 {
                 vk::DestroyBuffer(g.dev, block.buffer, 0);
             }
-            eprintln!(
-                "yx: no graphics memory left for {} MB ({result})",
-                size >> 20
-            );
             return None;
         }
         if buffers {
@@ -380,7 +370,7 @@ impl Pool {
                 } else {
                     16 << 20
                 };
-                let s = if one.is_some() {
+                let mut s = if one.is_some() {
                     size
                 } else if alone || large {
                     need.next_multiple_of(1 << 16)
@@ -390,7 +380,26 @@ impl Pool {
                         .clamp(first, max)
                         .max(need)
                 };
-                let (b, of) = self.block(s, alone, types, one)?;
+                let on_the_card = (0..gpu().memory.type_count)
+                    .filter(|t| gpu().memory.types[*t as usize].flags & 1 != 0)
+                    .fold(0, |all, t| all | 1 << t);
+                let picture_to_look_at = self.kind == Kind::Image && one.is_none();
+                let tries = if picture_to_look_at && only_targets_fit(s) {
+                    once!("the graphics card is nearly full, so new textures go into main memory");
+                    [(s, !on_the_card), (s, 0), (s, !0)]
+                } else {
+                    let least = s.min(need.next_multiple_of(1 << 16));
+                    [(s, on_the_card), (least, on_the_card), (s, !0)]
+                };
+                let found = tries.into_iter().find_map(|(size, among)| {
+                    let possible = self.types.iter().any(|t| (types & among) >> *t & 1 != 0);
+                    s = size;
+                    possible.then(|| self.block(size, alone, types & among, one))?
+                });
+                if found.is_none() {
+                    eprintln!("yx: no graphics memory left for {} MB", s >> 20);
+                }
+                let (b, of) = found?;
                 self.piece(Piece {
                     block: b,
                     memory_type: of,

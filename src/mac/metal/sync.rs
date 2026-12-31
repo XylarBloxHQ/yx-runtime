@@ -6,6 +6,7 @@ use super::memory::Alloc;
 use super::tape::{Real, Tape};
 use super::track::{Track, Use, GENERAL};
 use super::{layer, *};
+use crate::mac::misc::tell;
 use crate::mac::vr;
 
 pub const V: u8 = 1;
@@ -1179,9 +1180,8 @@ impl State {
             };
             vr::submitted();
             if error != 0 && !self.lost {
-                eprintln!("yx: Metal: the graphics driver refused the work ({error})");
                 self.lost = true;
-                LOST.store(true, Release);
+                lost("the graphics driver refused the work", error);
             }
             let now = crate::mac::appkit::ui::now();
             let before = self.value - self.batches.len() as u64;
@@ -1330,6 +1330,17 @@ unsafe fn submit_loop() {
 
 pub static LOST: AtomicBool = AtomicBool::new(false);
 
+fn lost(what: &str, error: i32) {
+    if !LOST.swap(true, AcqRel) {
+        eprintln!("yx: Metal: {what} ({error})");
+        tell(
+            "The graphics card stopped",
+            "Its driver gave up, so the picture stands still. Please close Roblox and start it \
+             again.",
+        );
+    }
+}
+
 enum Done {
     Cmd(Id),
     Rec(Box<Rec>, u64),
@@ -1377,9 +1388,7 @@ unsafe fn done_loop() {
                 !0,
             );
             if error != 0 {
-                if !LOST.swap(true, AcqRel) {
-                    eprintln!("yx: Metal: the graphics card stopped working ({error})");
-                }
+                lost("the graphics card stopped working", error);
             } else {
                 vk::GetSemaphoreCounterValue(g.dev, sem, &mut reached);
                 FINISHED.store(reached, Release);

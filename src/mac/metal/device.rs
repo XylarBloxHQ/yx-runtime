@@ -563,7 +563,7 @@ pub fn device() -> Id {
             if crate::mac::appkit::door::launched() {
                 crate::mac::misc::tell(
                     "Roblox is using OpenGL",
-                    "Metal, the faster way, needs a newer graphics driver: at least NVIDIA 550 or \
+                    "Vulkan, the faster way, needs a newer graphics driver: at least NVIDIA 550 or \
                      Mesa 24.0.",
                 );
             }
