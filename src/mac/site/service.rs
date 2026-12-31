@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use super::address::ME;
 use crate::json::Json;
@@ -11,6 +12,8 @@ use crate::words::say;
 const PATIENCE: f64 = 12.0;
 const LARGEST_ANSWER: usize = 16 << 20;
 const REFUSED: i64 = 403;
+const TOO_MANY: i64 = 429;
+const LONGEST_PAUSE: f64 = 6.0;
 
 static TOKEN: Mutex<String> = Mutex::new(String::new());
 
@@ -136,9 +139,22 @@ impl Service {
                 *TOKEN.lock().unwrap() = new.to_string();
                 continue;
             }
+            if let Some(pause) = pause_before_the_next_try(&head).filter(|_| tries < 3) {
+                if !changes_something {
+                    std::thread::sleep(pause);
+                    continue;
+                }
+            }
             return understood(&head, answer);
         }
     }
+}
+
+fn pause_before_the_next_try(head: &Response) -> Option<Duration> {
+    let seconds = head.get("retry-after").and_then(|text| text.parse().ok());
+    let seconds: f64 = seconds.unwrap_or(2.0);
+    (head.status == TOO_MANY && seconds <= LONGEST_PAUSE)
+        .then(|| Duration::from_secs_f64(seconds.max(0.5)))
 }
 
 fn understood(head: &Response, body: Vec<u8>) -> Result<Json, String> {
@@ -158,7 +174,7 @@ fn understood(head: &Response, body: Vec<u8>) -> Result<Json, String> {
         )),
         REFUSED => Err(say!("Roblox does not allow this.")),
         404 => Err(say!("Roblox does not know this page.")),
-        429 => Err(say!("Roblox wants a short break before the next look.")),
+        TOO_MANY => Err(say!("Roblox wants a short break before the next look.")),
         status => Err(say!("Roblox answered with error {}.", status)),
     }
 }
@@ -208,6 +224,19 @@ mod tests {
         let plain = answer(403, &[], "{}").unwrap_err();
         let check = answer(403, &[("Rblx-Challenge-Id", "x")], "{}").unwrap_err();
         assert!(check.contains("security check") && plain != check);
+    }
+
+    #[test]
+    fn short_pauses_are_waited_for() {
+        let head = |status, pause: &str| Response {
+            status,
+            headers: vec![("Retry-After".to_string(), pause.to_string())],
+        };
+        let pause = |status, text| pause_before_the_next_try(&head(status, text));
+        assert_eq!(pause(TOO_MANY, "5"), Some(Duration::from_secs(5)));
+        assert_eq!(pause(TOO_MANY, "?"), Some(Duration::from_secs(2)));
+        assert_eq!(pause(TOO_MANY, "600"), None);
+        assert_eq!(pause(200, "5"), None);
     }
 
     #[test]

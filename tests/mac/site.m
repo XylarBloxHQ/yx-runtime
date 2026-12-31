@@ -101,10 +101,11 @@ static NSHTTPCookie *cookie(NSString *name) {
     for (unsigned long i = 0; i < [l count]; i++) {
         const char *link = [[(NSURL *)[l objectAtIndex:i] absoluteString] UTF8String];
         printf("link %s\n", link);
-        if (!strcmp(link, "roblox:visit"))
-            visit("https://www.roblox.com/games/servers-section/77?theme=dark");
-        if (!strcmp(link, "roblox:unknown"))
-            visit("https://www.roblox.com/games/servers-section/78");
+        if (!strncmp(link, "roblox:page/", 12)) {
+            char address[400];
+            snprintf(address, sizeof address, "https://www.roblox.com/%s", link + 12);
+            visit(address);
+        }
     }
     fflush(0);
 }

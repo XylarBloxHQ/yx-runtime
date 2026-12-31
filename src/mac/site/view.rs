@@ -56,6 +56,13 @@ struct Page {
 #[derive(Default)]
 pub struct View(RefCell<Page>);
 
+fn tidy(mut found: Found) -> Found {
+    for block in &mut found.blocks {
+        block.tidy();
+    }
+    found
+}
+
 fn joined(blocks: &mut Vec<Block>, more: Vec<Block>) {
     for block in more {
         match (blocks.last_mut(), block) {
@@ -101,10 +108,13 @@ impl Page {
             painter.block(&Block::Note(note.clone()));
         }
         let mut is_waiting = false;
+        let is_needed = !self.now.as_ref().is_some_and(Where::has_extras);
         for (index, part) in self.parts.iter().enumerate() {
             match part {
                 Part::Waiting => is_waiting = true,
-                Part::Failed(reason) if index == 0 => painter.block(&Block::Note(reason.clone())),
+                Part::Failed(reason) if index == 0 || is_needed => {
+                    painter.block(&Block::Note(reason.clone()));
+                }
                 Part::Failed(_) => {}
                 Part::Ready(found) => {
                     for block in &found.blocks {
@@ -202,7 +212,7 @@ unsafe fn look(me: Id) {
         let (now, service) = (now.clone(), service.clone());
         std::thread::spawn(move || {
             let part = match loader(&now, &service, "") {
-                Ok(found) => Part::Ready(found),
+                Ok(found) => Part::Ready(tidy(found)),
                 Err(reason) => Part::Failed(reason),
             };
             later(me, round, move |page| page.parts[index] = part);
@@ -238,7 +248,7 @@ unsafe fn load_more(me: Id, index: usize) {
     objc_retain(me);
     std::thread::spawn(move || {
         let loader = loaders(&now)[index];
-        let answer: Answer = loader(&now, &service, &cursor);
+        let answer: Answer = loader(&now, &service, &cursor).map(tidy);
         later(me, round, move |page| match answer {
             Ok(more) => {
                 if let Some(Part::Ready(found)) = page.parts.get_mut(index) {

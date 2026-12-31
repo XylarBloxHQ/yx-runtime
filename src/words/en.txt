@@ -194,7 +194,7 @@ Owner
 Forum
 members
 Games
-{} members
+Members: {}
 Roles
 Your communities
 Nothing here yet.

@@ -4,7 +4,7 @@ mod freetype;
 #[cfg(target_os = "macos")]
 pub use crate::apple::font::{advances, draw, width};
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-pub use freetype::{advances, draw, metrics, width};
+pub use freetype::{advances, can_draw, draw, metrics, width};
 
 pub fn wrap(name: &str, bold: bool, size: f64, text: &str, most: f64) -> Vec<String> {
     let mut out = vec![];

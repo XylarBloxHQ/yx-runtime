@@ -5,6 +5,7 @@ use super::address::Where;
 use super::picture::{self, Picture};
 use crate::graphics::codec::Pic;
 use crate::graphics::draw::{Path, Rgba};
+use crate::graphics::font;
 use crate::graphics::pen::{gray, mix, Pen, BACK, DARK, FULL, LINE, SOFT, TEXT};
 use crate::graphics::{Point, Rect};
 use crate::words::say;
@@ -135,6 +136,60 @@ pub enum Block {
     Field(String),
     Row(Row),
     Grid(Tiles, Vec<Tile>),
+}
+
+fn tidy(text: &mut String) {
+    let can_be_shown =
+        |letter: &char| letter.is_whitespace() || font::can_draw("sans-serif", *letter);
+    if text.is_ascii() {
+        return;
+    }
+    let lines = text.lines().map(|line| {
+        let shown: String = line.chars().filter(can_be_shown).collect();
+        if shown == line {
+            shown
+        } else {
+            without_gaps(&shown)
+        }
+    });
+    let new = lines.collect::<Vec<_>>().join("\n");
+    if !new.trim().is_empty() {
+        *text = new;
+    }
+}
+
+fn without_gaps(line: &str) -> String {
+    let mut line = line.replace("[]", "").replace("()", "");
+    for (gap, small) in [("  ", " "), (" ,", ","), (" .", "."), (" !", "!")] {
+        while line.contains(gap) {
+            line = line.replace(gap, small);
+        }
+    }
+    line.trim().to_string()
+}
+
+impl Block {
+    pub fn tidy(&mut self) {
+        match self {
+            Block::Head(head) => {
+                for text in [&mut head.title, &mut head.under, &mut head.about] {
+                    tidy(text);
+                }
+            }
+            Block::Text(text) => tidy(text),
+            Block::Row(row) => {
+                tidy(&mut row.title);
+                tidy(&mut row.about);
+            }
+            Block::Grid(_, tiles) => {
+                for tile in tiles {
+                    tidy(&mut tile.title);
+                    tidy(&mut tile.about);
+                }
+            }
+            Block::Choices(_) | Block::Title(..) | Block::Note(_) | Block::Field(_) => {}
+        }
+    }
 }
 
 pub type Scaled = HashMap<(Picture, i32, i32), Arc<Pic>>;
@@ -538,5 +593,22 @@ impl Painter<'_, '_> {
     pub fn clip_below_the_top(&mut self) {
         let place = rect(0.0, TOP, self.left * 2.0 + self.wide, self.high - TOP);
         self.pen.clip(&Path::rect(place));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gaps_of_missing_letters_are_closed() {
+        for (line, wanted) in [
+            ("[] Adopt a cat!", "Adopt a cat!"),
+            ("Adopt and raise , trade", "Adopt and raise, trade"),
+            ("Be FIRST  To see it  !", "Be FIRST To see it!"),
+            (" () ", ""),
+        ] {
+            assert_eq!(without_gaps(line), wanted);
+        }
     }
 }
