@@ -491,6 +491,8 @@ impl Drop for Drawable {
 }
 
 struct Pace {
+    display: usize,
+    socket: i32,
     queue: usize,
     proxy: usize,
     due: Box<AtomicUsize>,
@@ -501,14 +503,27 @@ impl Pace {
         if x11::on().is_some() {
             return None;
         }
-        let d = connection();
-        let queue = c!(wayland_function("wl_display_create_queue"), (usize) -> usize, d);
+        let display = connection();
+        if display == 0 {
+            return None;
+        }
+        let socket = c!(wayland_function("wl_display_get_fd"), (usize) -> i32, display);
+        if socket < 0 {
+            return None;
+        }
+        let queue = c!(wayland_function("wl_display_create_queue"), (usize) -> usize, display);
+        if queue == 0 {
+            return None;
+        }
         let proxy = c!(wayland_function("wl_proxy_create_wrapper"), (usize) -> usize, surface);
-        if queue == 0 || proxy == 0 {
+        if proxy == 0 {
+            c!(wayland_function("wl_event_queue_destroy"), (usize) -> (), queue);
             return None;
         }
         c!(wayland_function("wl_proxy_set_queue"), (usize, usize) -> (), proxy, queue);
         Some(Pace {
+            display,
+            socket,
             queue,
             proxy,
             due: Default::default(),
@@ -520,19 +535,21 @@ impl Pace {
             fn poll(p: *mut [i32; 2], n: usize, ms: i32) -> i32;
         }
 
-        static F: OnceLock<[usize; 6]> = OnceLock::new();
-        let [pending, prepare, flush, read, cancel, fd] = *F.get_or_init(|| {
+        if self.due.load(Relaxed) == 0 {
+            return;
+        }
+        static F: OnceLock<[usize; 5]> = OnceLock::new();
+        let [pending, prepare, flush, read, cancel] = *F.get_or_init(|| {
             [
                 "wl_display_dispatch_queue_pending",
                 "wl_display_prepare_read_queue",
                 "wl_display_flush",
                 "wl_display_read_events",
                 "wl_display_cancel_read",
-                "wl_display_get_fd",
             ]
             .map(wayland_function)
         });
-        let d = connection();
+        let d = self.display;
         let end = uptime() + 100_000_000;
         let handle = || c!(pending, (usize, usize) -> i32, d, self.queue) >= 0;
         handle();
@@ -545,7 +562,7 @@ impl Pace {
             }
             c!(flush, (usize) -> i32, d);
             let left = end.saturating_sub(uptime()).div_ceil(1_000_000) as i32;
-            let mut p = [c!(fd, (usize) -> i32, d), 1];
+            let mut p = [self.socket, 1];
             if left == 0 || poll(&mut p, 1, left) <= 0 {
                 c!(cancel, (usize) -> (), d);
                 break;
