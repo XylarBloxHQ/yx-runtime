@@ -31,34 +31,46 @@ fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.s
 ```
 
 <p align="center">
-  <img src="docs/launcher.webp" width="720" alt="The yx launcher with its moving blocks, the Play button, the choice between Quality, Balanced and Max FPS, the switches for graphics, frame rate, servers, VR and what yx opens, and what the PC is made of">
+  <img src="docs/launcher.webp" width="720" alt="The yx launcher going through its tabs: Play with the moving blocks and the button, Graphics with a card for every mode, Speed with the frame rate and tips for the PC, Online with servers and voice chat, and System">
 </p>
 
 > [!WARNING]
 > **yx is young.** Real games have so far been played with it on one PC, with an NVIDIA card and Wayland. Everything else has only been tried by machines:
+> - **AMD and Intel cards:** never on a real one. AMD's driver was only watched while it prepared the pictures.
 > - **ARM and FreeBSD:** Roblox starts and shows its sign-in page, on servers and virtual machines without a graphics card.
 > - **Macs:** the launcher works, with a stand-in for Roblox.
+> - **Laptops:** the battery was a stand-in too.
+> - **Voice chat:** works with a test program, never tried in a real voice chat.
 > - **VR:** works with simulated headsets.
-> - **AMD and Intel cards** have not been tried with Roblox yet.
 >
 > How many fps the modes bring in a game has not been measured either. If yx works for you, or doesn't, please [say so](https://github.com/usbstarzz-ux/yx/issues). `yx report` prints what helps, without names, addresses and links.
 
 yx is not made or endorsed by Roblox.
 
-[What's new](#whats-new-in-013) · [Install](#install) · [Modes](#quality-balanced-or-max-fps) · [VR](#vr) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [Remove](#update-and-remove)
+**Contents:** [What's new](#whats-new-in-014) · [Install](#install) · [What yx opens](#what-yx-opens) · [Modes and graphics](#modes-and-graphics) · [Too slow?](#too-slow) · [Laptops](#laptops) · [Pages inside Roblox](#pages-inside-roblox) · [Voice chat](#voice-chat) · [VR](#vr) · [Languages](#languages) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [What does not work](#what-does-not-work) · [Commands](#commands) · [Update and remove](#update-and-remove)
 
-## What's new in 0.1.3
+## What's new in 0.1.4
 
-- **VR:** play on a big screen in your headset, with its controllers as a gamepad.
-- **ARM computers, FreeBSD and Macs,** each with an install line of its own.
-- **Older systems:** Debian 12, Ubuntu 22.04 and others with an older glibc, graphics drivers from 2024 on, and Linux kernels from 2019 on.
-- **You choose what yx opens:** the launcher, Roblox, or both.
-- **Back to your last game** with one click.
-- **yx updates itself.**
-- **The frame limit is 9999,** and a click on it goes through the usual lower ones.
-- **Less memory and less work:** Roblox's downloaded files no longer sit in RAM, half a gigabyte on the test PC, and its menus no longer draw pictures that nobody sees.
+The biggest update so far. It is made for every kind of PC, from an old laptop to a new gaming PC.
 
-Everything, with the fixes, is in [CHANGELOG.md](CHANGELOG.md).
+| New | What it does for you |
+|---|---|
+| **[Auto mode](#modes-and-graphics)** | yx measures your PC, picks the graphics for it and learns from every game you play. You don't have to know your specs. |
+| **A new launcher with tabs** | Play, Graphics, Speed, Online and System. Every option says what it is for. |
+| **[A faster Vulkan engine](#the-vulkan-engine)** | Drawing takes less than half the time on the game's main thread, and new shaders no longer stop the picture. |
+| **[Sharpness](#sharpness)** | A weak graphics card draws a smaller picture, and yx makes it large and sharp again. |
+| **[Tips and a counter](#too-slow)** | yx tells you what holds your PC back. Shift+F8 shows the frame rate in the game. |
+| **[Laptops](#laptops)** | The strong graphics card of two, 60 fps on battery, full speed when plugged in. |
+| **[Near servers, sooner](#servers-and-ping)** | yx picks a near server before the game connects. When you join a friend, it stays out of the way. |
+| **[Pages inside Roblox](#pages-inside-roblox)** | Profiles, friends, search, inventories, games, servers and communities open in Roblox instead of the browser. |
+| **[Voice chat](#voice-chat)** | Your microphone works, after yx has asked you. |
+| **[16 more languages](#languages)** | yx speaks the language of your system. |
+| **[Real FreeBSD support](#freebsd)** | yx is a FreeBSD program now and no longer needs the layer for Linux programs. |
+| **AMD and Intel cards** | Pictures stay compressed in the card's memory, which is less work for it. |
+
+It also fixes a crash: when the mouse moved fast while Roblox was loading, the desktop could close the game.
+
+If your fps went down with 0.1.3, take 0.1.4: large memory pages are now only used on PCs with enough memory, and Max FPS no longer asks too much of weak ones. Everything else is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Install
 
@@ -107,7 +119,7 @@ For macOS 11 or newer, on Intel and Apple's own chips. It puts yx into your Appl
 fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.sh | sh
 ```
 
-For FreeBSD 14 and 15 on a 64-bit PC. yx runs there through FreeBSD's own support for Linux programs. The line turns that on, installs the packages it needs and asks for a password for both. Microphones and videos inside Roblox do not work there.
+For FreeBSD 14 and 15 on a 64-bit PC. yx is a FreeBSD program there, with code of its own for threads, timers, sound, controllers and the rest of the system. FreeBSD's support for Linux programs, which yx 0.1.3 needed, can stay off. The line installs the packages yx needs and asks for a password for that. Windows programs only run on Linux.
 
 ### NixOS
 
@@ -163,50 +175,121 @@ GitHub's machines try each installer on Arch, Artix, CachyOS, Manjaro, Debian 12
 
 ## What yx opens
 
-"yx opens" in the launcher decides what happens when you click yx in your menu:
+"What should yx open?" under **System** decides what happens when you click yx in your menu:
 
-- **Launcher:** the launcher, which closes when you press Play.
+- **The launcher:** it closes when you press Play.
 - **Roblox:** Roblox at once. If there is an update, you see the launcher until it is done.
 - **Both:** Roblox and the launcher, which then stays open.
 
 A right-click on yx in the menu always offers the launcher, and so does `yx launcher`. If you played before, the launcher has a button that takes you back to your last game.
 
-## Quality, Balanced or Max FPS
+## Modes and graphics
 
-The launcher reads your graphics card, processor and memory and shows them on the left. Click a mode, and it picks the settings for them:
+Choose a mode under **Graphics**. The launcher shows what it picked for your PC, and why.
 
-| | Quality | Balanced | Max FPS |
+| Mode | What it is for | Aims at | Roblox's graphics level |
 |---|---|---|---|
-| Roblox's graphics level | 8 to 10 | 4 to 7 | 10 or 1, see below |
-| Roblox's "optimize for" | quality | balance | speed |
-| Textures | the sharpest, unless the card is weak | Roblox decides | as sharp as your card takes them easily |
-| Smooth edges | Roblox decides | Roblox decides, off on a weak card | off |
-| Grass, updates of the light, fine shapes | Roblox decides | Roblox decides | off or as simple as possible |
+| **Auto** | The best choice for most: smooth first, then as pretty as it gets | your screen's rate, 60 to 120 fps | 1 to 10 |
+| **Quality** | Slow and beautiful games, strong graphics cards | 60 fps | 3 to 10 |
+| **Balanced** | Good looks with power to spare, quieter and cooler | your screen's rate, 60 to 90 fps | 1 to 7 |
+| **Max FPS** | Shooters, screens with a high rate, weak PCs. As few effects as possible | your screen's rate, 60 to 360 fps | 1, or up to 10 to see far |
+| **Roblox's menu** | You want to set everything in Roblox yourself. yx changes nothing | | yours |
 
-Max FPS opens a second bar:
+The goal is not a limit: your fps can go higher. Max FPS asks one more question:
 
-- **Keep max distance:** you still see far, and only the effects go.
-- **Scale it down:** the short view too, for the most fps.
+- **As far as your PC can:** you see opponents from afar, and only the effects go.
+- **Only what is near:** the most fps.
 
-Click the chosen mode again to go back to what you had set in Roblox's own menu.
+**How Auto knows your PC:** the first time, yx draws a test picture and does a sum, which takes about a second. From that it guesses. After every game it looks at how long your graphics card and your processor really needed for a picture, and the next start is better. It also takes care of little memory, high resolutions and slow screens. If you once choose a lower level in Roblox's own menu, Auto does not go above it again until you choose Auto anew.
 
-For this, yx sets two things Roblox has made for it: the graphics settings you also find in Roblox's menu, and a file with [fast flags](https://devforum.roblox.com/t/allowlist-for-local-client-configuration-via-fast-flags/3966569), only from the list Roblox allows. That file, `ClientSettings/ClientAppSettings.json`, lies in the app's folder, next to the program. yx never overwrites one you made yourself, and removes its own when a mode does not need it.
+### Vulkan or OpenGL
+
+| Draws with | What it is for |
+|---|---|
+| **Auto** | yx looks at your card and its driver and takes what works best. If Vulkan does not start, it goes on with OpenGL. |
+| **Vulkan** | The fastest. For cards from about 2015 on, with an NVIDIA driver from 550 or Mesa from 24.0 on. |
+| **OpenGL** | Older cards, and in case something looks wrong with Vulkan. Slower on most PCs. |
+
+Roblox's Mac app draws with Apple's Metal. yx has its own engine, written in Rust, that turns this into Vulkan.
+
+### Sharpness
+
+At 75 %, Roblox draws a picture that is 75 % as wide and as high as your window, a bit more than half the work for the graphics card. yx then makes it as large as the window and sharpens it, with a filter of its own. Names and menus get a little softer, too.
+
+On **Auto**, yx starts at the best value for your PC and moves between 50 and 100 % while you play, only as far as your card needs it. With a strong card nothing changes. This is made for Vulkan. With OpenGL, the picture keeps the size it started with, and that needs Wayland.
+
+### What yx changes in Roblox
+
+Two things that Roblox has made for it: the graphics settings you also find in Roblox's menu, and a file with [fast flags](https://devforum.roblox.com/t/allowlist-for-local-client-configuration-via-fast-flags/3966569), only from the list Roblox allows. That file, `ClientSettings/ClientAppSettings.json`, lies in the app's folder, next to the program. yx never overwrites one you made yourself, and removes its own when a mode does not need it.
+
+| | When |
+|---|---|
+| Sharp or small textures | as your memory and your card allow |
+| Smooth edges off | Max FPS, and graphics level 5 and below |
+| No grass, simple shapes, light that is not updated | only Max FPS |
 
 Roblox does not explain its flags. What they do, and that the view stays far, comes from what others found out. That Roblox reads them is checked here, how a game looks and runs with them is not yet.
 
+## Too slow?
+
+1. **Choose Auto** under Graphics, and play for a few minutes. The next start is better.
+2. **Look at the tips** under Speed. yx looks for what holds a PC back: an old or slow driver, a screen that runs below its best rate, a PC set to save power, too little free memory, or whether your graphics card or your processor is the slow part in your games.
+3. **Press Shift+F8** in the game. A small counter shows the fps, the 1 % low (how bad the slow moments are) and how busy the graphics card is. Near 100 %, a lower sharpness or graphics level helps. Far below, it is the processor, and closing other programs helps more.
+4. **Ask for help:** type `yx report` into a terminal and put what it prints into an [issue](https://github.com/usbstarzz-ux/yx/issues). It contains your hardware, your settings, the tips, how your last games ran and the end of the log, but no names, addresses or links.
+
+`yx measure` tests your graphics card and processor again and says how fast they are, next to the PC yx is made on.
+
+## Laptops
+
+- With two graphics cards, yx takes the strong one.
+- On battery, 60 fps are enough for yx, and it aims lower with the graphics. Plug it in, and the same game goes on at full speed. You can turn that off under Speed.
+- While you play plugged in with Auto or Max FPS, yx asks your desktop for full power, and gives it back when you stop.
+- A frame limit keeps a laptop cooler. In long games, that can be faster in the end.
+
+## Pages inside Roblox
+
+Roblox opens many of its own pages as a website. yx has no browser in it, so it draws the important ones itself, light and in black and white:
+
+| Page | What you can do there |
+|---|---|
+| Profile | see who it is and what they play, follow, add or remove a friend, join their game |
+| Friends, followers, following, requests | accept and decline requests |
+| Search | find people by name |
+| Inventory, favorites | look around |
+| Game | join, see passes, badges, creator and numbers |
+| Servers | private servers, servers with your friends and public ones, with players and ping, each with Join |
+| Store of a game | see its passes |
+| Communities | see games, roles and members, join and leave |
+
+They work with the login you have in Roblox. **Buying, messages, trades, account settings and security checks open in your browser**, and so does every other page. If Roblox asks for a security check on one of these pages, yx says so and doesn't try to get around it. Every page also has a button for your browser.
+
+What only your login can show, such as your friends and requests, has been tested with a stand-in for Roblox's website, not with a real account.
+
+## Voice chat
+
+Voice chat has to be turned on in your Roblox account first. When Roblox wants to listen for the first time, yx asks: "May Roblox use your microphone?" Until you allow it, Roblox hears only silence. Your answer stays, and you can change it in the launcher under Online: Ask, Allow or Never.
+
+Sound comes from PipeWire, or from ALSA if you have no PipeWire. A test program heard every tone it should, before and after the question. Nobody has talked in a real voice chat with it yet, so [tell us](https://github.com/usbstarzz-ux/yx/issues) how it went.
+
 ## VR
 
-"Play in: VR" in the launcher shows Roblox in your headset: on a screen 3.2 metres wide, 2.5 metres in front of you, in a dark room. The headset's controllers work like a gamepad, with vibration. Press both sticks down for a second to bring the screen in front of you again.
+"In a VR headset" under System shows Roblox in your headset: on a screen 3.2 metres wide, 2.5 metres in front of you, in a dark room. The headset's controllers work like a gamepad, with vibration. Press both sticks down for a second to bring the screen in front of you again.
 
 It needs VR software that speaks OpenXR, such as SteamVR, Monado or WiVRn. If there is none, or the headset goes away, Roblox goes on in its window and yx tells you why.
 
 **This is a screen, not a world you stand in.** Roblox's Mac app has no VR of its own, so there is no picture for each eye and your hands are not in the game. yx cannot add that without changing Roblox, and it doesn't do that. It has been tested with simulated headsets, never with a real one, and it is not there on Macs.
 
+## Languages
+
+yx speaks the language of your system. You can choose another one under System: English, Español, Português (Brasil), Deutsch, Français, Italiano, Polski, Русский, Українська, Türkçe, Bahasa Indonesia, Tiếng Việt, Nederlands, 日本語, 한국어, 简体中文 and 繁體中文. That goes for the launcher, yx's questions and its pages. Roblox itself follows your system and your account.
+
+Something sounds wrong? The texts are simple files in `src/words`, and [docs/source.md](docs/source.md#a-new-language) says how to change them or add a language.
+
 ## Speed
 
 Measured on one PC: Ryzen 7 7800X3D, RTX 5050, 16 GB of RAM, 1920×1080 at 200 Hz. Yours will differ.
 
-**Start** (the middle of 9 starts for the launcher and 15 for Roblox, which was already installed)
+**Start** (yx 0.1.3, the middle of 9 starts for the launcher and 15 for Roblox, which was already installed)
 
 | | After |
 |---|---|
@@ -218,11 +301,28 @@ Measured on one PC: Ryzen 7 7800X3D, RTX 5050, 16 GB of RAM, 1920×1080 at 200 H
 
 | | Processor | RAM | Graphics card | Fps |
 |---|---|---|---|---|
-| Launcher, while its picture moves | 10 % of a core | 29 MB | not used | |
+| Launcher 0.1.3, while its picture moves | 10 % of a core | 29 MB | not used | |
 | Roblox, sign-in page | 0.3 cores | 0.7 GB | 0.2 ms per picture | 400 |
 | Roblox, in games | 1.0 to 2.6 cores | 1.1 to 2.2 GB | 0.3 to 1.0 ms per picture | 440 to 980 |
 
-The last line is from 23 minutes in real games with yx 0.1.2; its numbers are averages of three to five minutes each. In a game, Roblox draws as many pictures as the PC can, so the processor works hard. In its menus, yx stops at twice your screen's rate. "Screen" in the launcher stops at your screen's own rate everywhere, or click it for a fixed number.
+The last line is from 23 minutes in real games with yx 0.1.2; its numbers are averages of three to five minutes each. In a game, Roblox draws as many pictures as the PC can, so the processor works hard. In its menus, yx stops at twice your screen's rate. "Like the screen" under Speed stops at your screen's own rate everywhere, or choose a fixed number.
+
+### The Vulkan engine
+
+Until 0.1.3, the graphics driver worked on the game's main thread, which is the busiest one in Roblox. Now that thread only takes short notes, and another one hands them to the driver. A test program that draws 10,000 things in every picture shows the difference:
+
+| Time for one draw | 0.1.3 | 0.1.4 |
+|---|---|---|
+| On the game's main thread, few changes of shaders | 76 ns | **33 ns** |
+| The same, a change every 4 draws | 120 ns | **37 ns** |
+| The same, a change with every draw | 262 ns | **49 ns** |
+| All threads together | 76 / 120 / 263 ns | 51 / 96 / 236 ns |
+
+| A new shader that takes 680 ms to get ready | 0.1.3 | 0.1.4 |
+|---|---|---|
+| The game stands still for | 681 ms | **2.8 ms** at most |
+
+What needs the new shader appears when it is ready. These are numbers of a test program. How much a real game gains depends on the game, and has not been measured.
 
 **Compared with others**, on the same PC with the same Roblox (0.751), from the start command to the sign-in page, both at 60 fps there. Times are the middle of 16 starts with yx and 7 with Quadra:
 
@@ -241,7 +341,8 @@ After each game, yx writes its own numbers to the end of `~/.local/share/yx/logs
 Roblox alone decides which server you get. It measures how far you are from its locations, but friends in a game and full servers count for more, and it has no setting for a region. **No launcher can promise you a server in your region.** What yx does:
 
 - Roblox's own distance measurement gets correct times, so it knows what is near you.
-- **"Servers: Near"** in the launcher: yx knows how far a server is before the game connects to it. If Roblox picks one that is 60 ms or more away and clearly farther than the nearest location, yx asks for another public server of the same game, about half a second for each, up to six, and stays on the nearest it saw. It remembers near servers for a few hours. It never moves you when you follow a friend, join a party or a private server, or when friends are already there.
+- **"Near me"** in the launcher, under Online: yx knows how far a server is before the game connects to it. If Roblox picks one that is 60 ms or more away and clearly farther than the nearest location, yx asks for another public server of the same game, about half a second for each, up to six, and stays on the nearest it saw. It remembers near servers for a few hours, so the next time is quicker.
+- **Friends come first.** yx never moves you when you follow a friend, join a party, a private server or a certain server, or when friends are already there.
 - The game's packets are marked as urgent. Wi-Fi cards and routers that look at the mark let them pass first.
 - If your server is much farther away than the nearest location, yx shows a notification. Leaving and joining again, or picking another server on the game's page, can then help.
 - When the graphics card is the limit, yx keeps the game from working ahead, so your mouse shows up sooner: in Roblox under heavy load, 49 ms became 25 ms at 40 fps.
@@ -252,25 +353,25 @@ Roblox alone decides which server you get. It measures how far you are from its 
 |---|---|---|
 | NVIDIA GTX 16 and RTX | 550 or newer | yx is made and tested on an RTX 5050 with driver 595 |
 | NVIDIA GTX 900 and 10 | 550 or newer | tested only by treating the RTX 5050 like one |
-| AMD | Mesa 24.0 or newer | **never run on a real card.** AMD's driver accepts everything yx sends it for 17 generations of cards |
+| AMD | Mesa 24.0 or newer | **never run on a real card.** AMD's driver accepts everything yx sends it for 17 generations of cards. Since 0.1.4, it keeps pictures with smooth edges compressed on cards older than the RX 7000 |
 | Intel, ARM and others | Vulkan 1.3 | not tried |
-| Older ones | OpenGL 4.1 | slower |
+| Older ones | OpenGL 4.1 | slower. On AMD and Intel, a second thread now helps the driver |
 
-`yx check` says whether your computer has everything. If the driver is too old or lacks something, yx uses OpenGL, which is slower.
+`yx check` says whether your computer has everything. If the driver is too old or lacks something, yx uses OpenGL, which is slower, and the launcher says why.
 
 **Debian 12** has older drivers than that. For AMD, take Mesa from [backports](https://backports.debian.org/Instructions/). For NVIDIA, take the driver from [NVIDIA's own repository](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/debian.html). Debian 13's drivers are new enough.
 
 ## Fair play
 
-- **Roblox's program stays as it is.** yx changes none of its files and nothing in its memory, and its checks get honest answers. There is no Apple hardware here and no serial number is made up. It does name a macOS version, because programs choose their functions by it. The only file yx adds is the one with fast flags for the [modes](#quality-balanced-or-max-fps).
+- **Roblox's program stays as it is.** yx changes none of its files and nothing in its memory, and its checks get honest answers. There is no Apple hardware here and no serial number is made up. It does name a macOS version, because programs choose their functions by it. The only file yx adds is the one with fast flags for the [modes](#what-yx-changes-in-roblox).
 - **Roblox may still refuse it one day**, or an update may break it. Then nothing is done to get around that. For the first try, a second account is the calmer choice.
 - Asked about the unmodified Mac app on Linux, a Roblox employee [wrote in December 2026](https://devforum.roblox.com/t/5027773/35) that compatibility layers do not break the terms as long as they don't change the app, don't pass on its files and don't enable forbidden behaviour. yx keeps to that.
-- **Your login stays on your PC**, in `~/.local/share/yx`. It is not encrypted there, so treat that folder like a password. yx uses it for one thing only: to ask Roblox for a game's servers, as the website does.
+- **Your login stays on your PC**, in `~/.local/share/yx`. It is not encrypted there, so treat that folder like a password. yx uses it only at Roblox itself, for the [pages](#pages-inside-roblox) you open and what you click there, as the website does.
+- **Your microphone** is only opened when Roblox asks for it and you have allowed it.
 
 ## What does not work
 
-- Voice chat has not been tested.
-- There is no built-in browser. The page with a game's servers is yx's own. Other pages open in your browser, and Join there goes on in the Roblox that is already open.
+- There is no built-in browser. The pages yx does not [draw itself](#pages-inside-roblox) open in yours, and Join there goes on in the Roblox that is already open.
 - Cameras, contacts and photos are reported as not there.
 - X11: writing Chinese, Japanese or Korean with an input method, and the mouse of a drawing tablet or a virtual machine while it turns the camera.
 - 32-bit systems, and systems with musl.
@@ -284,11 +385,12 @@ Roblox alone decides which server you get. It measures how far you are from its 
 | `yx play [link]` | starts Roblox, after an update if there is one |
 | `yx update` | only updates yx and Roblox |
 | `yx setup` | puts yx into your menu |
+| `yx measure` | tests how fast your graphics card and processor are |
 | `yx check` | says what your computer lacks (`yx check all`: for Wayland and X11) |
 | `yx report` | prints what helps to find a problem, without names, addresses and links |
 | `yx program.app` or `program.exe` | runs another Mac or 64-bit Windows program. Many don't work yet |
 
-The last one is not there on Macs, and Windows programs need a PC. On a Mac, the command is `/Applications/yx.app/Contents/MacOS/yx`.
+The last one is not there on Macs, and Windows programs need a PC with Linux. On a Mac, the command is `/Applications/yx.app/Contents/MacOS/yx`.
 
 ## Update and remove
 
@@ -296,7 +398,7 @@ The last one is not there on Macs, and Windows programs need a PC. On a Mac, the
 
 **Roblox updates itself** too, while the launcher is open. If a new version does not start, yx goes back to the last one that did and waits for a newer yx.
 
-To remove yx, turn off "Open Play links from the website" in the launcher first. Then, on Linux and FreeBSD:
+To remove yx, turn off "Open Play links from the website" under Online in the launcher first. Then, on Linux and FreeBSD:
 
 ```sh
 rm ~/.local/bin/yx ~/.local/share/applications/yx.desktop ~/.local/share/icons/hicolor/*/apps/yx.*
