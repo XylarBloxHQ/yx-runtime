@@ -114,8 +114,12 @@ struct Screen {
     window: bool,
     no_config: bool,
     opaque: bool,
+    bind_api: usize,
+    current_context: usize,
+    current_surface: usize,
     make: usize,
     swap: usize,
+    set_swap_interval: usize,
 }
 
 fn screen() -> Option<&'static Screen> {
@@ -151,8 +155,12 @@ fn screen() -> Option<&'static Screen> {
             window,
             no_config: has("EGL_KHR_no_config_context"),
             opaque: has("EGL_EXT_present_opaque"),
+            bind_api: egl.function("eglBindAPI"),
+            current_context: egl.function("eglGetCurrentContext"),
+            current_surface: egl.function("eglGetCurrentSurface"),
             make: egl.function("eglMakeCurrent"),
             swap: egl.function("eglSwapBuffers"),
+            set_swap_interval: egl.function("eglSwapInterval"),
             egl: egl,
         })
     })
@@ -441,9 +449,8 @@ impl Drawable {
 
     unsafe fn let_go(&self, s: &Screen) {
         const DRAWN_ON: i32 = 0x3059;
-        let current = s.egl.function("eglGetCurrentSurface");
-        if c!(current, (i32) -> usize, DRAWN_ON) == self.surface {
-            let context = c!(s.egl.function("eglGetCurrentContext"), () -> usize,);
+        if c!(s.current_surface, (i32) -> usize, DRAWN_ON) == self.surface {
+            let context = c!(s.current_context, () -> usize,);
             c!(
                 s.make,
                 (usize, usize, usize, usize) -> u32,
@@ -620,6 +627,7 @@ pub struct Ctx {
     target: Mutex<Option<Shared>>,
     view: Box<AtomicUsize>,
     interval: AtomicI32,
+    applied_interval: AtomicI32,
     opaque: AtomicBool,
     moved: AtomicBool,
     bare: AtomicBool,
@@ -645,7 +653,7 @@ impl Ctx {
             0x1000 => &[0x3098, 2, 0x30FB, 1, 0x3038],
             _ => &[0x3098, 4, 0x30FB, 1, 0x30FD, 1, 0x31B1, 1, 0x3038],
         };
-        c!(s.egl.function("eglBindAPI"), (u32) -> u32, 0x30A2);
+        c!(s.bind_api, (u32) -> u32, 0x30A2);
         let egl = c!(
             s.egl.function("eglCreateContext"),
             (usize, usize, usize, *const i32) -> usize,
@@ -670,6 +678,7 @@ impl Ctx {
             target: Mutex::new(None),
             view: Default::default(),
             interval: sync_interval(0).into(),
+            applied_interval: (-1).into(),
             opaque: true.into(),
             moved: false.into(),
             bare: true.into(),
@@ -682,7 +691,13 @@ impl Ctx {
     }
 
     fn is_current(&self) -> bool {
-        current().is_some_and(|c| std::ptr::eq(&*c, self))
+        CURRENT.with(|current| {
+            current
+                .borrow()
+                .0
+                .as_deref()
+                .is_some_and(|ctx| std::ptr::eq(ctx, self))
+        })
     }
 
     unsafe fn set_view(&self, view: Id) {
@@ -718,30 +733,36 @@ impl Ctx {
                 self.egl
             ) != 0
         };
-        c!(s.egl.function("eglBindAPI"), (u32) -> u32, 0x30A2);
-
-        let on = n != 0 && make(n);
-        if n != 0 && !on {
-            eprintln!(
-                "yx: OpenGL does not reach the window (error {:#x})",
-                egl_error(s)
-            );
-        }
-        if !on && !make(0) {
-            eprintln!(
-                "yx: the OpenGL context cannot be used in this thread (error {:#x})",
-                egl_error(s)
-            );
-            return false;
+        const DRAW_SURFACE: i32 = 0x3059;
+        const READ_SURFACE: i32 = 0x305A;
+        let already_bound = c!(s.current_context, () -> usize,) == self.egl
+            && c!(s.current_surface, (i32) -> usize, DRAW_SURFACE) == n
+            && c!(s.current_surface, (i32) -> usize, READ_SURFACE) == n;
+        let mut on = n != 0;
+        if !already_bound {
+            c!(s.bind_api, (u32) -> u32, 0x30A2);
+            on = n != 0 && make(n);
+            if n != 0 && !on {
+                eprintln!(
+                    "yx: OpenGL does not reach the window (error {:#x})",
+                    egl_error(s)
+                );
+            }
+            if !on && !make(0) {
+                eprintln!(
+                    "yx: the OpenGL context cannot be used in this thread (error {:#x})",
+                    egl_error(s)
+                );
+                return false;
+            }
         }
         if on {
-            let paced_by_the_driver = x11::on().is_some() && self.interval.load(Relaxed) > 0;
-            c!(
-                s.egl.function("eglSwapInterval"),
-                (usize, i32) -> u32,
-                s.egl.dpy,
-                paced_by_the_driver as i32
-            );
+            let interval = (x11::on().is_some() && self.interval.load(Relaxed) > 0) as i32;
+            if !already_bound || self.applied_interval.load(Relaxed) != interval {
+                let applied = c!(s.set_swap_interval, (usize, i32) -> u32, s.egl.dpy, interval);
+                self.applied_interval
+                    .store(if applied != 0 { interval } else { -1 }, Relaxed);
+            }
         }
 
         if on && self.bare.swap(false, Relaxed) {
