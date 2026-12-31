@@ -40,9 +40,6 @@ extern "C" {
     #[link_name = "close"]
     fn libc_close(f: i32) -> i32;
 
-    #[link_name = "pipe2"]
-    fn libc_pipe2(f: *mut [i32; 2], o: i32) -> i32;
-
     #[link_name = "lseek"]
     fn libc_lseek(f: i32, o: i64, w: i32) -> i64;
 
@@ -662,11 +659,10 @@ crate::classes! {
 
         - "init" "@@:"
         fn(me: Id, s: Sel) -> Id {
-            let mut p = [0; 2];
-            if libc_pipe2(&mut p, 0o2000000) < 0 {
+            let Some(p) = crate::sys::new_pipe() else {
                 objc_release(me);
                 return 0;
-            }
+            };
             for i in 0..2 {
                 ivars::<[Slot; 2]>(me)[i].put(handle(p[i], true));
             }

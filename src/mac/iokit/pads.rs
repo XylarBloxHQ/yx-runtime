@@ -9,8 +9,6 @@ use crate::mac::system::thread_start;
 use crate::sys::{self, Event};
 
 extern "C" {
-    fn inotify_init1(f: i32) -> i32;
-    fn inotify_add_watch(fd: i32, p: *const u8, mask: u32) -> i32;
     fn ioctl(fd: i32, r: usize, a: usize) -> i32;
 }
 
@@ -323,9 +321,9 @@ pub fn all() -> Vec<Arc<Pad>> {
     O.call_once(|| unsafe {
         let queue = sys::new_queue();
         QUEUE.store(queue, Relaxed);
-        let n = inotify_init1(0x80800);
+        let n = sys::new_folder_watch();
         let d = CString::new(dirs().1.to_string_lossy().as_bytes()).unwrap();
-        inotify_add_watch(n, d.as_ptr() as *const u8, 0x100 | 0x200 | 0x40 | 0x80 | 4);
+        sys::watch_folder(n, d.as_ptr(), 0x100 | 0x200 | 0x40 | 0x80 | 4);
         watch(n, 0);
         scan();
         std::thread::Builder::new()
@@ -449,7 +447,7 @@ unsafe fn open(
     let dev_dir = dirs().1;
     let file = |n: &str, f: i32| {
         let c = CString::new(dev_dir.join(n).to_string_lossy().as_bytes()).unwrap();
-        sys::open(c.as_ptr(), f | 0x80800)
+        sys::open(c.as_ptr(), f | sys::CLOSE_ON_START | sys::NEVER_WAIT)
     };
     let real = std::fs::canonicalize(path.join("device")).ok();
     let hid = real
@@ -817,7 +815,7 @@ impl Pad {
             .file_name();
         let dir = root().map_or("/dev".into(), |r| r.join("dev"));
         let c = CString::new(dir.join(h).to_string_lossy().as_bytes()).ok()?;
-        let f = unsafe { sys::open(c.as_ptr(), 2 | 0x80800) };
+        let f = unsafe { sys::open(c.as_ptr(), 2 | sys::CLOSE_ON_START | sys::NEVER_WAIT) };
         (f >= 0).then_some(f)
     }
 }

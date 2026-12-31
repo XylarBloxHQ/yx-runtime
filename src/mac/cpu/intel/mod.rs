@@ -29,6 +29,5 @@ use linux as context;
 pub const NAME: &str = "x86_64";
 pub const MAC_PROCESSOR: usize = 0x0100_0007;
 pub const NOT_FOR_US: &str = "this Mac program is for Apple chips only";
-pub const LINUX_LOADER: &str = "ld-linux-x86-64.so.2";
 
 pub unsafe fn code_changed(_address: usize, _size: usize) {}

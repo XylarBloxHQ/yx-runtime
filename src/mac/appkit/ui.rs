@@ -2262,10 +2262,9 @@ pub fn clipboard() -> Option<String> {
         else {
             return Err(None);
         };
-        let mut p = [0i32; 2];
-        unsafe {
-            pipe2(p.as_mut_ptr(), 0o2000000);
-        }
+        let Some(p) = crate::sys::new_pipe() else {
+            return Err(None);
+        };
         wl_req!(
             clip.now,
             wl_data_offer.receive,
@@ -2302,7 +2301,6 @@ pub fn clipboard() -> Option<String> {
 }
 
 extern "C" {
-    fn pipe2(p: *mut i32, f: i32) -> i32;
     pub fn poll(p: usize, n: u64, ms: i32) -> i32;
 }
 
