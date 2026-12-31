@@ -1,0 +1,133 @@
+~even
+~odd
+~even
+int 42
+0 in flight
+~even
+~odd
+~even
+exception run St13runtime_error
+0 in flight
+~even
+~odd
+~even
+B 2
+0 in flight
+~even
+~odd
+~even
+Z 4 7
+0 in flight
+~even
+~odd
+~even
+char* text
+0 in flight
+~even
+~odd
+~even
+const B* 2
+0 in flight
+~even
+~odd
+~even
+B 2
+0 in flight
+~even
+~odd
+~even
+const B* -1
+0 in flight
+~even
+~odd
+~even
+other yes
+0 in flight
+~even
+~odd
+~even
+Big 7
+0 in flight
+~even
+~odd
+~even
+E 2
+0 in flight
+~even
+~odd
+~even
+F 5
+0 in flight
+~even
+~odd
+~even
+double 1.5
+0 in flight
+~even
+~odd
+~even
+other yes
+0 in flight
+~even
+~odd
+~even
+long 7
+0 in flight
+~even
+~odd
+~even
+string a string that is longer than the short form holds
+0 in flight
+~even
+long double 2.5
+~even
+member pointer mp
+~mp
+~even
+C 1 2 3
+function pointer 1
+const void* 5
+~even
+~odd
+again
+twice run
+uncaught 1
+inner 1
+done
+copies 1 0
+rethrown
+equal 0 1
+copies left 0
+made
+outer
+nested inner
+~member
+function try in constructor
+after constructor in constructor
+fine
+~member
+once failed 11
+once 2
+once 3
+made
+made
+gone
+gone
+array 3
+bad_alloc
+bad length
+nothrow 1
+1 1 1
+void 1
+other 1
+virtual 1 1 1 1
+private 1 1
+twice 1 1 1 1
+bad_cast
+bad_typeid
+1C i PKc Dn n
+1 0
+1
+bad_function_call
+bad_weak_ptr
+many 20000

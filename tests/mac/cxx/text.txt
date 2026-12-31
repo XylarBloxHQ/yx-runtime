@@ -1,0 +1,778 @@
+char
+copy 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+from 6 49 faa3e9ae ipsum dolor sit amet, consectetur adipis
+part 9 1b9dcde5 em ipsum 
+assign n c 5 10be587d xxxxx
+assign 50 50 00e5e007 yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+assign p n 7 e93e646d Lorem i
+assign p 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+assign part 30 238f200d rem ipsum dolor sit amet, cons
+= 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+= p 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+= c 1 0002b616 q
+append 56 08121bfe qLorem ipsum dolor sit amet, consectetur
+append part 61 36e11357 qLorem ipsum dolor sit amet, consectetur
+append p n 64 e1dd3a04 qLorem ipsum dolor sit amet, consectetur
+append p 119 b632fc2c qLorem ipsum dolor sit amet, consectetur
+append n c 122 eb3bb3da qLorem ipsum dolor sit amet, consectetur
+append self 246 595f429d qLorem ipsum dolor sit amet, consectetur
+append inside 266 4e06b99f qLorem ipsum dolor sit amet, consectetur
+insert 110 bdc8d475 LorLorem ipsum dolor sit amet, consectet
+insert p 165 e43114fd LLorem ipsum dolor sit amet, consectetur
+insert p n 169 bfc3464f LLLoreorem ipsum dolor sit amet, consect
+insert n c 172 7a8e9576 ---LLLoreorem ipsum dolor sit amet, cons
+insert part 178 8f6193d3 ---LLrem ipLoreorem ipsum dolor sit amet
+insert inside 188 839ada21 ---L-LLrem ipLLrem ipLoreorem ipsum dolo
+insert it c 189 94902442 ---L!-LLrem ipLLrem ipLoreorem ipsum dol
+insert end 190 2694acc1 ---L!-LLrem ipLLrem ipLoreorem ipsum dol
+insert it n c 194 16904d2d ++++---L!-LLrem ipLLrem ipLoreorem ipsum
+insert range 203 e0ccb778 ++Lorem ips++---L!-LLrem ipLLrem ipLoreo
+insert forward 233 26a50e9a +Lorem ipsum dolor sit amet, co+Lorem ip
+erase 226 2183806e +Lsum dolor sit amet, co+Lorem ips++---L
+erase it 225 21535243 Lsum dolor sit amet, co+Lorem ips++---L!
+erase range 216 847c178e L sit amet, co+Lorem ips++---L!-LLrem ip
+erase tail 20 e32170b0 L sit amet, co+Lorem
+pop 19 8ac2f3e3 L sit amet, co+Lore
+replace 71 b0030bdb L Lorem ipsum dolor sit amet, consectetu
+replace p n 46 8e325238 L Loremnsectetur adipiscing elit amet, c
+replace p 97 63e71973 LLorem ipsum dolor sit amet, consectetur
+replace n c 102 3da9323c L#########m ipsum dolor sit amet, consec
+replace shorter 95 3b871fc7 L##m ipsum dolor sit amet, consectetur a
+replace part 97 b69545dd L##orem isum dolor sit amet, consectetur
+replace inside 101 a5362bab L#rem isrem isum dolor sit amet, consect
+replace it 154 a362b2e4 Lorem ipsum dolor sit amet, consectetur 
+resize 12 aa4af872 Lorem ipsum 
+resize up 70 0905861e Lorem ipsum ............................
+1
+reserve 70 0905861e Lorem ipsum ............................
+1
+shrink 70 0905861e Lorem ipsum ............................
+1
+short again 4 7c88a397 Lore
+swap 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+swapped 4 7c88a397 Lore
+moved 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+moved back 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+clear 0 00001505 
+push 101 5e9d3304 abcdefghijklmnopqrstubcdefghijklmnopqrst
+find 1 29 6 -1 -1 0
+rfind 29 1 6 1 -1 55
+of 1 22 53 6 -1 0
+not -1 2 54 -1
+compare 0 -1 -1 0 0 1 -1
+copy 10 111
+ops 1 0 0
+plus 56 223e741c Lorem ipsum dolor sit amet, consectetur 
+plus2 112 132865e7 oLorem ipsum dolor sit amet, consectetur
+substr 8 ca88a925 em ipsum
+109 116
+at out_of_range
+substr out_of_range
+substr end fine
+insert out_of_range
+erase out_of_range
+replace out_of_range
+compare out_of_range
+append out_of_range
+resize length_error
+reserve length_error
+construct length_error
+part out_of_range
+unchanged 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+random 0 159
+wchar_t
+copy 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+from 6 49 faa3e9ae ipsum dolor sit amet, consectetur adipis
+part 9 1b9dcde5 em ipsum 
+assign n c 5 10be587d xxxxx
+assign 50 50 00e5e007 yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+assign p n 7 e93e646d Lorem i
+assign p 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+assign part 30 238f200d rem ipsum dolor sit amet, cons
+= 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+= p 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+= c 1 0002b616 q
+append 56 08121bfe qLorem ipsum dolor sit amet, consectetur
+append part 61 36e11357 qLorem ipsum dolor sit amet, consectetur
+append p n 64 e1dd3a04 qLorem ipsum dolor sit amet, consectetur
+append p 119 b632fc2c qLorem ipsum dolor sit amet, consectetur
+append n c 122 eb3bb3da qLorem ipsum dolor sit amet, consectetur
+append self 246 595f429d qLorem ipsum dolor sit amet, consectetur
+append inside 266 4e06b99f qLorem ipsum dolor sit amet, consectetur
+insert 110 bdc8d475 LorLorem ipsum dolor sit amet, consectet
+insert p 165 e43114fd LLorem ipsum dolor sit amet, consectetur
+insert p n 169 bfc3464f LLLoreorem ipsum dolor sit amet, consect
+insert n c 172 7a8e9576 ---LLLoreorem ipsum dolor sit amet, cons
+insert part 178 8f6193d3 ---LLrem ipLoreorem ipsum dolor sit amet
+insert inside 188 839ada21 ---L-LLrem ipLLrem ipLoreorem ipsum dolo
+insert it c 189 94902442 ---L!-LLrem ipLLrem ipLoreorem ipsum dol
+insert end 190 2694acc1 ---L!-LLrem ipLLrem ipLoreorem ipsum dol
+insert it n c 194 16904d2d ++++---L!-LLrem ipLLrem ipLoreorem ipsum
+insert range 203 e0ccb778 ++Lorem ips++---L!-LLrem ipLLrem ipLoreo
+insert forward 233 26a50e9a +Lorem ipsum dolor sit amet, co+Lorem ip
+erase 226 2183806e +Lsum dolor sit amet, co+Lorem ips++---L
+erase it 225 21535243 Lsum dolor sit amet, co+Lorem ips++---L!
+erase range 216 847c178e L sit amet, co+Lorem ips++---L!-LLrem ip
+erase tail 20 e32170b0 L sit amet, co+Lorem
+pop 19 8ac2f3e3 L sit amet, co+Lore
+replace 71 b0030bdb L Lorem ipsum dolor sit amet, consectetu
+replace p n 46 8e325238 L Loremnsectetur adipiscing elit amet, c
+replace p 97 63e71973 LLorem ipsum dolor sit amet, consectetur
+replace n c 102 3da9323c L#########m ipsum dolor sit amet, consec
+replace shorter 95 3b871fc7 L##m ipsum dolor sit amet, consectetur a
+replace part 97 b69545dd L##orem isum dolor sit amet, consectetur
+replace inside 101 a5362bab L#rem isrem isum dolor sit amet, consect
+replace it 154 a362b2e4 Lorem ipsum dolor sit amet, consectetur 
+resize 12 aa4af872 Lorem ipsum 
+resize up 70 0905861e Lorem ipsum ............................
+1
+reserve 70 0905861e Lorem ipsum ............................
+1
+shrink 70 0905861e Lorem ipsum ............................
+1
+short again 4 7c88a397 Lore
+swap 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+swapped 4 7c88a397 Lore
+moved 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+moved back 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+clear 0 00001505 
+push 101 5e9d3304 abcdefghijklmnopqrstubcdefghijklmnopqrst
+find 1 29 6 -1 -1 0
+rfind 29 1 6 1 -1 55
+of 1 22 53 6 -1 0
+not -1 2 54 -1
+compare 0 -1 -1 0 0 1 -1
+copy 10 111
+ops 1 0 0
+plus 56 223e741c Lorem ipsum dolor sit amet, consectetur 
+plus2 112 132865e7 oLorem ipsum dolor sit amet, consectetur
+substr 8 ca88a925 em ipsum
+109 116
+at out_of_range
+substr out_of_range
+substr end fine
+insert out_of_range
+erase out_of_range
+replace out_of_range
+compare out_of_range
+append out_of_range
+resize length_error
+reserve length_error
+construct length_error
+part out_of_range
+unchanged 55 bb38320d Lorem ipsum dolor sit amet, consectetur 
+random 0 159
+0 0 0 0 0 0 0
+-1 4294967295 -1 18446744073709551615 -1 18446744073709551615 -1
+9 9 9 9 9 9 9
+10 10 10 10 10 10 10
+99 99 99 99 99 99 99
+100 100 100 100 100 100 100
+12345 12345 12345 12345 12345 12345 12345
+-99999 4294867297 -99999 18446744073709451617 -99999 18446744073709451617 -99999
+2147483647 2147483647 2147483647 2147483647 2147483647 2147483647 2147483647
+-2147483648 2147483648 -2147483648 18446744071562067968 -2147483648 18446744071562067968 -2147483648
+-1 4294967295 9223372036854775807 9223372036854775807 9223372036854775807 9223372036854775807 9223372036854775807
+0 0 -9223372036854775808 9223372036854775808 -9223372036854775808 9223372036854775808 -9223372036854775808
+stoi 42 2
+42 fine
+stol 42
+42 fine
+stoul 42
+42 fine
+stoull 42 2
+42 fine
+stoll 42
+42 fine
+stoi 66 2
+42 fine
+stol 66
+42 fine
+stoul 66
+42 fine
+stoull 66 2
+42 fine
+stoll 66
+42 fine
+stoi 42 2
+42 fine
+stol 42
+42 fine
+stoul 42
+42 fine
+stoull 42 2
+42 fine
+stoll 42
+42 fine
+stoi 146 2
+42 fine
+stol 146
+42 fine
+stoul 146
+42 fine
+stoull 146 2
+42 fine
+stoll 146
+42 fine
+stoi 34 2
+42 fine
+stol 34
+42 fine
+stoul 34
+42 fine
+stoull 34 2
+42 fine
+stoll 34
+42 fine
+stoi -17 5
+  -17xyz fine
+stol -17
+  -17xyz fine
+stoul 18446744073709551599
+  -17xyz fine
+stoull 18446744073709551599 5
+  -17xyz fine
+stoll -17
+  -17xyz fine
+stoi -23 5
+  -17xyz fine
+stol -23
+  -17xyz fine
+stoul 18446744073709551593
+  -17xyz fine
+stoull 18446744073709551593 5
+  -17xyz fine
+stoll -23
+  -17xyz fine
+stoi -17 5
+  -17xyz fine
+stol -17
+  -17xyz fine
+stoul 18446744073709551599
+  -17xyz fine
+stoull 18446744073709551599 5
+  -17xyz fine
+stoll -17
+  -17xyz fine
+stoi -2050235 8
+  -17xyz fine
+stol -2050235
+  -17xyz fine
+stoul 18446744073707501381
+  -17xyz fine
+stoull 18446744073707501381 8
+  -17xyz fine
+stoll -2050235
+  -17xyz fine
+stoi -15 5
+  -17xyz fine
+stol -15
+  -17xyz fine
+stoul 18446744073709551601
+  -17xyz fine
+stoull 18446744073709551601 5
+  -17xyz fine
+stoll -15
+  -17xyz fine
+stoi 5 2
++5 fine
+stol 5
++5 fine
+stoul 5
++5 fine
+stoull 5 2
++5 fine
+stoll 5
++5 fine
+stoi 5 2
++5 fine
+stol 5
++5 fine
+stoul 5
++5 fine
+stoull 5 2
++5 fine
+stoll 5
++5 fine
+stoi 5 2
++5 fine
+stol 5
++5 fine
+stoul 5
++5 fine
+stoull 5 2
++5 fine
+stoll 5
++5 fine
+stoi 5 2
++5 fine
+stol 5
++5 fine
+stoul 5
++5 fine
+stoull 5 2
++5 fine
+stoll 5
++5 fine
+stoi 5 2
++5 fine
+stol 5
++5 fine
+stoul 5
++5 fine
+stoull 5 2
++5 fine
+stoll 5
++5 fine
+stoi 0 1
+0x1F fine
+stol 0
+0x1F fine
+stoul 0
+0x1F fine
+stoull 0 1
+0x1F fine
+stoll 0
+0x1F fine
+stoi 31 4
+0x1F fine
+stol 31
+0x1F fine
+stoul 31
+0x1F fine
+stoull 31 4
+0x1F fine
+stoll 31
+0x1F fine
+stoi 31 4
+0x1F fine
+stol 31
+0x1F fine
+stoul 31
+0x1F fine
+stoull 31 4
+0x1F fine
+stoll 31
+0x1F fine
+stoi 42819 4
+0x1F fine
+stol 42819
+0x1F fine
+stoul 42819
+0x1F fine
+stoull 42819 4
+0x1F fine
+stoll 42819
+0x1F fine
+stoi 0 1
+0x1F fine
+stol 0
+0x1F fine
+stoul 0
+0x1F fine
+stoull 0 1
+0x1F fine
+stoll 0
+0x1F fine
+stoi 77 3
+077 fine
+stol 77
+077 fine
+stoul 77
+077 fine
+stoull 77 3
+077 fine
+stoll 77
+077 fine
+stoi 119 3
+077 fine
+stol 119
+077 fine
+stoul 119
+077 fine
+stoull 119 3
+077 fine
+stoll 119
+077 fine
+stoi 63 3
+077 fine
+stol 63
+077 fine
+stoul 63
+077 fine
+stoull 63 3
+077 fine
+stoll 63
+077 fine
+stoi 259 3
+077 fine
+stol 259
+077 fine
+stoul 259
+077 fine
+stoull 259 3
+077 fine
+stoll 259
+077 fine
+stoi 63 3
+077 fine
+stol 63
+077 fine
+stoul 63
+077 fine
+stoull 63 3
+077 fine
+stoll 63
+077 fine
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+ invalid_argument
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+stoi 1295 2
+zz fine
+stol 1295
+zz fine
+stoul 1295
+zz fine
+stoull 1295 2
+zz fine
+stoll 1295
+zz fine
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+zz invalid_argument
+99999999999 out_of_range
+stol 99999999999
+99999999999 fine
+stoul 99999999999
+99999999999 fine
+stoull 99999999999 11
+99999999999 fine
+stoll 99999999999
+99999999999 fine
+99999999999 out_of_range
+stol 10555311626649
+99999999999 fine
+stoul 10555311626649
+99999999999 fine
+stoull 10555311626649 11
+99999999999 fine
+stoll 10555311626649
+99999999999 fine
+99999999999 out_of_range
+stol 99999999999
+99999999999 fine
+stoul 99999999999
+99999999999 fine
+stoull 99999999999 11
+99999999999 fine
+stoll 99999999999
+99999999999 fine
+99999999999 out_of_range
+stol 33845580988011549
+99999999999 fine
+stoul 33845580988011549
+99999999999 fine
+stoull 33845580988011549 11
+99999999999 fine
+stoll 33845580988011549
+99999999999 fine
+99999999999 invalid_argument
+99999999999 invalid_argument
+99999999999 invalid_argument
+99999999999 invalid_argument
+99999999999 invalid_argument
+-99999999999 out_of_range
+stol -99999999999
+-99999999999 fine
+stoul 18446743973709551617
+-99999999999 fine
+stoull 18446743973709551617 12
+-99999999999 fine
+stoll -99999999999
+-99999999999 fine
+-99999999999 out_of_range
+stol -10555311626649
+-99999999999 fine
+stoul 18446733518397924967
+-99999999999 fine
+stoull 18446733518397924967 12
+-99999999999 fine
+stoll -10555311626649
+-99999999999 fine
+-99999999999 out_of_range
+stol -99999999999
+-99999999999 fine
+stoul 18446743973709551617
+-99999999999 fine
+stoull 18446743973709551617 12
+-99999999999 fine
+stoll -99999999999
+-99999999999 fine
+-99999999999 out_of_range
+stol -33845580988011549
+-99999999999 fine
+stoul 18412898492721540067
+-99999999999 fine
+stoull 18412898492721540067 12
+-99999999999 fine
+stoll -33845580988011549
+-99999999999 fine
+-99999999999 invalid_argument
+-99999999999 invalid_argument
+-99999999999 invalid_argument
+-99999999999 invalid_argument
+-99999999999 invalid_argument
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 out_of_range
+99999999999999999999 invalid_argument
+99999999999999999999 invalid_argument
+99999999999999999999 invalid_argument
+99999999999999999999 invalid_argument
+99999999999999999999 invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+- invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+  invalid_argument
+stoi 1 1
+1e5 fine
+stol 1
+1e5 fine
+stoul 1
+1e5 fine
+stoull 1 1
+1e5 fine
+stoll 1
+1e5 fine
+stoi 485 3
+1e5 fine
+stol 485
+1e5 fine
+stoul 485
+1e5 fine
+stoull 485 3
+1e5 fine
+stoll 485
+1e5 fine
+stoi 1 1
+1e5 fine
+stol 1
+1e5 fine
+stoul 1
+1e5 fine
+stoull 1 1
+1e5 fine
+stoll 1
+1e5 fine
+stoi 1805 3
+1e5 fine
+stol 1805
+1e5 fine
+stoul 1805
+1e5 fine
+stoull 1805 3
+1e5 fine
+stoll 1805
+1e5 fine
+stoi 1 1
+1e5 fine
+stol 1
+1e5 fine
+stoul 1
+1e5 fine
+stoull 1 1
+1e5 fine
+stoll 1
+1e5 fine
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+stoi 46629 3
+zz9 fine
+stol 46629
+zz9 fine
+stoul 46629
+zz9 fine
+stoull 46629 3
+zz9 fine
+stoll 46629
+zz9 fine
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+zz9 invalid_argument
+stod 3.25 4
+3.25 fine
+stof 3.25
+3.25 fine
+stod -10000000000 6
+ -1e10xyz fine
+stof -1e+10
+ -1e10xyz fine
+stod 12 7
+0x1.8p3 fine
+stof 12
+0x1.8p3 fine
+stod inf 3
+inf fine
+stof inf
+inf fine
+stod -nan 4
+-NAN fine
+stof -nan
+-NAN fine
+stod nan 7
+nan(12)z fine
+stof nan
+nan(12)z fine
+1e999 out_of_range
+1e999 out_of_range
+1e-999 out_of_range
+1e-999 out_of_range
+ invalid_argument
+ invalid_argument
+. invalid_argument
+. invalid_argument
+stod 0.5 2
+.5. fine
+stof 0.5
+.5. fine
+stod 1 1
+1e fine
+stof 1
+1e fine
+stod 1 1
+1e+ fine
+stof 1
+1e+ fine
+stod inf 3
+infinit fine
+stof inf
+infinit fine
+stod 1.2345678901234568e+29 30
+123456789012345678901234567890 fine
+stof 1.23456789e+29
+123456789012345678901234567890 fine
+stod 0.10000000000000001 3
+0.1 fine
+stof 0.100000001
+0.1 fine
+stod 7 2
++7 fine
+stof 7
++7 fine

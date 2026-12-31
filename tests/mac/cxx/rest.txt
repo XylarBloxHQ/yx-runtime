@@ -1,0 +1,82 @@
+range_error: a message from a std::string that is long | more text, long enough for its own memory | 0
+domain_error: chars | more text, long enough for its own memory | 1
+overflow_error: a message from a std::string that is long | more text, long enough for its own memory | 0
+underflow_error: chars | more text, long enough for its own memory | 0
+length_error: a message from a std::string that is long | more text, long enough for its own memory | 1
+out_of_range: x | more text, long enough for its own memory | 1
+invalid_argument: a message from a std::string that is long | more text, long enough for its own memory | 1
+runtime_error: a message from a std::string that is long | more text, long enough for its own memory | 0
+logic_error: a message from a std::string that is long | more text, long enough for its own memory | 1
+bad_alloc: std::bad_alloc | more text, long enough for its own memory | 0
+bad_cast: std::bad_cast | more text, long enough for its own memory | 0
+bad_typeid: std::bad_typeid | more text, long enough for its own memory | 0
+bad_exception: std::bad_exception | more text, long enough for its own memory | 0
+exception: std::exception | more text, long enough for its own memory | 0
+system_error: a message from a std::string that is long: No such file or directory | more text, long enough for its own memory | 0
+system_error: chars: No such file or directory | more text, long enough for its own memory | 0
+system_error: No such file or directory | more text, long enough for its own memory | 0
+failure: a message from a std::string that is long: No such file or directory | more text, long enough for its own memory | 0
+failure: f: unspecified iostream_category error | more text, long enough for its own memory | 0
+runtime_error: a message from a std::string that is long
+range_error: r
+overflow_error: o
+underflow_error: u
+domain_error: d
+length_error: l
+bad_alloc: std::bad_alloc
+system_error: a message from a std::string that is long: No such file or directory
+logic_error: a message from a std::string that is long
+No such file or directory | generic | 1 1 0
+system | Permission denied
+iostream future
+future 1: The future has already been retrieved from the promise or packaged_task.
+future 2: The state of the promise has already been set.
+future 3: Operation not permitted on an object without an associated state.
+future 4: The associated promise has been destructed prior to the associated state becoming ready.
+unspecified iostream_category error
+regex 1: The expression contained an invalid collating element name.
+regex 2: The expression contained an invalid character class name.
+regex 3: The expression contained an invalid escaped character, or a trailing escape.
+regex 4: The expression contained an invalid back reference.
+regex 5: The expression contained mismatched [ and ].
+regex 6: The expression contained mismatched ( and ).
+regex 7: The expression contained mismatched { and }.
+regex 8: The expression contained an invalid range in a {} expression.
+regex 9: The expression contained an invalid character range, such as [b-a] in most encodings.
+regex 10: There was insufficient memory to convert the expression into a finite state machine.
+regex 11: One of *?+{ was not preceded by a valid regular expression.
+regex 12: The complexity of an attempted match against a regular expression exceeded a pre-set level.
+regex 13: There was insufficient memory to determine whether the regular expression could match the specified character sequence.
+5
+v m St13bad_exception
+prefix/a message from a std::string that is long
+1.500000 0.100000 -100000000000000000000.000000 10000000000000000525 0.000000
+275 18446744073709551615 e
+message hat is long text
+8 7
+7 8
+27
+12345678901234567890
+3456 7
+8 2
+0Z23456789 2
+55
+x y
+0 1
+0
+task
+1 1
+facet gone 1
+2
+facet gone 2
+0
+1
+0 15 10 e9
+1 11 8
+1 6 7
+103 0
+1600000000
+2020-09-13 12:26:40
+1
+plain 12
+end

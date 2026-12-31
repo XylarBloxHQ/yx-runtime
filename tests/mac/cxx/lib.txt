@@ -1,0 +1,94 @@
+sort 1111111111111
+123
+sorted with NaN: no crash
+map 5000 97232895 543 0
+left 10 1605
+out of range
+1
+1000 1
+tree 324 8709113672203670595
+a c
+deque 5000 -2999 2999 -1149
+list 4
+length_error
+vector at
+bitset
+/(\w+)@(\w+)\.com/ write to joe@example.com or ann@test.com now 0 [joe@example.com|joe|example|][ann@test.com|ann|test|] -> write to <joe@example.com> or <ann@test.com> now
+/^\s*(\d+)(?:\.(\d+))?\s*$/  12.50  1 [ 12.50 |12|50|] -> < 12.50 >
+/[[:alpha:]]+[[:digit:]]*/ abc12 de 3f 0 [abc12|][de|][f|] -> <abc12> <de> 3<f>
+/a.c/ abc a
+c ac axc 0 [abc|][axc|] -> <abc> a
+c ac <axc>
+/[^a-c[:space:]]+/ abcd efg cab 0 [d|][efg|] -> abc<d> <efg> cab
+/(a|ab)(c|bcd)(d*)/ abcd 1 [abcd|a|bcd||] -> <abcd>
+/(.*?)-(\1)/ ab-ab x 0 [ab-ab|ab|ab|] -> <ab-ab> x
+/\bfoo\b/ foo food foo 0 [foo|][foo|] -> <foo> food <foo>
+/x{2,3}/ x xx xxx xxxx 0 [xx|][xxx|][xxx|] -> x <xx> <xxx> <xxx>x
+/[[.hyphen.]x]+/ a-x-b 0 [-x-|] -> a<-x->b
+/[[.tilde.][.a.]]/ ~a 0 [~|][a|] -> <~><a>
+/[[=a=]b]/ aåb 0 [a|][b|] -> <a>å<b>
+/colou?r/ Color COLOUR color 0 [Color|][COLOUR|][color|] -> <Color> <COLOUR> <color>
+/[[:upper:]]+/ ABcdEF 0 [AB|][EF|] -> <AB>cd<EF>
+/[[:lower:]]/ aB 0 [a|][B|] -> <a><B>
+/(?=ab)a/ ab ac 0 [a|] -> <a>b ac
+/(?!ab)a./ ab ac 0 [ac|] -> ab <ac>
+/\x41\u0042\cJ?/ AB 1 [AB|] -> <AB>
+/[\w-]+/ a_b-c d 0 [a_b-c|][d|] -> <a_b-c> <d>
+/\W+/ a, b 0 [, |] -> a<, >b
+/a+b*/ aab b ab 0 [aab|][ab|] -> <aab> b <ab>
+/\(a\)\1/ aa a 0 [aa|a|] -> <aa> a
+/a|b
+c/ a b c 0 [a|][b|][c|] -> <a> <b> <c>
+/(/ error 6
+/)/ error 0
+/[a/ error 5
+/a{2/ error 7
+/a{3,1}/ error 8
+/*/ error 11
+/\/ error 3
+/[z-a]/ error 9
+/[[:nope:]]/ error 2
+/[[.nope.]]/ error 1
+/(?<x>a)/ error 11
+/\2(a)/ error 4
+/a**/ error 11
+wide 1 8080
+search 1 4 orld
+a b c 
+1
+random 1 1
+0 12415856028556828342
+no such device
+align 1 224 1
+1
+123456789012345
+77 x
+1 1
+1 1
+bad_any_cast
+bad_variant_access
+bad_optional_access
+bind 251
+function 1
+i = int (0)
+N4deep5Thing2InIPFiczEEE = deep::Thing::In<int (*)(char, ...)> (0)
+_Z3fooiPKcRSt6vectorIiSaIiEE = foo(int, char const*, std::vector<int, std::allocator<int>>&) (0)
+_ZN4deep5ThingC1Ev = deep::Thing::Thing() (0)
+_ZNK4deep5ThingcvbEv = deep::Thing::operator bool() const (0)
+_ZTVN4deep5ThingE = vtable for deep::Thing (0)
+_ZThn16_N4deep5ThingD0Ev = non-virtual thunk to deep::Thing::~Thing() (0)
+_ZN12_GLOBAL__N_11fEv = (anonymous namespace)::f() (0)
+_Z1fIiEvT_ = void f<int>(int) (0)
+_Z1fIJidEEvDpT_ = void f<int, double>(int, double) (0)
+_ZZ4mainE1x_0 = main::x (0)
+_ZZN1A1bEvENKUliE_clEi = A::b()::'lambda'(int)::operator()(int) const (0)
+_ZN1AplERKS_ = A::operator+(A const&) (0)
+_ZNSt6vectorIiSaIiEE9push_backERKi = std::vector<int, std::allocator<int>>::push_back(int const&) (0)
+_Z1gPFvPA10_iE = g(void (*)(int (*) [10])) (0)
+_Z1hM1AFivE = h(int (A::*)()) (0)
+_Z1hM1AKFivE = h(int (A::*)() const) (0)
+nonsense = - (-2)
+_Z = - (-2)
+_ZN1A = - (-2)
+a_rather_long_name() 1
+end

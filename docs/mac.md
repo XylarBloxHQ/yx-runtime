@@ -1,0 +1,75 @@
+# Mac side: how it fits together
+
+Goal: run the official, unmodified Intel Mac Roblox app on Linux, lighter and faster to start than a whole macOS environment.
+
+## Parts (`src/mac`)
+`docs/source.md` says what each file does and what to know before changing it.
+
+| File | What |
+|---|---|
+| `mod.rs` | loader: maps the program, binds names, starts it |
+| `objc.rs` | Objective-C core. Read its part in `docs/source.md` first: `classes!`, `extend!`, `msg!`, `ivars`, `cfstr`, `string`, `text`, `make_block`, `call_block!` |
+| `system.rs`, `posix.rs`, `dispatch.rs`, `unwind.rs` | libSystem, GCD, stack unwinding |
+| `cxx.rs` | libc++, libc++abi, Objective-C exceptions |
+| `foundation/` | CoreFoundation and Foundation (one object for both) |
+| `appkit/`, `graphics.rs` | windows, input, CoreGraphics, CoreText, ImageIO |
+| `opengl.rs`, `audio.rs`, `iokit.rs`, `media.rs`, `net.rs`, `misc.rs` | the framework in the name |
+| `air/`, `vk/`, `metal/` | Metal shaders to SPIR-V, Vulkan, Metal API. Textures are found in descriptor heaps; `metal/classic.rs` does the same with one large descriptor set for older drivers. The cache in `metal/pipeline.rs` knows finished shaders by their content, so they survive updates; changes in that file or in `device.rs` empty it |
+| `air/msl.rs` | compiler for shaders that a program hands over as Metal source text. Not there: templates, switch, samplers written into the shader, macros with arguments, function constants |
+| `appkit/door.rs` | a running program takes links and "show yourself" from later starts, through a socket in `$XDG_RUNTIME_DIR/yx` |
+| `trace.rs` | `YX_TRACE=file` counts what the program calls |
+
+The launcher is in `src/launcher`: `roblox.rs` (which version is current, download, check, unpack), `board.rs` (what it is doing: looking, downloading, starting), `window.rs`, `wall.rs` and `art.rs` (its window), `desk.rs` (menu entry, Play links), `settings.rs`, `mod.rs` (commands). When Roblox leaves its place to its own updater, the launcher waits for the new one.
+
+Every module has `list(v)` (functions and constants by their C name, without the leading underscore) and `register()` (classes, through `classes!`). A module may become a folder. `apis_c!` in `system.rs` makes `list` for plain functions.
+
+## Rules
+1. **Own code only.** No crates, and no code from any other launcher, runtime or translator, not even as a model. Public documentation, descriptions of file formats and ABIs, and the behaviour of our own test programs are fine. Linux system libraries may be loaded at run time (graphics driver, Wayland, ALSA/PipeWire, libcurl, FreeType).
+2. **The Roblox app stays as it is.** Never change its files or its code in memory, never block its telemetry, never hide or fake results to get past anti-cheat, integrity or attestation checks. Such checks get the plain truth ("not supported", "not found"). Never make up serial numbers, hardware IDs or device tokens. Report the real CPU, RAM and GPU. A macOS version number is fine: programs need it to choose functions. What only works by breaking this rule is not done.
+3. **Light and fast.** Costs at start and per frame matter: do work when first needed, no polling, no idle threads, no needless copies.
+4. **Readable without comments.** The code has none: use names and small functions that explain themselves, and put reasons into `docs/source.md`. `cargo fmt` for Rust, `clang-format` (`.clang-format`) for the C sources.
+5. **Honest.** Test everything you can with your own test programs (`. tests/mac/env.sh`, then `compile_objc source.m program`; see `tests/mac/objc.m`; write needed declarations by hand, there are no Apple headers). A function that is only a placeholder must say so on stderr once when called. Never report something as working that you did not run.
+
+## Tests
+Build the test programs with `tests/mac/build.sh` (Windows ones: `tests/win/build.sh`, `tests/dx/build.sh`), then `tests/all.sh` runs everything at once in about half a minute; `cargo test --release` runs the unit tests. All of it is silent and on invisible screens, and nothing reaches your desktop, password store or browser.
+
+| Script | What |
+|---|---|
+| `screen.sh command` | an invisible screen (1080p, 200 Hz; `WLR_RENDERER=gles2` or `vulkan` to try the card). `grim` inside it takes a picture, `input.py` moves the mouse and presses keys like a real device |
+| `appkit.sh [appkit2]`, `gl.sh [gl] [audio] [pad]`, `glwin.sh`, `net.sh name...` | build and run the test programs for windows, OpenGL, sound, controllers, network, video and small frameworks |
+| `metal.sh [metalwin, metalbench]` | the Metal tests, with Vulkan's validation (`CHECK=0` leaves it out). A second run takes the shaders from the cache, with samplers in another order and without the validation, which once hid a crash |
+| `metal.sh metalpack` with `METAL_PACK=file`, `STEP=n` | turns every n-th shader library of a file into pipelines |
+| `drivers.sh [all]` | the Metal tests on Mesa's software renderer (real pictures; it lacks only pixel format 11, which exists on Apple's own chips) and on AMD's driver with a stand-in for a card (no pictures, but the driver and Vulkan's validation see every command), each with descriptor heaps and without. `all` takes more generations of cards |
+| `far.sh` | how far away a game server is, with a location 12 ms away and game servers 90, 25 and 95 ms away on this computer. Only the first server is worth a notification; the last one ends before it is a game |
+| `pace.sh` | delay: a program that draws like Roblox, with and without `metal/pace.rs`, and whether each movement of the mouse is in the next picture. Measures time, so it runs alone |
+| `sound.sh` | sound against a PipeWire of its own with silent devices; `sound.sh -- command` runs anything in there |
+| `door.sh` | links to running programs, and the launcher from start to update with a stand-in for Roblox |
+| `quit.sh` | programs that need a moment to end (Roblox leaves its game first), and the launcher when Roblox runs without a window, does not end, or is from an older yx |
+| `keychain.sh program` | runs a program twice in a new home: without a password store, and with a new GNOME Keyring on a D-Bus of its own |
+| `drive.sh script`, `launcher.sh script` | run Roblox, or the launcher and what it starts, driven by a script. The app must lie outside `/tmp`, because it gets a `/tmp` of its own |
+
+`YX=file` tests another build, `LIMIT=seconds` gives a test more time. `SHOT` keeps pictures: a folder for `quit.sh`, a file for `appkit.sh appkit`, the first part of the file names for `appkit.sh appkit2` and `metal.sh metalwin`.
+
+**Scripts for `drive.sh` and `launcher.sh`** are shell code. `OUT=folder` is where pictures (`NAME.png`), the program's `log` and the links it `opened` go; words after the script are settings for the program (`drive.sh`: `YX_METAL=1`), arguments (`launcher.sh`).
+
+| In a script | What |
+|---|---|
+| `click X Y [seconds]` | moves the mouse there, clicks and waits |
+| `shot NAME [X,Y WxH]` | takes a picture |
+| `say command` | input for the program, see `command` in `src/mac/appkit/event.rs`: `move X Y`, `down 1`, `up 1`, `key N`, `press N`, `release N`, `wheel X Y`, `quit` |
+| `key N [seconds]` | presses a key (Linux key code) |
+| `mark text`, `stats NAME` | writes a line into the log; prints processor and memory use over 3 seconds (`drive.sh`) |
+| `runs`, `app` | whether the launcher runs, and Roblox's process number (`launcher.sh`) |
+
+`drive.sh` takes `APP_HOME` and `launcher.sh` takes `LAUNCHER_HOME` as home folder; without them it is a throwaway one. Never use your own: Roblox would run with your login.
+
+## Handy
+- `YX_VK_CHECK=1` turns on Vulkan's validation, `YX_LOG=1` shows the program's own log.
+- `YX_FPS=unlimited|screen|number` is how many pictures a second a program is told the screen can show (the launcher sets it); above the real rate it does not wait for the screen. `YX_SYNC=on|off` decides that alone. A window that nobody sees gets 30 a second.
+- `YX_PACE=off` tells a program at once when a picture is finished. Without it the news comes just in time for the next picture (`metal/pace.rs`): the same frame rate, but one or two pictures less delay when the graphics card is the limit.
+- Every five minutes, and at the end, the log says how many pictures a second there were, how even they came, whether the graphics card or the program was the slow part, and for one picture what each step costs the card (`metal/stats.rs`: size, `x4` samples, `2c` colours, draws, milliseconds). `YX_STATS=seconds` changes how often.
+- `YX_METAL=0` hides Metal, so that a program takes OpenGL. `YX_HEAP=off` acts like a driver without descriptor heaps, `YX_BAR=off` like a PC without Resizable BAR, `YX_VK_SOFT=1` allows drivers that draw in software.
+- Build tools are in `~/.cache/yx-tools` and can be fetched again: `llvm-mingw` (release 20261215 of github.com/mstorsjo/llvm-mingw, ucrt-ubuntu-22.04-x86_64), `mac-std` and `win-std` (rust-std 1.99.1 for x86_64-apple-darwin and x86_64-pc-windows-gnullvm from static.rust-lang.org/dist), `sway` (a copy of the installed one, without its right to real-time priority: with a limit of zero for that, the kernel would kill it), `mesa` (for `drivers.sh`: Mesa 26.3.3 from archive.mesa3d.org, built with `-Dvulkan-drivers=amd,swrast -Dgallium-drivers=llvmpipe -Dtools=drm-shim -Dplatforms=wayland -Dopengl=false -Dglx=disabled -Degl=disabled -Dgbm=disabled`; its libraries in `lib`, the two driver files in `icd`).
+- Every method name the Roblox app contains: `~/.cache/yx-tools/selectors.txt`. Missing functions: `target/release/yx --check` with the app.
+- Unknown methods are printed once as "is not written yet" and answer 0; `YX_STRICT=1` stops there instead.
+- The app's own memory manager (libmimalloc) replaces malloc and free for every image but itself; the loader honours that (`__interpose`). So memory that the program will free, or that it gave us to free, must go through `mac::malloc`, `mac::free`, `mac::realloc`, `mac::aligned`, never through libc or Rust's allocator. That includes everything libc allocates for the caller (strdup, getcwd(NULL), asprintf, getline, scandir). `mac::swapped(address)` gives the replacement of a function: dlsym must return that.

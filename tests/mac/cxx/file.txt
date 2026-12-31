@@ -1,0 +1,65 @@
+[/a/b.txt] root // rel a/b.txt dir /a file b.txt stem b ext .txt norm /a/b.txt abs 1 parts /|a|b.txt|
+[a/b/] root  rel a/b/ dir a/b file  stem  ext  norm a/b/ abs 0 parts a|b||
+[/] root // rel  dir / file  stem  ext  norm / abs 1 parts /|
+[] root  rel  dir  file  stem  ext  norm  abs 0 parts 
+[.] root  rel . dir  file . stem . ext  norm . abs 0 parts .|
+[..] root  rel .. dir  file .. stem .. ext  norm .. abs 0 parts ..|
+[a//b///c] root  rel a//b///c dir a//b file c stem c ext  norm a/b/c abs 0 parts a|b|c|
+[/a/../b/./c] root // rel a/../b/./c dir /a/../b/. file c stem c ext  norm /b/c abs 1 parts /|a|..|b|.|c|
+[.hidden] root  rel .hidden dir  file .hidden stem .hidden ext  norm .hidden abs 0 parts .hidden|
+[x.tar.gz] root  rel x.tar.gz dir  file x.tar.gz stem x.tar ext .gz norm x.tar.gz abs 0 parts x.tar.gz|
+[a/.] root  rel a/. dir a file . stem . ext  norm a/ abs 0 parts a|.|
+[dir/..] root  rel dir/.. dir dir file .. stem .. ext  norm . abs 0 parts dir|..|
+[//net/x] root // rel net/x dir //net file x stem x ext  norm /net/x abs 1 parts /|net|x|
+[a.] root  rel a. dir  file a. stem a ext . norm a. abs 0 parts a.|
+[../../a] root  rel ../../a dir ../.. file a stem a ext  norm ../../a abs 0 parts ..|..|a|
+[/..] root // rel .. dir / file .. stem .. ext  norm / abs 1 parts /|..|
+[a/b/../..] root  rel a/b/../.. dir a/b/.. file .. stem .. ext  norm . abs 0 parts a|b|..|..|
+[./a] root  rel ./a dir . file a stem a ext  norm a abs 0 parts .|a|
+a/b/c /c ../y/z ../a
+a/n.dat
+a/ 0
+1 1 1
+a/plus 1
+b
+1
+0 0
+1 1
+hello 42
+size 16
+second
+hello XY
+1
+9016 1 1 0
+copy 9016
+copy again exists [file.txt] [copy] 1
+0 1
+10
+0 1
+1 moved 10 1
+links 2
+perms 400
+canonical 1 x
+hard10 link@10 moved10 one/0 
+0hard 0link 0moved 0one 1file.txt 1skip 1two 2three 
+1 1 10 1 0
+1 700
+1
+300
+1
+1 1
+1
+1 0
+size missing [nope] [] 1
+remove not empty [one] [] 1
+rename missing [nope] [x] 1
+iterate missing [nope] [] 1
+canonical missing [x] [] 1
+1
+status fine
+1 generic
+0
+1 1
+removed 16
+0
+end

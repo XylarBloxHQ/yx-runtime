@@ -1,0 +1,5 @@
+word42
+<line one>
+<>
+<last>
+wide ä 7

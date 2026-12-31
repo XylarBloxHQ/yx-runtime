@@ -1,0 +1,107 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl gcc git libc6-dev
+      - uses: actions/checkout@v7
+      - run: |
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          . "$HOME/.cargo/env"
+          YX_BUILD=${GITHUB_SHA::7} cargo build --release --locked
+          strip --strip-debug target/release/yx
+          mkdir out
+          cp install.sh out
+          tar -czf out/yx-linux-x86_64.tar.gz -C target/release yx
+          cd out
+          sha256sum yx-linux-x86_64.tar.gz > yx-linux-x86_64.tar.gz.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: yx
+          path: out
+
+  install:
+    needs: build
+    runs-on: ubuntu-latest
+    name: install on ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Arch
+            image: archlinux:latest
+            prepare: pacman -Sy
+          - system: Debian 12
+            image: debian:12
+            prepare: apt-get update && apt-get install -y curl
+          - system: Debian 13
+            image: debian:13
+            prepare: apt-get update && apt-get install -y curl
+          - system: Ubuntu 24.04
+            image: ubuntu:24.04
+            prepare: apt-get update && apt-get install -y curl
+          - system: Ubuntu 26.04
+            image: ubuntu:26.04
+            prepare: apt-get update && apt-get install -y curl
+          - system: Fedora
+            image: fedora:latest
+            prepare: "true"
+          - system: Void
+            image: ghcr.io/void-linux/void-glibc-full:latest
+            prepare: xbps-install -Syu xbps && xbps-install -yu && xbps-install -y curl
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: yx
+          path: yx
+      - run: |
+          docker run --rm -v "$PWD/yx:/from:ro" "${{ matrix.image }}" sh -c '
+              ${{ matrix.prepare }} || exit
+              YX_FROM=file:///from sh /from/install.sh || exit
+              ~/.local/bin/yx check > /dev/null
+              [ $? != 1 ]'
+
+  nix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - run: |
+          nix build --print-build-logs
+          status=0
+          ./result/bin/yx check || status=$?
+          [ $status != 1 ]
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flake-lock
+          path: flake.lock
+
+  publish:
+    needs: [build, install, nix]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: yx
+          path: yx
+      - run: gh release create "$GITHUB_REF_NAME" yx/yx-linux-x86_64.tar.gz* --repo "$GITHUB_REPOSITORY" --title "yx ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

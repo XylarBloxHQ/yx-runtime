@@ -1,0 +1,41 @@
+mutex 560000 160000
+queue 199990000
+shared 15000 0
+try 0 1
+recursive 1 0
+wait_for 1 1
+past 1
+any 1
+future 9
+void ready
+async from async
+deferred 1 3
+broken future_error 1
+twice future_error 2
+twice void future_error 2
+no state future_error 3
+retrieved future_error 4
+task 42
+not yet 1
+set set
+at exit eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+notified
+join system_error 3
+detach system_error 3
+unlock system_error 1
+lock twice system_error 2
+static 30 1
+once 1 3
+thread_local 5
+count 2 2 1
+count 2
+gone 1 0
+alive 1000
+alive 0
+deleter 1
+deleted 1
+atomic shared_ptr 20000
+clock 1 1 1
+cores 1
+ids 1 1
+end

@@ -1,0 +1,73 @@
+import os
+import socket
+import struct
+import sys
+
+
+def path_of(identifier):
+    return f"{os.environ['XDG_RUNTIME_DIR']}/yx/{identifier}"
+
+
+def connect(identifier):
+    door = socket.socket(socket.AF_UNIX)
+    door.settimeout(5)
+    door.connect(path_of(identifier))
+    return door
+
+
+def answer_to(door, message):
+    door.sendall(message)
+    door.shutdown(socket.SHUT_WR)
+    answer = b""
+    while part := door.recv(9):
+        answer += part
+    return answer
+
+
+def bind(identifier):
+    path = path_of(identifier)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    door = socket.socket(socket.AF_UNIX)
+    door.bind(path)
+    return door
+
+
+def knock(identifier):
+    for message, wanted in [
+        (b"\nyx-test:hello?a=1\n", b"k"),
+        (b"some-token\n\n", b"k"),
+        (b"\nfile:///etc/passwd\n", b"k"),
+        (b"", b""),
+    ]:
+        answer = answer_to(connect(identifier), message)
+        assert answer[:1] == wanted, (message, answer)
+
+
+def ask(identifier, word=None):
+    try:
+        door = connect(identifier)
+    except OSError:
+        print("gone")
+        sys.exit(1)
+    process, _, _ = struct.unpack("3i", door.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    message = f"\n\n{word}\n" if word else ""
+    print(process, answer_to(door, message.encode()).decode())
+
+
+def answer_like_an_old_version(identifier):
+    door = bind(identifier)
+    door.listen()
+    while True:
+        visitor, _ = door.accept()
+        visitor.recv(999)
+        visitor.send(b"k")
+        visitor.close()
+
+
+commands = {
+    "leave-dead-socket": bind,
+    "knock": knock,
+    "ask": ask,
+    "answer-like-an-old-version": answer_like_an_old_version,
+}
+commands[sys.argv[1]](*sys.argv[2:])

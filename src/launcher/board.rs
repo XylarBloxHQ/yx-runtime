@@ -1,0 +1,457 @@
+use std::fs::{self, DirBuilder, File};
+use std::io::{PipeReader, PipeWriter, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{exit, Command, Stdio};
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering::*;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use super::roblox::{id_of, latest, megabytes, Place, Server, Step};
+use super::settings::{lift_frame_limit, roblox_files, Rate, Settings};
+use super::window::{poll, PollFd, POLLIN};
+use super::{art, desk, Fallible};
+use crate::mac::appkit::door::{self, State};
+use crate::mac::net::data_dir;
+
+pub const LOOKING: &str = "Looking for updates";
+pub const STARTING: &str = "Starting Roblox";
+const CLOSING: &str = "Closing the last Roblox";
+
+const F_SETFD: i32 = 2;
+const SIGKILL: i32 = 9;
+const SIGTERM: i32 = 15;
+
+extern "C" {
+    fn fcntl(fd: i32, op: i32, ...) -> i32;
+    fn kill(pid: i32, signal: i32) -> i32;
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum View {
+    Ready,
+    Busy(String, Option<f64>),
+    Failed(String),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Act {
+    Play,
+    OpenGl(bool),
+    Rate(Rate),
+    Links(bool),
+}
+
+pub struct Board {
+    state: Mutex<(View, String)>,
+    settings: Mutex<Settings>,
+    changed: AtomicBool,
+    stuck: AtomicBool,
+    ring: PipeWriter,
+    pub bell: PipeReader,
+    link: Option<String>,
+    place: Place,
+}
+
+impl Board {
+    pub fn new(link: Option<String>) -> &'static Board {
+        let (bell, ring) = std::io::pipe().expect("no pipe");
+        let place = Place::usual();
+        let note = match place.version() {
+            Some(version) => format!("Roblox {version}"),
+            None => "About 170 MB, from Roblox's own servers.".into(),
+        };
+        Box::leak(Box::new(Board {
+            state: Mutex::new((View::Ready, note)),
+            settings: Mutex::new(Settings::load()),
+            changed: AtomicBool::new(false),
+            stuck: AtomicBool::new(false),
+            ring,
+            bell,
+            link,
+            place,
+        }))
+    }
+
+    pub fn look(&self) -> (View, String) {
+        self.state.lock().unwrap().clone()
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.settings.lock().unwrap().clone()
+    }
+
+    pub fn installed(&self) -> bool {
+        self.place.app().is_dir()
+    }
+
+    pub fn version(&self) -> Option<String> {
+        self.place.version()
+    }
+
+    pub fn running(&self) -> bool {
+        id_of(&self.place.app()).is_some_and(|id| door::runs(&id))
+    }
+
+    pub fn stuck(&self) -> bool {
+        self.stuck.load(Acquire)
+    }
+
+    pub fn changed(&self) -> bool {
+        self.changed.swap(false, AcqRel)
+    }
+
+    fn ring(&self) {
+        if !self.changed.swap(true, AcqRel) {
+            (&self.ring).write_all(b"!").ok();
+        }
+    }
+
+    fn show(&self, view: View) {
+        let mut state = self.state.lock().unwrap();
+        if state.0 != view {
+            state.0 = view;
+            drop(state);
+            self.ring();
+        }
+    }
+
+    fn show_busy(&self, text: &str) {
+        self.show(View::Busy(text.into(), None));
+    }
+
+    fn note(&self, text: String) {
+        self.state.lock().unwrap().1 = text;
+        self.ring();
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Settings)) {
+        let settings = {
+            let mut settings = self.settings.lock().unwrap();
+            change(&mut settings);
+            settings.clone()
+        };
+        settings.save();
+        self.ring();
+    }
+
+    pub fn act(&'static self, act: Act) {
+        match act {
+            Act::Play => {
+                self.show_busy(LOOKING);
+                std::thread::spawn(|| match self.play() {
+                    Ok(()) => exit(0),
+                    Err(reason) => {
+                        eprintln!("yx: {reason}");
+                        self.show(View::Failed(reason));
+                    }
+                });
+            }
+            Act::OpenGl(on) => self.change(|settings| settings.opengl = on),
+            Act::Rate(rate) => self.change(|settings| settings.rate = rate),
+            Act::Links(on) => self.take_links(on),
+        }
+    }
+
+    pub fn settle_in(&self) {
+        let write_entry = |links| {
+            if let Err(error) = desk::menu(links, &art::icon(256)) {
+                eprintln!("yx: the menu entry could not be written: {error}");
+            }
+        };
+        if Settings::file().exists() {
+            if desk::in_menu() {
+                write_entry(self.settings().links);
+            }
+        } else if desk::links_go_to().is_none() || desk::links_are_ours() {
+            self.take_links(true);
+        } else {
+            write_entry(false);
+            self.change(|_| {});
+        }
+    }
+
+    pub fn setup(&self) -> Fallible<bool> {
+        let settings = self.settings();
+        let links = settings.links || desk::links_go_to().is_none();
+        desk::take_links(links, settings.links_before.as_deref(), &art::icon(256))
+            .map_err(|error| error.to_string())?;
+        self.change(|settings| settings.links = links);
+        Ok(links)
+    }
+
+    fn take_links(&self, on: bool) {
+        let now = desk::links_go_to();
+        let mut before = self.settings().links_before;
+        if on && !desk::links_are_ours() {
+            before = now;
+        }
+        match desk::take_links(on, before.as_deref(), &art::icon(256)) {
+            Ok(()) => self.change(|settings| {
+                settings.links = on;
+                settings.links_before = before.filter(|_| on);
+            }),
+            Err(error) => self.note(format!("The desktop's settings cannot be changed: {error}")),
+        }
+    }
+
+    pub fn look_for_update(&self) {
+        let Some(version) = self.version() else {
+            return;
+        };
+        if let Ok(newest) = latest(&Server::official(), 15.0) {
+            self.note(if self.place.has(&newest) {
+                format!("Roblox {version} is up to date.")
+            } else {
+                "An update is ready. Play installs it first.".into()
+            });
+        }
+    }
+
+    pub fn update(&self, tell: &(dyn Fn(Step) + Sync)) -> Fallible<()> {
+        let newest = latest(&Server::official(), 15.0)?;
+        if !self.place.has(&newest) {
+            self.place.install(&newest, tell)?;
+        }
+        Ok(())
+    }
+
+    pub fn step(&self, step: Step) {
+        let part = |done: u64, total: u64| {
+            (total > 0).then(|| (done as f64 / total as f64 * 400.0).floor() / 400.0)
+        };
+        self.show(match step {
+            Step::Loading(_, 0) => View::Busy("Downloading".into(), None),
+            Step::Loading(done, total) => View::Busy(
+                format!("Downloading {} of {} MB", megabytes(done), megabytes(total)),
+                part(done, total),
+            ),
+            Step::Unpacking(done, total) => View::Busy("Unpacking".into(), part(done, total)),
+        });
+    }
+
+    fn play(&self) -> Fallible<()> {
+        if self.stuck.swap(false, AcqRel) {
+            if let Some(id) = id_of(&self.place.app()) {
+                self.show_busy(CLOSING);
+                self.end(&id)?;
+            }
+        }
+        if self.hand_over()? {
+            return Ok(());
+        }
+
+        let installed = self.installed();
+        self.show_busy(LOOKING);
+        match latest(&Server::official(), if installed { 4.0 } else { 15.0 }) {
+            Ok(newest) => {
+                if !self.place.has(&newest) {
+                    self.place.install(&newest, &|step| self.step(step))?;
+                    self.note(format!("Roblox {}", newest.version));
+                }
+            }
+            Err(error) if installed => eprintln!("yx: {error} Starting the version that is here."),
+            Err(error) => return Err(error),
+        }
+        self.show_busy(STARTING);
+        self.start()
+    }
+
+    fn hand_over(&self) -> Fallible<bool> {
+        let Some(id) = id_of(&self.place.app()) else {
+            return Ok(false);
+        };
+        let stuck = |reason: &str| {
+            self.stuck.store(true, Release);
+            Err(reason.to_string())
+        };
+
+        let mut state = door::knock(&id, self.link.as_deref().unwrap_or(""));
+        let begun = Instant::now();
+        while state == State::Hidden && begun.elapsed().as_secs() < 3 {
+            std::thread::sleep(Duration::from_millis(100));
+            state = door::look(&id);
+        }
+        match state {
+            State::Gone => Ok(false),
+            State::Open => {
+                if self.link.is_none() {
+                    self.show_busy("Roblox is already open");
+                    std::thread::sleep(Duration::from_millis(1500));
+                }
+                Ok(true)
+            }
+            State::Hidden | State::Ending => {
+                self.show_busy(CLOSING);
+                self.end(&id)?;
+                Ok(false)
+            }
+            State::Silent => stuck("Roblox is running, but does not answer."),
+            State::Old => stuck(
+                "Roblox still runs from before the last update of yx. If you do not see its \
+                 window, restart it.",
+            ),
+        }
+    }
+
+    fn end(&self, id: &str) -> Fallible<()> {
+        let Some(pid) = door::pid(id) else {
+            return Ok(());
+        };
+        let ends_within = |seconds| {
+            let begun = Instant::now();
+            while begun.elapsed().as_secs() < seconds {
+                if door::pid(id) != Some(pid) {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            false
+        };
+
+        door::dismiss(id);
+        if ends_within(6) {
+            return Ok(());
+        }
+        for signal in [SIGTERM, SIGKILL] {
+            if door::pid(id) == Some(pid) {
+                eprintln!("yx: the running Roblox did not end by itself (signal {signal})");
+                unsafe {
+                    kill(pid, signal);
+                }
+            }
+            if ends_within(2) {
+                return Ok(());
+            }
+        }
+        self.stuck.store(true, Release);
+        Err("The running Roblox cannot be ended.".into())
+    }
+
+    fn start(&self) -> Fallible<()> {
+        let explain = |error: std::io::Error| error.to_string();
+        let _lock = start_lock();
+        if self.hand_over()? {
+            return Ok(());
+        }
+
+        let logs = data_dir().join("logs");
+        fs::create_dir_all(&logs).map_err(explain)?;
+        let log = logs.join("roblox.log");
+        fs::rename(&log, logs.join("roblox.old.log")).ok();
+        let errors = File::create(&log).map_err(explain)?;
+
+        let settings = self.settings();
+        let files = roblox_files();
+        if matches!(settings.rate, Rate::Unlimited | Rate::Most(241..)) {
+            lift_frame_limit(files.join("GlobalBasicSettings_13.xml"));
+        }
+
+        let (ready, signal) = std::io::pipe().map_err(explain)?;
+        let mut child = self
+            .command(&settings, &signal)
+            .stderr(errors)
+            .spawn()
+            .map_err(explain)?;
+        drop(signal);
+        if self.window_opens(ready) {
+            return Ok(());
+        }
+
+        let status = child.wait().map_err(explain)?;
+        if status.success() && self.restarts(child.id()) {
+            return Ok(());
+        }
+        Err(format!(
+            "Roblox ended before its window came up ({status}). See {}",
+            with_tilde(&log)
+        ))
+    }
+
+    fn command(&self, settings: &Settings, signal: &PipeWriter) -> Command {
+        let this = std::env::current_exe()
+            .ok()
+            .filter(|path| path.exists())
+            .unwrap_or("/proc/self/exe".into());
+        let fd = signal.as_raw_fd();
+        let mut command = Command::new(this);
+        command
+            .arg(self.place.app())
+            .args(&self.link)
+            .env("YX_READY", fd.to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .process_group(0);
+
+        let metal = if settings.opengl { "0" } else { "1" };
+        let rate = settings.rate.to_string();
+        for (name, value) in [("YX_METAL", metal), ("YX_FPS", &rate)] {
+            if std::env::var_os(name).is_none() {
+                command.env(name, value);
+            }
+        }
+        unsafe {
+            command.pre_exec(move || match fcntl(fd, F_SETFD, 0) {
+                0 => Ok(()),
+                _ => Err(std::io::Error::last_os_error()),
+            });
+        }
+        command
+    }
+
+    fn window_opens(&self, mut ready: PipeReader) -> bool {
+        let id = id_of(&self.place.app());
+        loop {
+            let mut event = PollFd {
+                fd: ready.as_raw_fd(),
+                want: POLLIN,
+                got: 0,
+            };
+            if unsafe { poll(&mut event, 1, 1000) } > 0 {
+                return matches!(ready.read(&mut [0]), Ok(1));
+            }
+            let state = id.as_deref().map(door::look);
+            if state == Some(State::Open) {
+                return true;
+            }
+        }
+    }
+
+    fn restarts(&self, child: u32) -> bool {
+        let Some(id) = id_of(&self.place.app()) else {
+            return false;
+        };
+        let group = -(child as i32);
+        let begun = Instant::now();
+        while begun.elapsed().as_secs() < 180 && unsafe { kill(group, 0) } == 0 {
+            if door::runs(&id) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        false
+    }
+}
+
+fn start_lock() -> Option<File> {
+    let folder = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("yx");
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&folder)
+        .ok();
+    let lock = File::create(folder.join("start.lock")).ok()?;
+    lock.lock().ok()?;
+    Some(lock)
+}
+
+fn with_tilde(path: &Path) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    match path.strip_prefix(&home) {
+        Ok(rest) if home.len() > 1 => format!("~/{}", rest.display()),
+        _ => path.display().to_string(),
+    }
+}

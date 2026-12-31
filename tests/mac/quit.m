@@ -1,0 +1,95 @@
+#include "appkit.h"
+
+dispatch_queue_t dispatch_get_global_queue(long, unsigned long);
+int atoi(const char *);
+
+#define MAIN (&_dispatch_main_q)
+
+static int way;
+static NSWindow *w;
+
+@interface NSApplication (Later)
+- (void)replyToApplicationShouldTerminate:(BOOL)y;
+- (void)terminate:(id)s;
+@end
+
+@interface NSWindow (Close)
+- (void)performClose:(id)s;
+@end
+
+@interface D : NSObject
+@end
+
+@implementation D
+
+- (void)applicationDidFinishLaunching:(id)n {
+    w = [[NSWindow alloc] initWithContentRect:R(0, 0, 300, 200) styleMask:15 backing:2 defer:NO];
+    [w setDelegate:(id)self];
+    [w makeKeyAndOrderFront:nil];
+    printf("up\n");
+    fflush(0);
+    if (way == 1 || way == 3 || way == 4)
+        dispatch_after(dispatch_time(0, 300000000), MAIN, ^{
+            [w performClose:nil];
+            printf("closed\n");
+            fflush(0);
+        });
+    if (way == 2)
+        dispatch_async(MAIN, ^{ [[NSApplication sharedApplication] terminate:nil]; });
+}
+
+- (BOOL)windowShouldClose:(id)s {
+    printf("close?\n");
+    fflush(0);
+    return YES;
+}
+
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(id)a {
+    printf("last\n");
+    fflush(0);
+    return way != 4;
+}
+
+- (NSUInteger)applicationShouldTerminate:(id)a {
+    if (way >= 4) {
+        printf("quit? yes\n");
+        fflush(0);
+        return 1;
+    }
+
+    printf("quit? later\n");
+    fflush(0);
+    if (way == 3)
+        return 2;
+    dispatch_after(dispatch_time(0, 200000000), dispatch_get_global_queue(0, 0), ^{
+        dispatch_async(MAIN, ^{
+            printf("ready\n");
+            fflush(0);
+            dispatch_async(MAIN, ^{
+                [[NSApplication sharedApplication] replyToApplicationShouldTerminate:YES];
+            });
+        });
+    });
+
+    return 2;
+}
+
+- (void)applicationWillTerminate:(id)n {
+    printf("ends\n");
+    fflush(0);
+}
+
+@end
+
+int main(void) {
+    @autoreleasepool {
+        const char *e = getenv("QUIT_WAY");
+        way = e ? atoi(e) : 5;
+        NSApplication *a = [NSApplication sharedApplication];
+        D *d = [D new];
+        [a setDelegate:(id)d];
+        [a run];
+    }
+
+    return 0;
+}

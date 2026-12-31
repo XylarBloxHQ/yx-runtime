@@ -1,0 +1,300 @@
+# What each file does
+
+The code has no comments. This is what is worth knowing before changing a file; `docs/mac.md` has the rules, the tests and the settings for trying things. The reasons behind single lines are still in the commented version of the source: `git show with-comments:src/mac/objc.rs` shows a file as it was.
+
+## Start and Windows programs
+
+| File | What |
+|---|---|
+| `audio.rs` | Sound output: the part of WASAPI that games use, played through ALSA. YX_AUDIO picks another ALSA device, or "file:/path" writes the raw sound to a file. |
+| `crt.rs` | The C runtime (ucrtbase): stdio, strings, maths, start and exit. |
+| `d3d.rs` | DirectX 11 and DXGI on top of the OpenGL 4.6 driver. |
+| `d3d_list.rs` | Method names of each interface, in order (from the public headers) |
+| `dxbc.rs` | DirectX shader programs (DXBC, shader model 4 and 5) -> GLSL. Registers hold raw bits (uvec4); every instruction reads them as the type it needs. |
+| `files.rs` | Files and folders. C: is a private folder, Z: is the whole Linux disk. |
+| `gl.rs` | opengl32 and the WGL extensions. Windows calls go to the Linux graphics driver (EGL); each window gets an off-screen picture that is copied to the screen on SwapBuffers. |
+| `gl_list.rs` | OpenGL functions, generated from the system headers: name (arguments) result |
+| `gui.rs` | user32 and gdi32: windows, messages, input and simple drawing. |
+| `kernel.rs` | kernel32 and ntdll: memory, time, threads, waiting, modules, environment. |
+| `main.rs` | The command line: Mac and Windows programs, `--check`, and the launcher for everything else. |
+| `objects.rs` | Handles and everything a program can wait for. |
+| `pe.rs` | Loads PE32+ files (.exe, .dll) into memory and connects their imports. |
+| `seh.rs` | Windows exceptions: finding handlers, unwinding the stack, and turning Linux crash signals into them. |
+| `sys.rs` | The few Linux calls the runtime needs, declared by hand. |
+| `thread.rs` | Windows thread data (TEB), thread-local storage and thread start/end. |
+| `util.rs` | Strings, raw memory access and the table macro for Windows functions. |
+| `wayland.rs` | A small Wayland client written directly on the socket: windows, pictures, mouse and keyboard. |
+
+## Launcher
+
+| File | What |
+|---|---|
+| `launcher/mod.rs` | The launcher's commands. It keeps the official, unchanged Roblox app up to date and starts it. `yx` opens its window; `yx play`, or a Play link from the website, goes straight to the app and shows the window only when there is a wait. |
+| `launcher/art.rs` | Black and white, a pen that thinks in points, and the name as a drawing. |
+| `launcher/board.rs` | What the launcher is doing at the moment, shared between its window and the work behind it: looking for an update, downloading, starting, restarting after an update of its own, and what the button does. |
+| `launcher/check.rs` | `yx check`: which system libraries are missing, and whether there is a Wayland desktop and a graphics card that will do. The installer uses its exit code: 1 is a missing library, 2 a missing desktop or card. |
+| `launcher/desk.rs` | yx in the desktop's menu, and as the program that opens the Play links of Roblox's website. |
+| `launcher/roblox.rs` | The official Roblox app for Intel Macs, exactly as Roblox's own servers hand it out: which version is current, which one is here, and the way from one to the other. The new app is complete and checked before the old one goes away. |
+| `launcher/settings.rs` | The settings file, and lifting the limit of 240 pictures a second in Roblox's own settings. |
+| `launcher/wall.rs` | The launcher's picture: a wall of small lamps, black and white, on which blocks fall onto a heap. The heap turns with the mouse, opens up when that is on the button, and circles while there is work to do. |
+| `launcher/window.rs` | The launcher's window: a wall of lamps on the left, words and buttons on the right. It draws while something moves and sleeps the rest of the time. |
+| `launcher/zip.rs` | Unpacks a .zip file into a new folder, several files at a time. Every file is checked against its checksum. |
+
+## Mac runtime
+
+| File | What |
+|---|---|
+| `mac/mod.rs` | Runs macOS programs (x86-64). macOS and Linux share the same calling convention, so many functions can be handed straight to the Linux C library; the rest is translated in `system`. |
+| `mac/dispatch.rs` | Grand Central Dispatch: queues, groups, semaphores, timers and sources, data. For the other modules: `on_main` and `on_queue` run a Rust closure later; `main_fd` becomes readable when the main thread has work and `main_drain` does that work; `data_bytes` reads a dispatch_data object. Dispatch objects keep their fields at +16. Global queues hand their work to one small pool of threads. |
+| `mac/ext.rs` | Linux C library functions that `system` wraps under the same name. |
+| `mac/objc.rs` | Objective-C: classes, messages, reference counts, weak references, blocks and properties. |
+| `mac/opengl.rs` | OpenGL.framework, CGL, NSOpenGLPixelFormat and NSOpenGLContext. Programs get the graphics driver's own functions: macOS and Linux call them in the same way. A context draws into the Wayland surface of its view, or into an off-screen picture when there is no window. |
+| `mac/system.rs` | libSystem: files, threads, locks, time and the small differences between macOS and Linux. |
+| `mac/trace.rs` | Finding out what a program asks of us: YX_TRACE=file puts a small gate in front of every function that programs get from us. The gate counts calls between the test commands `trace on` and `trace off NAME`; the counts go to file.NAME, one line per function and calling place. Without the variable nothing is put in between. |
+| `mac/unwind.rs` | Exceptions: walks the stack frame by frame and asks each function's personality function what to do. Nothing is prepared at the start: a frame's description is looked up in the file's own tables when an exception passes through. Mac functions have a compact word (`__unwind_info`), Linux ones and a few Mac ones DWARF instructions. The `_Unwind_*` names below serve Mac programs, `cxx` and Rust's own library; system libraries keep the system's unwinder. |
+
+## Foundation and CoreFoundation
+
+| File | What |
+|---|---|
+| `mac/foundation/mod.rs` | CoreFoundation and Foundation. Both use the same objects: CFStringRef is an NSString, CFRetain is objc_retain. |
+| `mac/foundation/archive.rs` | Keyed archives: a binary property list with a flat list of objects that point at each other by number. |
+| `mac/foundation/array.rs` | NSArray, NSMutableArray, NSEnumerator and CFArray. |
+| `mac/foundation/bundle.rs` | NSBundle and CFBundle: one object per folder. Info.plist, resources and translated texts, read when first needed. |
+| `mac/foundation/charset.rs` | NSCharacterSet. |
+| `mac/foundation/data.rs` | NSData, NSMutableData and CFData. |
+| `mac/foundation/date.rs` | NSDate, time zones, calendars (Gregorian only), date and number formatters, NSLocale. |
+| `mac/foundation/dict.rs` | NSDictionary, NSMutableDictionary and CFDictionary. Also the table behind the sets. |
+| `mac/foundation/events.rs` | FSEventStream: changes in folders and everything below them, from inotify. Nothing is watched before FSEventStreamStart. |
+| `mac/foundation/exception.rs` | NSException, NSError, NSAutoreleasePool and NSAssertionHandler. |
+| `mac/foundation/files.rs` | NSFileManager, the standard folders, and what NSURL knows about files. The user's home is `home()`. |
+| `mac/foundation/format.rs` | Format texts of NSString (%@ and the C ones) and NSLog. |
+| `mac/foundation/keyboard.rs` | Carbon's keyboard layouts. The table that programs hand on to UCKeyTranslate is made from the layout in use and has our own form, not Apple's 'uchr'. |
+| `mac/foundation/kvc.rs` | Reading and changing properties by name, and telling others about changes (KVC and KVO). The first observer of a property wraps its setter, in the class itself: calls for objects without observers go straight on. What is observed hangs on the object (as an associated object), so it goes away together with it. |
+| `mac/foundation/notify.rs` | Notifications inside the program, and between programs that run in yx (through sockets in the runtime directory). |
+| `mac/foundation/number.rs` | NSNumber, NSValue and the two booleans. |
+| `mac/foundation/plist.rs` | Property lists: XML, binary and the old text form (also `.strings` files). |
+| `mac/foundation/process.rs` | NSProcessInfo, NSUserDefaults and CFPreferences, UUIDs, the version of the system. |
+| `mac/foundation/runloop.rs` | Run loops. NSRunLoop and CFRunLoop are the same object, one per thread, made when first asked for. A pass runs waiting blocks and performs, signalled sources, then sleeps in ppoll until something is readable, a timer is due or `wake` is called. There are no periodic wakeups. For the other modules: `watch`, `unwatch`, `watch_shared`, `run_mode`, `stop_main`, `timer`. The main queue of `dispatch` is served by the main loop in its common modes, here and nowhere else. |
+| `mac/foundation/set.rs` | NSSet, NSCountedSet, NSOrderedSet, NSIndexSet and CFSet. |
+| `mac/foundation/string.rs` | NSString. Text is kept as bytes when it is plain ASCII and as UTF-16 otherwise, so positions always count UTF-16 units. |
+| `mac/foundation/task.rs` | Open files, pipes, other programs, predicates, background activities, Apple events and a few rectangles. |
+| `mac/foundation/thread.rs` | NSThread, the lock classes, NSOperation and its queues (which run on Grand Central Dispatch). |
+| `mac/foundation/types.rs` | Uniform type identifiers: the common ones, with their file endings, MIME types and parents. |
+| `mac/foundation/url.rs` | NSURL with its helpers, requests as plain data holders, CFURL. |
+
+## Windows and input (AppKit)
+
+| File | What |
+|---|---|
+| `mac/appkit/mod.rs` | AppKit: windows, views, events and menus on Wayland. |
+| `mac/appkit/app.rs` | NSApplication: start, the event loop, activation, modal windows, actions and the end of the program. |
+| `mac/appkit/base.rs` | Small helpers for the classes: references held in fields, simple properties, lists and notifications. |
+| `mac/appkit/control.rs` | Buttons, text fields, boxes, stacks and progress bars: simple and light, for the few dialogs a game shows itself. |
+| `mac/appkit/desk.rs` | The desktop around the program: clipboard, opening links and files, other programs, and file types (UTType). |
+| `mac/appkit/dialog.rs` | NSAlert as a small window of our own, and NSOpenPanel and NSSavePanel through the desktop's file dialog (XDG portal). |
+| `mac/appkit/door.rs` | A running program takes what later starts of it bring: a link, or just the wish to see its window. It listens on a socket in the user's own runtime folder. It also tells whoever started it when its first window is on the screen. |
+| `mac/appkit/event.rs` | NSEvent and the event queue: what the desktop reports becomes AppKit events, in order and with its own times. |
+| `mac/appkit/keys.rs` | Keyboard: Linux keys to macOS key codes and flags; letters come from libxkbcommon with the user's own layout and dead keys. |
+| `mac/appkit/layer.rs` | QuartzCore: CALayer as data with simple drawing, timing functions, transactions. CAMetalLayer belongs to Metal. |
+| `mac/appkit/layout.rs` | NSLayoutConstraint: places views by rules between their edges, sizes and centers. |
+| `mac/appkit/link.rs` | CADisplayLink: calls a program once per picture of the screen. |
+| `mac/appkit/look.rs` | NSColor, NSFont, NSImage, NSCursor, NSAppearance and what drawing code needs. |
+| `mac/appkit/menu.rs` | NSMenu and NSMenuItem. This desktop has no menu bar: menus are kept as data, and their shortcuts work. |
+| `mac/appkit/nib.rs` | Reads window files (.nib), the program's main one and those it loads by name: a binary property list in which every object names its class and its fields (NSKeyedArchiver), with a list of connections between the objects. |
+| `mac/appkit/run.rs` | Connects Foundation's run loop with the desktop: events come in and windows are drawn in every loop of the main thread, also in those the program runs itself. Nothing wakes up without a reason. |
+| `mac/appkit/screen.rs` | NSScreen, and the display and mouse functions of CoreGraphics. Everything comes from the desktop; what it does not tell is left out. |
+| `mac/appkit/styled.rs` | Text with attributes (NSAttributedString): font, color, link and so on for parts of it. Also measures and draws strings with attributes; a whole text is drawn in one font and color, those of its start. |
+| `mac/appkit/text.rs` | NSTextView: text entry with selection, marked text of input methods and shortcuts. Also turns keys into editing commands. |
+| `mac/appkit/ui.rs` | Screens, windows, mouse and keyboard of the Wayland desktop as plain data. Events are collected in `out`; `event` turns them into AppKit events after the lock is released, because programs call back into us. Lengths are in points (Wayland's logical size) with the origin at the top left; `px` says when they are pixels. |
+| `mac/appkit/view.rs` | NSResponder, NSView and NSTrackingArea: the tree of views, coordinates, and drawing without the graphics card. |
+| `mac/appkit/window.rs` | NSWindow and NSPanel. A window's frame and its content are the same area: the title bar belongs to the desktop. |
+| `mac/appkit/wl.rs` | Wayland through the system's libwayland-client. Loaded when it is first needed; Vulkan and EGL draw on the same surfaces. |
+
+## Drawing without the graphics card (CoreGraphics, CoreText, ImageIO)
+
+| File | What |
+|---|---|
+| `mac/graphics/mod.rs` | CoreGraphics, CoreText and ImageIO, as far as programs on this side need them. |
+| `mac/graphics/cg.rs` | CoreGraphics objects: color spaces, colors, pictures, data providers and drawing contexts. |
+| `mac/graphics/codec.rs` | Picture files. PNG is read and written here; JPEG and WebP go through the system's libraries when they are installed. |
+| `mac/graphics/draw.rs` | Drawing without the graphics card: areas, pictures and text on 32-bit pixels. Used for dialogs, cursors and small images. |
+| `mac/graphics/font.rs` | Letters through the system's FreeType, with fontconfig to find the files. Loaded when text is first drawn. |
+| `mac/graphics/io.rs` | ImageIO: reading and writing picture files (PNG, JPEG, WebP). |
+
+## Metal
+
+| File | What |
+|---|---|
+| `mac/metal/mod.rs` | Metal on Vulkan 1.4, with descriptor heaps where the driver has them. The way of a draw: objc_msgSend goes straight to a method in `render`, which writes into the encoder's own tables and records into its own Vulkan command buffer. Nothing is locked or allocated on that path. Textures and samplers are numbers in one global descriptor heap; a draw pushes the numbers and buffer addresses that changed (`Render::flush`). |
+| `mac/metal/classic.rs` | For drivers without descriptor heaps (NVIDIA before 595, Mesa before 26.2): one descriptor set holds all textures and samplers, and shaders find theirs in it by the same numbers. The numbers lie in the push constants, where a heap would look for them, so everything else stays as it is; only the finished SPIR-V is rewritten here. |
+| `mac/metal/desc.rs` | Descriptor objects: plain data behind properties. The encoders and pipelines read the Rust fields directly. |
+| `mac/metal/device.rs` | The device object: finds the card, answers what it can do, and makes everything else. |
+| `mac/metal/encode.rs` | Command queues, command buffers, and the encoders for copies and compute. Drawing is in `render`. |
+| `mac/metal/format.rs` | Pixel and vertex formats. |
+| `mac/metal/layer.rs` | CAMetalLayer: a swapchain on the layer's Wayland surface. `nextDrawable` waits for a free picture; the submit thread shows it. The swapchain is made anew when the drawable size, the format or the kind of synchronisation changes, and goes away with its last drawable. |
+| `mac/metal/memory.rs` | Memory: large blocks from the driver, cut into pieces of whole 256-byte units. Every buffer block is one big Vulkan buffer, so making a Metal buffer creates nothing in the driver. |
+| `mac/metal/pace.rs` | Low delay: the next picture starts just in time instead of standing in line for the card. Programs limit how many pictures wait for the card by listening for finished ones. When the card is the slow part, one or two always wait, and each shows what the player did that much earlier. Here the news that a picture is finished comes a little later: just early enough that the work for the next one arrives before the card runs dry. No thread is stopped that could hold a lock. How early that is, the last pictures say (`need`): the time from the news until the next work was there, plus the error in the guess of when the card would be done. When the processor or the screen is the slow part, nothing is held back. |
+| `mac/metal/pipeline.rs` | Pipelines, what they are made of, and the cache on disk that makes them quick the second time. |
+| `mac/metal/render.rs` | Drawing. Setters filter what is already set and either record at once (state) or mark a table entry (resources); a draw pushes the marked entries and records one command. |
+| `mac/metal/resource.rs` | Buffers, textures, samplers, heaps and the descriptor heap that shaders find textures in. |
+| `mac/metal/shader.rs` | Shader libraries, functions, and the classes of everything made of them. Push data (256 bytes): buffer addresses where the translator put them, then one word per texture and sampler. The vertex stage owns bytes 0..96, the fragment stage the rest, compute everything. What does not fit goes into a table. |
+| `mac/metal/stats.rs` | Numbers for the log, so that a game can be judged afterwards: every five minutes how many pictures a second there were, how even they came and what the slow part was, and for one picture where the card's time went. In between it costs a few additions per picture. |
+| `mac/metal/sync.rs` | What happens after `commit`. One thread hands the work to the driver and puts barriers between encoders, another one waits for the card and calls the completion handlers. Both start with the first commit and sleep when there is nothing. Barriers: the encoders only note what they touch; the order is known here. Textures that shaders or render passes write are followed exactly (`Track`). Everything else is written by copies or compute shaders and read by anyone: such writes are made visible to all readers once, before the next encoder that draws or computes; and a copy waits for earlier readers with the help of `Stamps` (the number of the last encoder that used it). |
+
+## Vulkan
+
+| File | What |
+|---|---|
+| `mac/vk/mod.rs` | The Vulkan functions we use, declared by hand and loaded at run time from libvulkan.so.1. Names are Vulkan's without "Vk"/"vk". Handles: `usize` for instance, device, queue and command buffer, `u64` (H) for the rest. `cargo test vulkan_header` compares every structure's size and type number with the system's header. |
+
+## Metal shaders to SPIR-V
+
+| File | What |
+|---|---|
+| `mac/air/mod.rs` | Turns compiled Metal shaders (AIR, which is LLVM bitcode, inside a .metallib) into SPIR-V for Vulkan 1.3. |
+| `mac/air/bits.rs` | Reads LLVM bitcode (https://llvm.org/docs/BitCodeFormat.html): old files with typed pointers, as Metal writes them for macOS 10.11, and newer ones with a string table and plain pointers. |
+| `mac/air/calls.rs` | Metal's own functions ("air.…") and the few of LLVM's that shaders contain. |
+| `mac/air/emit.rs` | Writes one function as SPIR-V: registers, memory, control flow. Calls of Metal's own functions are in `calls`. |
+| `mac/air/entry.rs` | What the shader is given and gives back: reads Metal's description of the arguments and makes the variables. |
+| `mac/air/flow.rs` | Shapes the graph of blocks so that SPIR-V's structured control flow can express it. Afterwards every cycle has one entry (its header) and every loop leaves to at most one block. What is left, selections and jumps over several levels, is solved while the code is written (see `emit::run`). |
+| `mac/air/ir.rs` | The program as the translator sees it: LLVM's types, values and blocks, nothing more than shaders need. |
+| `mac/air/msl.rs` | Compiles Metal Shading Language that a program hands over as text into the form that finished libraries are read into (`ir`): kernel, vertex and fragment functions with helper functions, structs, numbers, vectors, matrices, buffers, textures, if, loops and Metal's usual functions. It works in one pass, without a syntax tree. What it does not know (templates, switch, samplers written into the shader, macros with arguments, ...) is an error that names the line, never a guess. |
+| `mac/air/spv.rs` | Writes SPIR-V words. Types and constants exist once each; code that nothing reads is dropped at the end. |
+
+## System functions (libSystem)
+
+| File | What |
+|---|---|
+| `mac/posix/mod.rs` | The rest of libSystem: everything where macOS and Linux differ in numbers, flags or layout. |
+| `mac/posix/files.rs` | Files, folders, terminals, limits, users, extended attributes, memory maps. |
+| `mac/posix/info.rs` | What the machine is: sysctl, host and process numbers. All of it real, read from /proc and /sys when asked. Names that would identify the machine (hw.uuid, kern.uuid, serial numbers) do not exist here. |
+| `mac/posix/jump.rs` | setjmp, contexts, and functions that need to see the registers or a variable number of arguments. |
+| `mac/posix/kq.rs` | kqueue on top of epoll: the queue number is the epoll file itself. Files are watched directly; timers, user events, processes, signals, changes of a file and mach ports each get a small file of their own. |
+| `mac/posix/mach.rs` | Mach: ports and messages inside this process, semaphores, clocks, memory, threads. |
+| `mac/posix/net.rs` | Sockets and names: other family and option numbers, a length byte in every address, other message layouts. |
+| `mac/posix/ports.rs` | Port rights, also between processes. A right that leaves the process is one end of a socket pair: the receive right keeps the other end. So the kernel itself says when all senders or the receiver are gone, also after a crash, and nobody has to wait in the background. Named services are abstract sockets, only for the same user. |
+| `mac/posix/signal.rs` | Signals: other numbers, other sets, other details for the handler. |
+| `mac/posix/spawn.rs` | Starting programs. Mac programs start through this one again; UUIDs live here too. |
+| `mac/posix/text.rs` | Text: standard I/O files, checked string functions, character tables, language settings, the system log. |
+
+## Sound
+
+| File | What |
+|---|---|
+| `mac/audio/mod.rs` | CoreAudio, AudioUnit and AudioToolbox: sound devices and their properties, callbacks for sound, and format conversion. Sound goes to PipeWire, or to ALSA when there is no PipeWire. YX_AUDIO picks an ALSA device instead; "null" keeps quiet and "file:/path" writes the raw sound to a file. |
+| `mac/audio/convert.rs` | AudioConverter for uncompressed sound: sample type, channels and sample rate. Compressed formats are reported as not supported. |
+| `mac/audio/hal.rs` | CoreAudio devices with their properties and callbacks, and the output AudioUnit |
+| `mac/audio/pipewire.rs` | Talks to PipeWire through libpipewire: which devices exist, which one is the default, and streams. Everything is told to us by events, so nothing runs while nothing changes. Structures follow the public headers (libpipewire 0.3). |
+| `mac/audio/stream.rs` | One running sound stream: calls the program for a fixed number of frames each time and hands the result to the system, which may want another amount. Ends in PipeWire, ALSA, a file or nowhere. |
+
+## Video
+
+| File | What |
+|---|---|
+| `mac/media/mod.rs` | Pictures and video: CoreVideo buffers and IOSurface (`pixels`), CoreMedia times and samples (`samples`), VideoToolbox on the system's libavcodec (`decode`), AVFoundation capture without any cameras (`capture`). |
+| `mac/media/capture.rs` | AVFoundation's camera side: this port has no cameras, so lists are empty and a session never runs. |
+| `mac/media/decode.rs` | VideoToolbox: decoding on the processor with the system's libavcodec, loaded when the first session is made. There is no encoder and no hardware decoder here, and the questions about them are answered so. |
+| `mac/media/pixels.rs` | CoreVideo pixel buffers, pools and Metal textures made from them; IOSurface as plain memory of this program. |
+| `mac/media/samples.rs` | CoreMedia: times, blocks of data, descriptions of a video format and samples made of all of them. |
+
+## Network
+
+| File | What |
+|---|---|
+| `mac/net/mod.rs` | NSURLSession and friends (`session`, on `curl`), cookies (`cookies`), the keychain (`keychain`, through the desktop's password store on `dbus`), SystemConfiguration and Network (`links`, straight from the kernel). `far`: how far away the game server is. |
+| `mac/net/cookies.rs` | Cookies: what servers set, which ones go with a request, and a file so that the user stays logged in, like on a Mac. The file can hold a login, so only the user can read it, and no value is ever printed. |
+| `mac/net/curl.rs` | HTTP through the system's libcurl, loaded when first needed. One thread moves everything: it sleeps in curl_multi_poll while nothing happens and ends after two quiet minutes. Certificates are always checked. |
+| `mac/net/dbus.rs` | A small D-Bus client: enough to call the desktop's services (passwords, notifications) and to hear their signals. |
+| `mac/net/far.rs` | How far away the game server is. Roblox chooses it, by times that the app measures itself: one small question (STUN) to each of its locations. Those times and the first answer of a game server are read along here; nothing is sent, held back or changed. The log gets both numbers, and the player a word when the server is clearly farther away than the nearest location. |
+| `mac/net/json.rs` | NSJSONSerialization: JSON to Foundation objects and back. |
+| `mac/net/keychain.rs` | The keychain (SecItem...) for passwords. They go to the desktop's password store (Secret Service: GNOME Keyring, KWallet, KeePassXC) when one is running, otherwise into ~/.local/share/yx/keychain/passwords, a file only the user can read but which is not encrypted. YX_KEYCHAIN=file always takes the file. These are logins: values never appear in a message or a log. |
+| `mac/net/links.rs` | SystemConfiguration and Network: which way out the computer has, asked from the kernel (netlink). Someone who wants to hear about changes gets them from one thread that sleeps in the kernel until something changes. |
+| `mac/net/session.rs` | NSURLSession with its tasks, the old NSURLConnection, and the answers they give. Requests go out with exactly the headers the program set (plus the cookies it stored). Not here: caching, login questions, web sockets. |
+| `mac/net/stream.rs` | NSStream, NSInputStream and NSOutputStream over memory and files. The program may have its own subclasses (Crashpad does). |
+
+## Devices and controllers
+
+| File | What |
+|---|---|
+| `mac/iokit/mod.rs` | IOKit: the part of the registry that programs ask for (computer, screen, controllers), notifications, batteries. Facts come from the kernel. Serial numbers and identities of the computer are answered with "not there". |
+| `mac/iokit/ff.rs` | ForceFeedback: effects of joysticks and wheels, handed to the kernel. Not tried with a real device yet. |
+| `mac/iokit/gc.rs` | GameController: controllers whose Linux driver knows the layout (Xbox, PlayStation, Switch and compatible), and CoreHaptics for their two motors. Programs may ask for values at any time, or leave a block that is called on the main queue after a change. |
+| `mac/iokit/hid.rs` | HID manager, devices, elements and values for joysticks and controllers. Values come from the kernel's input events, raw reports from hidraw, which only opens if the user has the right to it. Callbacks run on the run loop the program chose. |
+| `mac/iokit/pads.rs` | Game controllers of the PC: what is plugged in (/sys/class/input), what is pressed (/dev/input), rumble. One thread sleeps until a controller sends something or a file appears in /dev/input. It starts when a program first asks. Nothing is grabbed, and mice and keyboards are never opened. YX_INPUT names a folder with recorded "sys" and "dev" for tests. |
+
+## C++ library
+
+| File | What |
+|---|---|
+| `mac/cxx/mod.rs` | libc++, the C++ support library and Objective-C exceptions, with the memory layouts of Apple's library (ABI version 1, namespace std::__1). |
+| `mac/cxx/demangle.rs` | Turns mangled C++ names (Itanium ABI) back into readable ones. Expressions inside template arguments are only understood in their simple forms; such a name counts as not valid, like any unknown one. |
+| `mac/cxx/errors.rs` | The standard exception classes and error categories. |
+| `mac/cxx/except.rs` | Throwing, catching and cleaning up: the `__cxa_*` functions, the personality function that reads the compiler's tables, `terminate`, `exception_ptr`, and Objective-C exceptions, which travel the same way. |
+| `mac/cxx/extra.rs` | Sorting, prime numbers, random numbers, the parts of <regex> that live in the library, and small things. |
+| `mac/cxx/files.rs` | std::filesystem. A path is a plain string; its parts are found when they are asked for. |
+| `mac/cxx/format.rs` | Numbers as text and back, for streams: like printf and strtod in the "C" locale, whatever locale the program chose. |
+| `mac/cxx/locale.rs` | Locales and their facets (number and time formats, character classes, encodings). |
+| `mac/cxx/stream.rs` | Streams: ios_base, streambuf, istream, ostream, and cin, cout, cerr, clog. |
+| `mac/cxx/text.rs` | std::string and std::wstring: three words. Short text sits inside (byte 0 is the length * 2); long text is { room \| 1, length, address }, where room counts the closing 0 and is even. |
+| `mac/cxx/thread.rs` | Locks, threads, shared_ptr counts, futures and clocks. Locks are the pthread ones of `system`. |
+| `mac/cxx/types.rs` | Type descriptions (RTTI) after the Itanium C++ ABI, matching of thrown types, and dynamic_cast. |
+
+## Small frameworks
+
+| File | What |
+|---|---|
+| `mac/misc/mod.rs` | Small frameworks. Most of them stand for hardware or services of Apple that this PC does not have; they say so and never pretend. |
+| `mac/misc/absent.rs` | Machine learning, contacts, photos, login items and DeviceCheck: not here, and the program is told so. |
+| `mac/misc/notes.rs` | UserNotifications through the notification service of the desktop. One sleeping thread per notification that is still on the screen. |
+| `mac/misc/web.rs` | WebKit without a browser engine. A page that is asked for opens in the user's own browser as soon as it would be seen, and the view says so. Nothing of a page is ever filled in, clicked or answered here: a captcha or login page is for the user, in a real browser. |
+
+## Good to know
+
+### `mac/objc.rs`
+
+How the other modules use it:
+
+- `classes! { class NSLock: NSObject [LockVars] { - "lock" "v@:" fn(me: Id, s: Sel) { ... } } }` makes `register()`. The type in [] holds the Rust fields (`()` for none): made with Default, dropped with the object, read with `iv::<T>(me)`.
+- `extend! { register_more, NSObject { - "name" "v@:" fn(me: Id, s: Sel) { ... } } }` adds methods to an existing class.
+- `msg!(object, "selector:", (Type) -> Result, value)` sends a message, also when the result is a large struct.
+- Every object has 16 bytes in front of it: flags (+0) and the reference count (+8).
+
+### `mac/foundation/mod.rs`
+
+For the other modules. Results are autoreleased, except those of `foundation::copy`, `string::make`, `cg::color`, `cg::image` and `cg::context`: they belong to the caller. The text of `system::give` is freed by the caller.
+
+- `array`, `items`, `dict`, `number`, `integer`, `boolean`, `data`, `bytes`, `error` convert between Rust and Foundation.
+- `type_id("CGImage")` gives a class its CFTypeID. `cls!("NSString")` is a class looked up once, `is!(o, "NSString")` a kind check.
+- Memory the program frees, or gives us to free, goes through `mac::malloc` and `mac::free`; the inside of our objects does not.
+- `raise(name, reason)` throws an NSException. Never call it, or any method of the program, while holding a lock.
+
+### `mac/metal/mod.rs`
+
+- `memory`: blocks of graphics memory. `resource`: buffers, textures, samplers, heaps. `classic`: one large descriptor set instead of the heaps.
+- `shader`: libraries and functions. `pipeline`: pipelines and the cache on disk. `desc`: descriptor objects. `format`: pixel and vertex formats.
+- `render`, `encode`: command buffers and encoders. `sync`: barriers, submission, completion, freeing.
+- `layer`: CAMetalLayer and its drawables. `pace`: starts pictures just in time, for a low delay.
+- `stats`: numbers about a game, for the log.
+
+The settings for trying things are in `docs/mac.md` under "Handy".
+
+### `mac/air/mod.rs`
+
+What the user of a `Function` has to know:
+
+- Entry point "main", one stage per module, scalar block layout. S below is descriptor set 0 for vertex and compute, 1 for fragment. The same name and options always give the same code.
+- Every buffer has 8 bytes in the push constants (`push_offset`), from `push_base` on in the order of `buffers`. With `uniform` false the shader reads its 64-bit address there. With `uniform` true (only when asked for in `Options`, and possible) the shader reads it as a uniform block at set S, binding 64 + index, and leaves the slot alone. Several uniform variables may share that binding: they are views of the same bytes.
+- Textures and samplers are separate, in set S: bindings count from 0, textures first (an array of textures is one binding), then samplers.
+- Varyings keep Metal's `user(locnN)` as location N. Other names get a place from their text: the same for the same name in every shader of a library, and across libraries unless two names of one library want the same place.
+- Compute: Metal names the threadgroup size at dispatch, so it is given with the specialization constants 0, 1 and 2 (x, y, z). `local` is the size the shader itself demands, or zeros if it leaves it open.
+- y points up in Metal's clip space: the caller uses a negative viewport. Depth is 0..1 in both.
+- `half` is calculated in 32 bits (memory keeps 16): desktop cards gain nothing from 16-bit registers.
+
+### `mac/cxx/mod.rs`
+
+How it is built:
+
+- `symbols! { list; "mangled" | "other name" fn name(..) -> .. { .. } }` makes functions and the `list` that offers them.
+- Vtables and type descriptions are plain statics (`Shared<[Pointer; N]>`), ready before anything runs.
+- A C++ exception thrown here (`except::throw_*`) unwinds through our own Rust frames without running their destructors: hold no lock and no Rust-owned memory when calling something that may throw. `except::attempt` catches.
