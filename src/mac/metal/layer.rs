@@ -26,8 +26,21 @@ impl Drop for Surf {
     }
 }
 
+const NO_SUCH_EXTENSION: i32 = -7;
+
+pub fn driver_knows_this_desktop() -> bool {
+    vk::has(if x11::on().is_some() {
+        "CreateXlibSurfaceKHR"
+    } else {
+        "CreateWaylandSurfaceKHR"
+    })
+}
+
 impl Surf {
     unsafe fn new(area: appkit::Surface) -> Result<Surf, i32> {
+        if !driver_knows_this_desktop() {
+            return Err(NO_SUCH_EXTENSION);
+        }
         let (inst, mut surface) = (gpu().inst, 0);
         let on_x11 = x11::on().is_some();
         let result = if on_x11 {

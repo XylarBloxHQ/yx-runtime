@@ -1,6 +1,7 @@
 use super::desc::*;
 use super::resource::*;
 use super::*;
+use crate::mac::appkit::ui;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -167,6 +168,9 @@ unsafe fn open() -> Option<Gpu> {
         Ok(inst) => inst,
         Err(why) => return no(&why),
     };
+    if ui::x11::on().is_some() && !layer::driver_knows_this_desktop() {
+        return no("this graphics driver was made without X11");
+    }
     'card: for (phys, physical_device_properties) in usable_cards(inst) {
         let mut n = 0;
         vk::EnumerateDeviceExtensionProperties(phys, 0, &mut n, std::ptr::null_mut());

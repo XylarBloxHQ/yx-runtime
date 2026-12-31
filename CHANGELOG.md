@@ -1,5 +1,9 @@
 # Changes
 
+## Next version
+
+- On an X11 desktop with a graphics driver that was made without X11, yx says so instead of crashing.
+
 ## 0.1.2 (31 December 2026)
 
 **New**
