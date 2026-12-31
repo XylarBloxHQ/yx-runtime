@@ -1017,15 +1017,11 @@ unsafe extern "C" fn collate<T: Letter>(
     }
 }
 
-unsafe extern "C" fn transform<T: Letter>(
-    string: *mut Str<T>,
-    _f: usize,
-    a: *const T,
-    e: *const T,
-) -> *mut Str<T> {
-    let s = range(a, e);
-    Str::init(string, s.as_ptr(), s.len());
-    string
+unsafe extern "C" fn transform<T: Letter>(_f: usize, a: *const T, e: *const T) -> Str<T> {
+    let text = range(a, e);
+    let mut copy = Str::EMPTY;
+    Str::init(&mut copy, text.as_ptr(), text.len());
+    copy
 }
 
 unsafe extern "C" fn hash<T: Letter>(_f: usize, a: *const T, e: *const T) -> i64 {
