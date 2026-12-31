@@ -38,7 +38,7 @@ fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.s
 > [!WARNING]
 > **yx is young.** Real games have so far been played with it on one PC, with an NVIDIA card and Wayland. Everything else has only been tried by machines:
 > - **AMD and Intel cards:** never on a real one. AMD's driver was only watched while it prepared the pictures.
-> - **ARM and FreeBSD:** Roblox starts and shows its sign-in page, on servers and virtual machines without a graphics card.
+> - **ARM and FreeBSD:** Roblox starts and shows its sign-in page, on servers and virtual machines without a graphics card. Sound and gamepads on FreeBSD were tested with invented devices.
 > - **Macs:** the launcher works, with a stand-in for Roblox.
 > - **Laptops:** battery and heat were stand-ins too.
 > - **Voice chat:** works with a test program, never tried in a real voice chat.
@@ -120,7 +120,10 @@ For macOS 11 or newer, on Intel and Apple's own chips. It puts yx into your Appl
 fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.sh | sh
 ```
 
-For FreeBSD 14.5, 15 and newer on a 64-bit PC. yx is a FreeBSD program there, with code of its own for threads, timers, sound, controllers and the rest of the system. FreeBSD's support for Linux programs, which yx 0.1.3 needed, can stay off. The line installs the packages yx needs, asks for a password for that, and tells you if the driver of your graphics card is missing. Windows programs only run on Linux.
+For FreeBSD 14.5, 15 and newer on a 64-bit PC. yx is a FreeBSD program there, with code of its own for threads, timers, sound, controllers and the rest of the system. FreeBSD's support for Linux programs, which yx 0.1.3 needed, can stay off. The line installs the packages yx needs, asks for a password for that, and tells you if the driver of your graphics card is missing. On a bare system the packages are a download of about 600 MB. Windows programs only run on Linux.
+
+- **Graphics card and gamepads:** your user has to be in the group `video`: `pw groupmod video -m NAME` as root. The installer adds a small rule that opens gamepads, and nothing else, to that group.
+- **You have yx 0.1.3 there?** Use the line once more. It takes yx's Linux libraries away and names the command that turns the layer for Linux programs off.
 
 ### NixOS
 

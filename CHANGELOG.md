@@ -22,7 +22,7 @@ The biggest update so far, for every kind of PC.
 - **Voice chat.** Roblox may listen after you have allowed it: yx asks once, and the answer can be changed under Online. Until then, Roblox hears silence. Works with PipeWire and ALSA. Tested with a test program, not yet in a real voice chat.
 - **16 more languages.** yx speaks the language of your system, or the one you choose, and Roblox gets the language of your system.
 - **Near servers before the game connects.** yx knows how far a server is before Roblox connects to it, so finding a near one takes half a second for each try, up to six. It used to take some seconds and was off at first; now it is on. It never moves you when you follow a friend, join a party, a private server or a certain server.
-- **A real FreeBSD version.** yx is a FreeBSD program there now, with code of its own for the parts of the system, instead of a Linux program in FreeBSD's layer for those. A yx 0.1.3 on FreeBSD changes over to it by itself.
+- **A real FreeBSD version.** yx is a FreeBSD program there now, with code of its own for the parts of the system, instead of a Linux program in FreeBSD's layer for those. To change over from yx 0.1.3, use the install line once more.
 
 **Faster**
 

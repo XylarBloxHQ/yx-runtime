@@ -15,7 +15,9 @@ The code has no comments. This is what is worth knowing before changing a file; 
 | `json.rs` | A small JSON reader for the answers of servers that yx itself asks for, and for the note that says which VR software is in use. Programs get `mac/net/json.rs`. |
 | `order.rs` | The memory orders for atomics. Mac programs for Intel expect that processor's strict order of writes. On ARM, "relaxed" is therefore the strictest one everywhere, so nothing depends on somebody remembering it. |
 | `sys/mod.rs` | The system calls that every part shares, declared by hand: what Linux and FreeBSD have in common, bells (eventfd), timers and waiting on an address. It takes the rest from one of the next two. |
-| `sys/linux.rs`, `sys/freebsd.rs` | The same names in both: numbers, layouts and functions that differ, such as epoll and kqueue behind one `Queue`, locks between threads, the stack of a thread, large pages and processor cores. Also the versions for Linux kernels that lack a call. Code outside of `sys` and `mac/host` should never ask which system it is. |
+| `sys/linux/`, `sys/freebsd/` | The same names in both: numbers, layouts and functions that differ, such as epoll and kqueue behind one `Queue`, locks between threads, the stack of a thread, large pages and processor cores. Also the versions for Linux kernels that lack a call. Code outside of `sys` and `mac/host` should never ask which system it is. |
+| `sys/facts.rs`, `sys/linux/facts.rs`, `sys/freebsd/facts.rs` | What the system knows about programs, threads, memory and the processor, in one form for both: from `/proc` on Linux, from sysctl on FreeBSD. |
+| `sys/stand_in.rs` | Functions that Rust's standard library or Linux's C library has under another name than FreeBSD's. Only in the FreeBSD build. |
 | `sys/mail.rs` | Messages with files attached to them, and who is at the other end of a socket. Wayland, ports and D-Bus use it. |
 | `util.rs` | Strings, raw memory access and the table macro for Windows functions. |
 | `net/curl.rs` | HTTP through the system's libcurl, loaded when first needed. One thread moves everything: it sleeps in curl_multi_poll while nothing happens and ends after two quiet minutes. Certificates are always checked. |
@@ -24,7 +26,7 @@ The code has no comments. This is what is worth knowing before changing a file; 
 | `graphics/pen.rs` | A pen that thinks in points, for the launcher and the pages yx draws itself. Text is planned for Liberation Sans; wider fonts are made smaller, so it fits with any. |
 | `words/mod.rs`, `words/*.txt` | The texts that people read, in every language, see [A new language](#a-new-language). `say!("… {}", value)` takes a text by its English words and puts the values in. The choice comes from the settings (`YX_LANGUAGE` for a program that runs), otherwise from the system. A language whose letters no installed font has is not chosen by itself: yx draws its text without shaping, one letter after another, so Arabic, Hindi or Thai would come out wrong and are not there. Chinese and Japanese lines may break between any two letters. |
 | `heat.rs` | Whether the processor or the graphics card is being slowed down because of heat, from the kernel's counters and temperatures and from NVIDIA's own library. The log gets the share of time, and `picked.rs` and `tips.rs` make something of it. |
-| `power.rs` | Whether the PC has a battery and whether it runs down, from `/sys/class/power_supply` or from FreeBSD's kernel. `YX_SUPPLIES` names another folder for tests. |
+| `power.rs` | Whether the PC has a battery and whether it runs down, from `/sys/class/power_supply` or from FreeBSD's kernel (`power/freebsd.rs`). `YX_SUPPLIES` names another folder for tests. |
 | `graphics/codec.rs` | Picture files. PNG is read and written here; JPEG and WebP go through the system's libraries when they are installed. |
 | `graphics/font/mod.rs` | Letters: FreeType on Linux, CoreText on a Mac. |
 | `graphics/font/freetype.rs` | Letters through the system's FreeType, with fontconfig to find the files. Loaded when text is first drawn. After the desktop's own choice come well-known families, because some systems answer "sans-serif" with a typewriter font. |
@@ -78,7 +80,9 @@ The code has no comments. This is what is worth knowing before changing a file; 
 | `launcher/renew.rs` | yx updates itself: asks GitHub for the newest release at most every few hours, takes the program for this system, compares its checksum, starts it once to see that it runs, and only then puts it in the place of the old one. Only for a yx that came from a release: packages and builds of one's own are left alone. |
 | `launcher/report.rs` | `yx report`: versions, system, card, settings, what was picked, tips and the end of the log, with addresses, links, names and long numbers blanked out. |
 | `launcher/sha256.rs` | The checksum of a file. |
-| `launcher/linux/`, `launcher/macos/` | What differs between the systems, with the same functions in both: `pane` (the window and its input), `player` (starting and ending Roblox), `desk` (menu and Play links), `hardware`, `check`, `report`, `program` (putting a new yx in place). |
+| `launcher/linux/`, `launcher/macos/` | What differs between the systems, with the same functions in both: `pane` (the window and its input), `player` (starting and ending Roblox), `desk` (menu and Play links), `hardware`, `check`, `report`, `program` (putting a new yx in place). FreeBSD uses the folder `linux`, too, with answers of its own in `linux/freebsd.rs`. |
+| `launcher/linux/cards.rs` | Which of several graphics cards is the strong one, by its slot, and what OpenGL has to be told to take it. Also whether a screen hangs on the weaker one. |
+| `launcher/typical.rs` | Only a test: 17 typical PCs, from an office PC without Vulkan to a gaming PC with 240 Hz, and what every mode picks for them. Look here first after a change to `auto.rs` or `picked.rs`. How fast their cards are is an estimate. |
 | `launcher/macos/bundle.rs`, `launcher/macos/test_events.rs` | The app that yx is on a Mac, and clicks from a pipe for the tests there. |
 
 ## Mac runtime
@@ -260,7 +264,8 @@ Roblox's Mac app has no VR code, so it cannot draw a world for two eyes. yx show
 | `mac/audio/convert.rs` | AudioConverter for uncompressed sound: sample type, channels and sample rate. Compressed formats are reported as not supported. |
 | `mac/audio/hal.rs` | CoreAudio devices with their properties and callbacks, and the output AudioUnit |
 | `mac/audio/pipewire.rs` | Talks to PipeWire through libpipewire: which devices exist, which one is the default, and streams. Everything is told to us by events, so nothing runs while nothing changes. Structures follow the public headers (libpipewire 0.3). |
-| `mac/audio/stream.rs` | One running sound stream: calls the program for a fixed number of frames each time and hands the result to the system, which may want another amount. Recording goes the other way round; without a yes for the microphone it records silence. Ends in PipeWire, ALSA, a file or nowhere. |
+| `mac/audio/stream.rs` | One running sound stream: calls the program for a fixed number of frames each time and hands the result to the system, which may want another amount. Recording goes the other way round; without a yes for the microphone it records silence. Ends in PipeWire, ALSA, OSS, a file or nowhere. |
+| `mac/audio/alsa.rs`, `mac/audio/oss.rs` | Sound without PipeWire: ALSA on Linux, and OSS on FreeBSD, where a sound device is a file that is read and written. |
 
 ## Video
 
@@ -297,7 +302,7 @@ Roblox's Mac app has no VR code, so it cannot draw a world for two eyes. yx show
 | `mac/iokit/ff.rs` | ForceFeedback: effects of joysticks and wheels, handed to the kernel. Not tried with a real device yet. |
 | `mac/iokit/gc.rs` | GameController: controllers whose Linux driver knows the layout (Xbox, PlayStation, Switch and compatible), and CoreHaptics for their two motors. Programs may ask for values at any time, or leave a block that is called on the main queue after a change. |
 | `mac/iokit/hid.rs` | HID manager, devices, elements and values for joysticks and controllers. Values come from the kernel's input events, raw reports from hidraw, which only opens if the user has the right to it. Callbacks run on the run loop the program chose. |
-| `mac/iokit/pads.rs` | Game controllers of the PC: what is plugged in (/sys/class/input), what is pressed (/dev/input), rumble. One thread sleeps until a controller sends something or a file appears in /dev/input. It starts when a program first asks. Nothing is grabbed, and mice and keyboards are never opened. YX_INPUT names a folder with recorded "sys" and "dev" for tests. The controllers of a VR headset come from `mac/vr` and are kept apart (`worn`). |
+| `mac/iokit/pads.rs`, `pads/linux.rs`, `pads/freebsd.rs` | Game controllers of the PC: what is plugged in (/sys/class/input, on FreeBSD the devices themselves), what is pressed (/dev/input), rumble. One thread sleeps until a controller sends something or a file appears in /dev/input. It starts when a program first asks. Nothing is grabbed, and mice and keyboards are never opened. YX_INPUT names a folder with recorded "sys" and "dev" for tests. The controllers of a VR headset come from `mac/vr` and are kept apart (`worn`). |
 
 ## C++ library
 
