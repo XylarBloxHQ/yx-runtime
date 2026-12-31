@@ -223,6 +223,7 @@ struct Gpu {
     limits: vk::PhysicalDeviceLimits,
     memory: vk::PhysicalDeviceMemoryProperties,
     vram: u64,
+    shares_memory: bool,
     bar: bool,
     pools: [Mutex<memory::Pool>; 6],
     heaps: resource::Heaps,
@@ -241,6 +242,7 @@ struct Has {
     null: bool,
     d24s8: bool,
     layouts: bool,
+    budget: bool,
 }
 
 unsafe impl Sync for Gpu {}

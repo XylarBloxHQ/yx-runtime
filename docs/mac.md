@@ -43,6 +43,7 @@ Build the test programs with `tests/mac/build.sh` (Windows ones: `tests/win/buil
 | `appkit.sh [appkit2]`, `gl.sh [gl] [audio] [pad]`, `glwin.sh`, `net.sh name...` | build and run the test programs for windows, OpenGL, sound, controllers, network, video and small frameworks |
 | `metal.sh [metalwin, metalbench]` | the Metal tests, with Vulkan's validation (`CHECK=0` leaves it out). A second run takes the shaders from the cache, with samplers in another order and without the validation, which once hid a crash |
 | `headset.sh` | VR, with a stand-in for the headset's software (`headset.c`, checked against the official OpenXR headers): which picture arrives, where the screen stands, controllers, vibration, a pause, and a headset that is suddenly gone. With `mesa` (see below) also with the headset on a second graphics card |
+| `metal.sh tape` with `SECONDS_EACH=n` | presses the engine from many threads at once: parallel encoders, chains over several command buffers, events between queues, resources changed or released right after a draw, dropped command buffers, windows resized and closed while drawing, and leaving in the middle |
 | `metal.sh layouts` with `YX_LAYOUTS=on` | pictures that are drawn on, read, copied and drawn on again, in every order |
 | `sharp.sh` | a program that draws at the size yx tells it, like Roblox: whole, on a desktop at 125 %, at 75 % with the counter, at 50 %, and changed while it runs. The picture must reach every edge of the screen |
 | `metal.sh frame` with `WIDTH HEIGHT SAMPLES FRAMES` | a frame like a game's, to look at what the driver makes of it |
@@ -112,6 +113,8 @@ Build the test programs with `tests/mac/build.sh` (Windows ones: `tests/win/buil
 | `YX_VK_SOFT=1` | allows drivers that draw in software |
 | `YX_VULKAN=1.3` | acts like a driver with Vulkan 1.3 |
 | `YX_HEAP=off`, `YX_BAR=off` | like a driver without descriptor heaps, like a PC without Resizable BAR |
+| `YX_CARD_MEMORY=MB` | like a card with only that much memory free |
+| `YX_SHARED_MEMORY=on` or `off` | like a graphics chip inside the processor, or like a card of its own |
 | `YX_LAYOUTS=on` or `off` | whether pictures change their layout (`track.rs`; off only for NVIDIA) |
 | `YX_TAPE=on` or `off` | whether another thread talks to the driver (`tape.rs`) |
 | `YX_PACE=off` | tells a program at once when a picture is finished. Without it the news comes just in time for the next picture (`pace.rs`): the same frame rate, but one or two pictures less delay when the card is the limit |

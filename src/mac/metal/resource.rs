@@ -51,7 +51,7 @@ pub unsafe fn new_buffer(len: usize, opts: usize) -> Id {
     if len == 0 {
         return 0;
     }
-    let two = opts >> 4 & 15 == 1 && !gpu().bar;
+    let two = opts >> 4 & 15 == 1 && !gpu().bar && !gpu().shares_memory;
     let k = if two { Kind::Device } else { kind(opts) };
     let Some(mem) = memory::buffer(k, len as u64, 256) else {
         return 0;

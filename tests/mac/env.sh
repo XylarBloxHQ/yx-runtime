@@ -11,6 +11,7 @@ MAC_FLAGS="-target $PROCESSOR-apple-macos11 -O2"
 OBJC_FLAGS="$MAC_FLAGS -fobjc-arc -fblocks -fobjc-exceptions -fexceptions"
 LINK_FLAGS="-arch $PROCESSOR -platform_version macos 11.0 11.0 -undefined dynamic_lookup"
 NO_SESSION_BUS=unix:path=/nonexistent
+export DBUS_SESSION_BUS_ADDRESS="$NO_SESSION_BUS"
 SCREEN=
 SCREEN_PID=
 export YX_TOOLS CLANG LLD
