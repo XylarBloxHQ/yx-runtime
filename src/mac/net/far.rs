@@ -145,14 +145,5 @@ pub unsafe fn got(a: usize, d: usize, count: usize) {
         "yx: this game server answers after {ms:.0} ms, the nearest of {places} Roblox locations \
          after {near:.0} ms"
     );
-    if ms >= 60.0 && ms >= near + 25.0 {
-        crate::mac::misc::tell(
-            "This server is far away",
-            &format!(
-                "It answers after {ms:.0} ms, your nearest Roblox location after {near:.0} ms. \
-                 Roblox picks the server; the game's page on roblox.com lists others under \
-                 Servers."
-            ),
-        );
-    }
+    super::near::measured(ms, near);
 }

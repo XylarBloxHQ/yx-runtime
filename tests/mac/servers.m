@@ -24,6 +24,15 @@ id objc_getClass(const char *);
 - (void)setCookie:(NSHTTPCookie *)c;
 @end
 
+@interface CookieStore : NSObject
+- (void)setCookie:(NSHTTPCookie *)c completionHandler:(void (^)(void))b;
+@end
+
+@interface DataStore : NSObject
++ (DataStore *)defaultDataStore;
+- (CookieStore *)httpCookieStore;
+@end
+
 @interface WebView : NSView
 - (id)loadRequest:(NSURLRequest *)r;
 - (void)setNavigationDelegate:(id)d;
@@ -77,6 +86,15 @@ static void visit(const char *address) {
     [sheet->web loadRequest:[NSURLRequest requestWithURL:u]];
 }
 
+static NSHTTPCookie *cookie(NSString *name) {
+    return [NSHTTPCookie cookieWithProperties:@{
+        @"Name" : name,
+        @"Value" : @"yes",
+        @"Domain" : @"127.0.0.1",
+        @"Path" : @"/"
+    }];
+}
+
 @implementation D
 
 - (void)application:(id)a openURLs:(NSArray *)l {
@@ -92,12 +110,10 @@ static void visit(const char *address) {
 }
 
 - (void)applicationDidFinishLaunching:(id)n {
-    [[NSHTTPCookieStorage sharedHTTPCookieStorage] setCookie:[NSHTTPCookie cookieWithProperties:@{
-        @"Name" : @"test-login",
-        @"Value" : @"yes",
-        @"Domain" : @"127.0.0.1",
-        @"Path" : @"/"
-    }]];
+    [[NSHTTPCookieStorage sharedHTTPCookieStorage] setCookie:cookie(@"test-login")];
+    [[[objc_getClass("WKWebsiteDataStore") defaultDataStore] httpCookieStore]
+                setCookie:cookie(@"test-page")
+        completionHandler:^{}];
     window = [[NSWindow alloc] initWithContentRect:R(0, 0, 900, 640)
                                          styleMask:15
                                            backing:2

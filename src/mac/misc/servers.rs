@@ -283,16 +283,6 @@ fn later(me: Id, round: usize, change: impl FnOnce(&mut Page) + Send + 'static) 
     });
 }
 
-fn best_first(mut servers: Vec<Server>) -> Vec<Server> {
-    servers.sort_by(|a, b| {
-        b.signal
-            .partial_cmp(&a.signal)
-            .unwrap()
-            .then(a.ping.total_cmp(&b.ping))
-    });
-    servers
-}
-
 unsafe fn look(me: Id) {
     let (universe, round) = {
         let mut page = page(me);
@@ -303,6 +293,7 @@ unsafe fn look(me: Id) {
     };
     redraw(me);
     objc_retain(me);
+    let cookies = super::web::cookies_around(me);
     std::thread::spawn(move || {
         let game = match games::game(universe) {
             Ok(game) => game,
@@ -314,10 +305,11 @@ unsafe fn look(me: Id) {
         };
         for (index, (kind, _)) in KINDS.into_iter().enumerate() {
             objc_retain(me);
+            let cookies = cookies.clone();
             std::thread::spawn(move || {
-                let part = match games::servers(game.place, kind) {
+                let part = match games::servers(game.place, kind, &cookies) {
                     Ok(list) if kind == Kind::Private => Part::Found(list),
-                    Ok(list) => Part::Found(best_first(list)),
+                    Ok(list) => Part::Found(games::best_first(list)),
                     Err(reason) => Part::Failed(reason),
                 };
                 later(me, round, move |page| page.parts[index] = part);
@@ -556,19 +548,6 @@ mod tests {
         assert_eq!(page.scroll, page.height() - 500.0);
         page.scroll_by(f64::MIN, 500.0);
         assert_eq!(page.scroll, 0.0);
-    }
-
-    #[test]
-    fn the_nearest_servers_come_first() {
-        use games::Signal::*;
-        let list = best_first(vec![
-            server("far", 40.0, Some(Low)),
-            server("slow", 90.0, Some(High)),
-            server("unknown", 10.0, None),
-            server("fast", 30.0, Some(High)),
-        ]);
-        let names: Vec<_> = list.iter().map(|server| server.name.as_str()).collect();
-        assert_eq!(names, ["fast", "slow", "far", "unknown"]);
     }
 
     #[test]

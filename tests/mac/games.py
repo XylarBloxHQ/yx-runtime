@@ -7,11 +7,11 @@ from urllib.parse import parse_qs, urlsplit
 
 UNIVERSE = "77"
 PLACE = 4242
-LOGIN = "test-login=yes"
+COOKIES = ["test-login=yes", "test-page=yes"]
 
 
 def private_servers(query, headers):
-    if LOGIN not in headers.get("Cookie", ""):
+    if any(cookie not in headers.get("Cookie", "") for cookie in COOKIES):
         return 401, {"errors": [{"code": 9002, "message": "Authentication token is missing"}]}
     owner = {"id": 5, "name": "builder", "displayName": "The Builder"}
     if query.get("exclusiveStartKeyCursor") == ["a+b="]:

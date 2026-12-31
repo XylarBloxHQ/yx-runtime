@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use super::*;
 use crate::mac::foundation::{array, error_with, items, mutable_array, url_text};
 use crate::mac::graphics::{Rect, Size};
+use crate::mac::net::cookies::{cookie_of, Cookie};
 use crate::mac::net::games::universe_of;
 use crate::msg;
 
@@ -74,6 +75,17 @@ unsafe fn listen(me: Id, ear: Id) {
         }
         set(me, "before", 0);
     }
+}
+
+pub unsafe fn cookies_around(view: Id) -> Vec<Cookie> {
+    let page = msg!(view, "superview", () -> Id);
+    let configuration = msg!(page, "configuration", () -> Id);
+    let store = msg!(configuration, "websiteDataStore", () -> Id);
+    let store = msg!(store, "httpCookieStore", () -> Id);
+    items(cookies(store))
+        .into_iter()
+        .map(|cookie| cookie_of(cookie).clone())
+        .collect()
 }
 
 pub unsafe fn close_around(view: Id) {

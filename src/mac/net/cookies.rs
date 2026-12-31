@@ -385,7 +385,7 @@ pub unsafe fn new_cookie(cookie: Cookie) -> Id {
     objc_autorelease(o)
 }
 
-unsafe fn cookie_of(o: Id) -> &'static Cookie {
+pub unsafe fn cookie_of(o: Id) -> &'static Cookie {
     ivars::<CookieVars>(o).0.get_or_init(Cookie::default)
 }
 

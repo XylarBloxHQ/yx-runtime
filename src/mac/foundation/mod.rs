@@ -73,7 +73,7 @@ mod array;
 mod bundle;
 mod charset;
 mod data;
-mod date;
+pub mod date;
 mod dict;
 mod events;
 mod exception;

@@ -6,6 +6,7 @@ pub mod games;
 pub mod json;
 pub mod keychain;
 pub mod links;
+pub mod near;
 pub mod session;
 pub mod stream;
 

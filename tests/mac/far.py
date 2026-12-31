@@ -15,11 +15,14 @@ def answer_late(server, delay):
     known = set()
     while True:
         data, sender = server.recvfrom(2000)
-        if sender not in known or delay < 0.02:
-            time.sleep(delay)
-        known.add(sender)
         if data.startswith(STUN_REQUEST):
             data = STUN_ANSWER + data[2:]
+        if delay == LOCATION_DELAY:
+            threading.Timer(delay, server.sendto, (data, sender)).start()
+            continue
+        if sender not in known:
+            time.sleep(delay)
+            known.add(sender)
         server.sendto(data, sender)
 
 
@@ -61,7 +64,8 @@ def check(path):
     sys.exit(not good)
 
 
-if sys.argv[1] == "serve":
-    serve()
-else:
-    check(sys.argv[2])
+if __name__ == "__main__":
+    if sys.argv[1] == "serve":
+        serve()
+    else:
+        check(sys.argv[2])

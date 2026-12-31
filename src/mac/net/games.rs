@@ -1,4 +1,4 @@
-use super::cookies;
+use super::cookies::{self, Cookie};
 use super::curl::{self, Failure};
 use crate::json::Json;
 
@@ -74,10 +74,6 @@ impl Server {
         }
     }
 
-    pub fn full(&self) -> bool {
-        self.room > 0 && self.playing >= self.room
-    }
-
     pub fn link(&self, place: u64) -> String {
         if self.code.is_empty() {
             format!("roblox://placeId={place}&gameInstanceId={}", self.id)
@@ -91,9 +87,14 @@ fn site() -> String {
     std::env::var("YX_GAMES").unwrap_or_else(|_| SITE.into())
 }
 
-fn ask(path: &str) -> Result<Json, String> {
+fn ask(path: &str, more: &[Cookie]) -> Result<Json, String> {
     let url = site() + path;
-    let known = unsafe { cookies::jar(cookies::shared()) }.matching(&url);
+    let mut known = unsafe { cookies::jar(cookies::shared()) }.matching(&url);
+    for cookie in more.iter().filter(|cookie| cookie.fits(&url)) {
+        if known.iter().all(|other| other.name != cookie.name) {
+            known.push(cookie.clone());
+        }
+    }
     let mut headers = vec![(
         "User-Agent".to_string(),
         concat!("yx/", env!("CARGO_PKG_VERSION")).to_string(),
@@ -117,7 +118,7 @@ fn ask(path: &str) -> Result<Json, String> {
 }
 
 pub fn game(universe: u64) -> Result<Game, String> {
-    let answer = ask(&format!("/v1/games?universeIds={universe}"))?;
+    let answer = ask(&format!("/v1/games?universeIds={universe}"), &[])?;
     match answer.get("data").list().first() {
         Some(game) if game.get("rootPlaceId").number() > 0.0 => Ok(Game {
             place: game.get("rootPlaceId").number() as u64,
@@ -127,7 +128,17 @@ pub fn game(universe: u64) -> Result<Game, String> {
     }
 }
 
-pub fn servers(place: u64, kind: Kind) -> Result<Vec<Server>, String> {
+pub fn best_first(mut servers: Vec<Server>) -> Vec<Server> {
+    servers.sort_by(|a, b| {
+        b.signal
+            .partial_cmp(&a.signal)
+            .unwrap()
+            .then(a.ping.total_cmp(&b.ping))
+    });
+    servers
+}
+
+pub fn servers(place: u64, kind: Kind, more: &[Cookie]) -> Result<Vec<Server>, String> {
     let (path, cursor) = match kind {
         Kind::Private => ("private-servers?", "exclusiveStartKeyCursor"),
         Kind::Friends => ("servers/Friend?limit=25", "cursor"),
@@ -137,7 +148,7 @@ pub fn servers(place: u64, kind: Kind) -> Result<Vec<Server>, String> {
         ),
     };
     let path = format!("/v1/games/{place}/{path}");
-    let mut answer = ask(&path)?;
+    let mut answer = ask(&path, more)?;
     let mut servers = vec![];
     for page in 1.. {
         servers.extend(answer.get("data").list().iter().map(Server::read));
@@ -146,7 +157,7 @@ pub fn servers(place: u64, kind: Kind) -> Result<Vec<Server>, String> {
             break;
         }
         let mark = next.replace('+', "%2B").replace('=', "%3D");
-        match ask(&format!("{path}&{cursor}={mark}")) {
+        match ask(&format!("{path}&{cursor}={mark}"), more) {
             Ok(more) => answer = more,
             Err(_) => break,
         }
@@ -206,9 +217,30 @@ mod tests {
             ("Mine", "Me")
         );
         assert_eq!(private.link(7), "roblox://placeId=7&accessCode=11-22");
-        assert!(!private.full() && public.full());
         assert_eq!(public.link(7), "roblox://placeId=7&gameInstanceId=aa-bb");
         assert_eq!(public.people, ["friend"]);
         assert_eq!((public.ping, public.signal), (45.0, Some(Signal::High)));
+    }
+
+    #[test]
+    fn good_connections_come_first() {
+        use Signal::*;
+        let list = [
+            ("far", 40.0, Some(Low)),
+            ("slow", 90.0, Some(High)),
+            ("unknown", 10.0, None),
+            ("fast", 30.0, Some(High)),
+        ];
+        let list = best_first(
+            list.map(|(name, ping, signal)| Server {
+                name: name.into(),
+                ping,
+                signal,
+                ..Server::default()
+            })
+            .to_vec(),
+        );
+        let names: Vec<_> = list.iter().map(|server| server.name.as_str()).collect();
+        assert_eq!(names, ["fast", "slow", "far", "unknown"]);
     }
 }
