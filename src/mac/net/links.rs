@@ -6,16 +6,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use super::cookies::dict;
 use super::{on_queue, on_run_loop};
+use crate::mac::host::links;
 use crate::mac::objc::*;
 use crate::util::*;
-use crate::{call_block, msg, sys};
-
-extern "C" {
-    fn socket(a: i32, b: i32, c: i32) -> i32;
-    fn bind(f: i32, a: *const u32, n: u32) -> i32;
-    fn recv(f: i32, b: *mut u8, n: usize, g: i32) -> isize;
-    fn send(f: i32, b: *const u8, n: usize, g: i32) -> isize;
-}
+use crate::{call_block, msg};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -58,175 +52,16 @@ impl Net {
     }
 }
 
-struct Kernel(i32);
-
-impl Drop for Kernel {
-    fn drop(&mut self) {
-        unsafe {
-            sys::close(self.0);
-        }
-    }
-}
-
-fn open(groups: u32) -> Option<Kernel> {
-    unsafe {
-        let f = socket(16, 3 | 0x80000, 0);
-        if f < 0 {
-            return None;
-        }
-        let kernel = Kernel(f);
-        let a = [16u32, 0, groups];
-        if bind(f, a.as_ptr(), 12) == 0 {
-            Some(kernel)
-        } else {
-            None
-        }
-    }
-}
-
-fn attrs(mut bytes: &[u8]) -> Vec<(u16, &[u8])> {
-    let mut list = vec![];
-    while bytes.len() >= 4 {
-        let n = u16::from_le_bytes([bytes[0], bytes[1]]) as usize;
-        if n < 4 || n > bytes.len() {
-            break;
-        }
-        list.push((
-            u16::from_le_bytes([bytes[2], bytes[3]]) & 0x3fff,
-            &bytes[4..n],
-        ));
-        bytes = &bytes[(n + 3 & !3).min(bytes.len())..];
-    }
-    list
-}
-
-fn ask(kernel: &Kernel, kind: u16, all: bool, body: &[u8]) -> Option<Vec<(u16, Vec<u8>)>> {
-    let mut bytes = ((16 + body.len()) as u32).to_le_bytes().to_vec();
-    bytes.extend(kind.to_le_bytes());
-    bytes.extend((if all { 0x301u16 } else { 1 }).to_le_bytes());
-    bytes.extend([1, 0, 0, 0, 0, 0, 0, 0]);
-    bytes.extend(body);
-    let mut list = vec![];
-    let mut data = vec![0u8; 32768];
-    unsafe {
-        if send(kernel.0, bytes.as_ptr(), bytes.len(), 0) < 0 {
-            return None;
-        }
-        loop {
-            let count = recv(kernel.0, data.as_mut_ptr(), data.len(), 0);
-            if count <= 0 {
-                return None;
-            }
-            let mut r = &data[..count as usize];
-            while r.len() >= 16 {
-                let l = u32::from_le_bytes(r[..4].try_into().unwrap()) as usize;
-                let t = u16::from_le_bytes([r[4], r[5]]);
-                if l < 16 || l > r.len() {
-                    break;
-                }
-                match t {
-                    3 => return Some(list),
-                    2 => {
-                        return if r.get(16..20) == Some(&[0; 4]) {
-                            Some(list)
-                        } else {
-                            None
-                        }
-                    }
-                    _ => list.push((t, r[16..l].to_vec())),
-                }
-                r = &r[(l + 3 & !3).min(r.len())..];
-            }
-            if !all {
-                return Some(list);
-            }
-        }
-    }
-}
-
-fn number(b: &[u8]) -> u32 {
-    b.get(..4)
-        .map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()))
-}
-
-fn address(bytes: &[u8]) -> Option<IpAddr> {
-    match bytes.len() {
-        4 => Some(Ipv4Addr::from(<[u8; 4]>::try_from(bytes).unwrap()).into()),
-        16 => Some(Ipv6Addr::from(<[u8; 16]>::try_from(bytes).unwrap()).into()),
-        _ => None,
-    }
-}
-
-fn kind(name: &str, hw: u16) -> Kind {
-    let path = std::path::Path::new("/sys/class/net").join(name);
-    if hw == 772 {
-        Kind::Loop
-    } else if path.join("wireless").exists() || path.join("phy80211").exists() {
-        Kind::Wifi
-    } else if std::fs::read_to_string(path.join("uevent")).is_ok_and(|t| t.contains("DEVTYPE=wwan"))
-    {
-        Kind::Mobile
-    } else if hw == 1 && path.join("device").exists() {
-        Kind::Cable
-    } else {
-        Kind::Other
-    }
-}
-
-fn route(kernel: &Kernel, to: IpAddr) -> Option<(u32, Option<IpAddr>, u8)> {
-    let (f, bytes) = match to {
-        IpAddr::V4(a) => (2u8, a.octets().to_vec()),
-        IpAddr::V6(a) => (10, a.octets().to_vec()),
-    };
-    let mut data = vec![f, bytes.len() as u8 * 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    data.extend((bytes.len() as u16 + 4).to_le_bytes());
-    data.extend([1, 0]);
-    data.extend(bytes);
-    let r = ask(kernel, 26, false, &data)?;
-    let b = &r.iter().find(|x| x.0 == 24)?.1;
-    let t = *b.get(7)?;
-    if t != 1 && t != 2 {
-        return None;
-    }
-    let l = attrs(b.get(12..)?);
-    let get = |n: u16| l.iter().find(|a| a.0 == n).map(|a| a.1);
-    Some((number(get(4)?), get(5).and_then(address), t))
-}
-
 pub fn look() -> Net {
-    let Some(kernel) = open(0) else {
-        return Net::default();
+    let way = |to: IpAddr| {
+        let road = links::road_to(to).filter(|road| !road.is_local)?;
+        Some((road.link, road.through))
     };
-    let links = ask(&kernel, 18, true, &[0; 16])
-        .unwrap_or_default()
-        .iter()
-        .filter(|x| x.0 == 16 && x.1.len() >= 16)
-        .filter_map(|(_, bytes)| {
-            let (hw, index, flags) = (
-                u16::from_le_bytes([bytes[2], bytes[3]]),
-                number(&bytes[4..]),
-                number(&bytes[8..]),
-            );
-            let list = attrs(&bytes[16..]);
-            let data = list.iter().find(|a| a.0 == 3)?.1;
-            let name = String::from_utf8_lossy(data)
-                .trim_end_matches('\0')
-                .to_string();
-            Some(Link {
-                index,
-                kind: kind(&name, hw),
-                name,
-                up: flags & 0x10041 == 0x10041,
-            })
-        })
-        .collect();
-
-    let way = |a: IpAddr| route(&kernel, a).filter(|r| r.2 == 1).map(|r| (r.0, r.1));
-    let (v4, v6) = (
-        way(Ipv4Addr::new(1, 1, 1, 1).into()),
-        way("2606:4700:4700::1111".parse::<Ipv6Addr>().unwrap().into()),
-    );
-    Net { links, v4, v6 }
+    Net {
+        links: links::all(),
+        v4: way(Ipv4Addr::new(1, 1, 1, 1).into()),
+        v6: way("2606:4700:4700::1111".parse::<Ipv6Addr>().unwrap().into()),
+    }
 }
 
 type Watcher = Arc<dyn Fn(&Net) + Send + Sync>;
@@ -239,7 +74,7 @@ pub fn watch(f: impl Fn(&Net) + Send + Sync + 'static) -> u64 {
     WATCH.lock().unwrap().push((id, Arc::new(f)));
     static ON: std::sync::Once = std::sync::Once::new();
     ON.call_once(|| {
-        let Some(kernel) = open(0x1 | 0x10 | 0x40 | 0x100 | 0x400) else {
+        let Some(news) = links::News::open() else {
             return;
         };
         let mut last = look();
@@ -248,15 +83,9 @@ pub fn watch(f: impl Fn(&Net) + Send + Sync + 'static) -> u64 {
             .stack_size(256 << 10)
             .spawn(move || unsafe {
                 crate::mac::system::thread_start();
-                let mut bytes = vec![0u8; 16384];
-                loop {
-                    let n = recv(kernel.0, bytes.as_mut_ptr(), bytes.len(), 0);
-                    if n < 0 && ![4, 105].contains(&sys::errno()) {
-                        return;
-                    }
-
+                while news.wait() {
                     std::thread::sleep(std::time::Duration::from_millis(150));
-                    while recv(kernel.0, bytes.as_mut_ptr(), bytes.len(), 0x40) > 0 {}
+                    news.skip_the_rest();
                     let new = look();
                     if new == last {
                         continue;
@@ -359,9 +188,9 @@ fn flags(to: IpAddr) -> u32 {
     if to.is_unspecified() {
         return if look().online() { 2 } else { 0 };
     }
-    match open(0).and_then(|k| route(&k, to)) {
-        Some((_, _, 2)) => 0x1_0002,
-        Some((_, None, _)) => 0x2_0002,
+    match links::road_to(to) {
+        Some(road) if road.is_local => 0x1_0002,
+        Some(road) if road.through.is_none() => 0x2_0002,
         Some(_) => 2,
         None => 0,
     }
@@ -485,8 +314,8 @@ unsafe fn mac_address(a: *const u8) -> Option<IpAddr> {
         return None;
     }
     match *a.add(1) {
-        2 => address(std::slice::from_raw_parts(a.add(4), 4)),
-        30 => address(std::slice::from_raw_parts(a.add(8), 16)),
+        2 => Some(Ipv4Addr::from(read_at::<[u8; 4]>(a as usize + 4)).into()),
+        30 => Some(Ipv6Addr::from(read_at::<[u8; 16]>(a as usize + 8)).into()),
         _ => None,
     }
 }
@@ -847,7 +676,7 @@ mod tests {
         assert!(n
             .links
             .iter()
-            .any(|l| l.name == "lo" && l.kind == Kind::Loop));
+            .any(|l| l.name.starts_with("lo") && l.kind == Kind::Loop));
         let r = std::process::Command::new("ip")
             .args(["route", "get", "1.1.1.1"])
             .output()

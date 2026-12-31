@@ -176,10 +176,7 @@ fn order(a: &[u8], b: &[u8]) -> Ordering {
 }
 
 unsafe fn to_mac(e: i32) -> i32 {
-    extern "C" {
-        fn __errno_location() -> *mut i32;
-    }
-    *__errno_location() = e;
+    *crate::mac::host::place_of_the_error() = e;
     *crate::mac::system::__error()
 }
 

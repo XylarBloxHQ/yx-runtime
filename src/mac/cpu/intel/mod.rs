@@ -5,8 +5,11 @@ pub mod caller;
 pub mod clock;
 pub mod crash;
 pub mod facts;
+#[cfg(target_os = "freebsd")]
+pub mod freebsd;
 pub mod jump;
 pub mod leave;
+#[cfg(target_os = "linux")]
 pub mod linux;
 pub mod long;
 pub mod message;
@@ -17,6 +20,11 @@ pub mod stubs;
 pub mod trace;
 mod tries;
 pub mod unwind;
+
+#[cfg(target_os = "freebsd")]
+use freebsd as context;
+#[cfg(target_os = "linux")]
+use linux as context;
 
 pub const NAME: &str = "x86_64";
 pub const MAC_PROCESSOR: usize = 0x0100_0007;

@@ -9,6 +9,7 @@ use std::sync::{Mutex, OnceLock};
 
 use super::kq;
 use crate::mac;
+use crate::mac::host::{self, Direct, Disk, Mount, Passwd, Terminal, EMPTY_PASSWD};
 use crate::mac::system::{self, fail, folder_fd, put_stat};
 use crate::sys;
 use crate::util::*;
@@ -16,45 +17,27 @@ use crate::util::*;
 mod c {
     use std::ffi::c_int;
 
+    use crate::mac::host::Passwd;
+
     extern "C" {
         pub fn fchmodat(d: c_int, p: *const u8, m: u32, f: c_int) -> c_int;
         pub fn fchownat(d: c_int, p: *const u8, u: u32, g: u32, f: c_int) -> c_int;
         pub fn mkdirat(d: c_int, p: *const u8, m: u32) -> c_int;
-        pub fn renameat2(d: c_int, p: *const u8, e: c_int, q: *const u8, f: u32) -> c_int;
         pub fn faccessat(d: c_int, p: *const u8, m: c_int, f: c_int) -> c_int;
         pub fn readlinkat(d: c_int, p: *const u8, b: usize, n: usize) -> isize;
-        pub fn statfs(p: *const u8, b: *mut [i64; 15]) -> c_int;
-        pub fn fstatfs(f: c_int, b: *mut [i64; 15]) -> c_int;
         pub fn utimes(p: *const u8, t: *const [i64; 4]) -> c_int;
         pub fn lutimes(p: *const u8, t: *const [i64; 4]) -> c_int;
         pub fn futimes(f: c_int, t: *const [i64; 4]) -> c_int;
         pub fn ioctl(f: c_int, r: usize, a: usize) -> c_int;
-        pub fn tcgetattr(f: c_int, t: *mut [u32; 16]) -> c_int;
-        pub fn tcsetattr(f: c_int, a: c_int, t: *const [u32; 16]) -> c_int;
         pub fn getrlimit(r: c_int, l: *mut [u64; 2]) -> c_int;
         pub fn setrlimit(r: c_int, l: *const [u64; 2]) -> c_int;
         pub fn getenv(n: *const u8) -> usize;
         pub fn getuid() -> u32;
-        pub fn getpwuid_r(u: u32, p: *mut [usize; 6], b: usize, n: usize, r: *mut usize) -> c_int;
+        pub fn getpwuid_r(u: u32, p: *mut Passwd, b: usize, n: usize, r: *mut usize) -> c_int;
 
-        pub fn getpwnam_r(
-            u: *const u8,
-            p: *mut [usize; 6],
-            b: usize,
-            n: usize,
-            r: *mut usize,
-        ) -> c_int;
+        pub fn getpwnam_r(u: *const u8, p: *mut Passwd, b: usize, n: usize, r: *mut usize)
+            -> c_int;
 
-        pub fn getxattr(p: *const u8, n: *const u8, v: usize, s: usize) -> isize;
-        pub fn lgetxattr(p: *const u8, n: *const u8, v: usize, s: usize) -> isize;
-        pub fn fgetxattr(f: c_int, n: *const u8, v: usize, s: usize) -> isize;
-        pub fn setxattr(p: *const u8, n: *const u8, v: usize, s: usize, f: c_int) -> c_int;
-        pub fn lsetxattr(p: *const u8, n: *const u8, v: usize, s: usize, f: c_int) -> c_int;
-        pub fn fsetxattr(d: c_int, n: *const u8, v: usize, s: usize, f: c_int) -> c_int;
-        pub fn removexattr(p: *const u8, n: *const u8) -> c_int;
-        pub fn lremovexattr(p: *const u8, n: *const u8) -> c_int;
-        pub fn fremovexattr(f: c_int, n: *const u8) -> c_int;
-        pub fn listxattr(p: *const u8, b: *mut u8, n: usize) -> isize;
         pub fn msync(a: usize, n: usize, f: c_int) -> c_int;
         pub fn mlock(a: usize, n: usize) -> c_int;
         pub fn sem_open(n: *const u8, f: c_int, m: u32, v: u32) -> usize;
@@ -63,94 +46,6 @@ mod c {
         pub fn shm_unlink(n: *const u8) -> c_int;
         pub fn gettimeofday(t: *mut [i64; 2], z: usize) -> c_int;
     }
-}
-
-fn bits(value: u64, t: &[(u64, u64)], back: bool) -> u64 {
-    t.iter()
-        .map(|(m, l)| if back { (l, m) } else { (m, l) })
-        .filter(|(a, _)| value & **a == **a)
-        .map(|(_, b)| *b)
-        .sum()
-}
-
-const IFLAG: &[(u64, u64)] = &[
-    (1, 1),
-    (2, 2),
-    (4, 4),
-    (8, 8),
-    (0x10, 0x10),
-    (0x20, 0x20),
-    (0x40, 0x40),
-    (0x80, 0x80),
-    (0x100, 0x100),
-    (0x200, 0x400),
-    (0x400, 0x1000),
-    (0x800, 0x800),
-    (0x2000, 0x2000),
-    (0x4000, 0x4000),
-];
-
-const OFLAG: &[(u64, u64)] = &[
-    (1, 1),
-    (2, 4),
-    (4, 0x1800),
-    (0x10, 8),
-    (0x20, 0x10),
-    (0x40, 0x20),
-];
-
-const CFLAG: &[(u64, u64)] = &[
-    (0x100, 0x10),
-    (0x200, 0x20),
-    (0x400, 0x40),
-    (0x800, 0x80),
-    (0x1000, 0x100),
-    (0x2000, 0x200),
-    (0x4000, 0x400),
-    (0x8000, 0x800),
-    (0x30000, 0x8000_0000),
-];
-
-const LFLAG: &[(u64, u64)] = &[
-    (1, 0x800),
-    (2, 0x10),
-    (4, 0x20),
-    (8, 8),
-    (0x10, 0x40),
-    (0x20, 0x400),
-    (0x40, 0x200),
-    (0x80, 1),
-    (0x100, 2),
-    (0x400, 0x8000),
-    (0x40_0000, 0x100),
-    (0x80_0000, 0x1000),
-    (0x2000_0000, 0x4000),
-    (0x8000_0000, 0x80),
-];
-
-const CC: &[(usize, usize)] = &[
-    (0, 4),
-    (1, 11),
-    (2, 16),
-    (3, 2),
-    (4, 14),
-    (5, 3),
-    (6, 12),
-    (8, 0),
-    (9, 1),
-    (10, 10),
-    (12, 8),
-    (13, 9),
-    (14, 15),
-    (15, 13),
-    (16, 6),
-    (17, 5),
-];
-
-fn limit(result: c_int) -> Option<c_int> {
-    [0, 1, 2, 3, 4, 9, 8, 6, 7]
-        .get((result & 0xfff) as usize)
-        .copied()
 }
 
 unsafe fn times(t: *const [i64; 4]) -> Option<[i64; 4]> {
@@ -162,29 +57,14 @@ fn ptr<T>(o: &Option<T>) -> *const T {
     o.as_ref().map_or(std::ptr::null(), |t| t)
 }
 
-unsafe fn put_passwd(list: &[usize; 6], o: usize) {
-    let home = if list[2] as u32 == c::getuid() {
-        home()
-    } else {
-        list[4]
-    };
-    for (k, v) in [
-        list[0],
-        list[1],
-        list[2],
-        0,
-        c"".as_ptr() as usize,
-        list[3],
-        home,
-        list[5],
-        0,
-        0,
-    ]
-    .iter()
-    .enumerate()
-    {
-        write_at(o + k * 8, *v);
+unsafe fn put_passwd(entry: &Passwd, o: usize) {
+    const USER: usize = 2;
+    const HOME: usize = 6;
+    let mut entry = host::passwd(entry);
+    if entry[USER] as u32 == c::getuid() {
+        entry[HOME] = home();
     }
+    write_at(o, entry);
 }
 
 fn home() -> usize {
@@ -193,66 +73,61 @@ fn home() -> usize {
         .as_ptr() as usize
 }
 
-unsafe fn attr(n: *const u8) -> CString {
-    CString::new(format!("user.{}", astr(n))).unwrap()
-}
-
-unsafe fn no_attr(result: isize) -> isize {
-    if result < 0 && sys::errno() == 61 {
-        fail(93);
-    }
-    result
-}
-
-fn mount(path: &str) -> (String, String, String) {
-    let real = std::fs::canonicalize(path).map_or(path.to_string(), |p| p.to_string_lossy().into());
-    let text = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
-    let mut best = ("/".to_string(), "unknown".to_string(), "none".to_string());
-    for line in text.lines() {
-        let Some((a, b)) = line.split_once(" - ") else {
-            continue;
-        };
-        let Some(message) = a.split(' ').nth(4) else {
-            continue;
-        };
-        let m = message.replace("\\040", " ");
-        let inside = m == "/" || real == m || real.starts_with(&format!("{m}/"));
-        if inside && m.len() >= best.0.len() {
-            let mut parts = b.split(' ');
-            best = (
-                m,
-                parts.next().unwrap_or("").into(),
-                parts.next().unwrap_or("").into(),
-            );
-        }
-    }
-    best
-}
-
-unsafe fn put_statfs(list: &[i64; 15], path: &str, pointer: usize) {
+unsafe fn put_statfs((disk, mount): (Disk, Mount), pointer: usize) {
+    const IN_THE_USUAL_WAY: u32 = 0x1000;
+    let Disk {
+        block, best_size, ..
+    } = disk;
     std::ptr::write_bytes(pointer as *mut u8, 0, 2168);
-    write_at(pointer, list[1] as u32);
-    write_at(pointer + 4, list[1] as i32);
-    for (k, v) in [list[2], list[3], list[4], list[5], list[6], list[7]]
-        .iter()
-        .enumerate()
-    {
-        write_at(pointer + 8 + k * 8, *v);
+    write_at(pointer, block);
+    write_at(pointer + 4, best_size);
+    write_at(pointer + 8, disk.blocks);
+    write_at(pointer + 48, disk.id);
+    write_at(pointer + 60, disk.kind);
+    write_at(pointer + 64, IN_THE_USUAL_WAY | disk.read_only as u32);
+    for (text, place, room) in [
+        (&mount.kind, 72, 16),
+        (&mount.folder, 88, 1024),
+        (&mount.from, 1112, 1024),
+    ] {
+        put_ansi(text, (pointer + place) as *mut u8, room);
     }
-    write_at(pointer + 60, list[0] as u32);
-    write_at(pointer + 64, 0x1000u32 | (list[10] & 1) as u32);
-    let (message, key, text) = mount(path);
-    put_ansi(&key[..key.len().min(15)], (pointer + 72) as *mut u8, 16);
-    put_ansi(
-        &message[..message.len().min(1023)],
-        (pointer + 88) as *mut u8,
-        1024,
-    );
-    put_ansi(
-        &text[..text.len().min(1023)],
-        (pointer + 1112) as *mut u8,
-        1024,
-    );
+}
+
+unsafe fn put_disk(place: Direct, to: usize) -> c_int {
+    match host::disk(place) {
+        Some(found) => {
+            put_statfs(found, to);
+            0
+        }
+        None => -1,
+    }
+}
+
+unsafe fn place_of(path: *const u8, flags: c_int) -> Direct {
+    const NOT_THROUGH_LINKS: c_int = 1;
+    if flags & NOT_THROUGH_LINKS != 0 {
+        Direct::Link(path)
+    } else {
+        Direct::Path(path)
+    }
+}
+
+unsafe fn put_names(names: Option<Vec<String>>, to: *mut u8, room: usize) -> isize {
+    const TOO_BIG: i32 = 34;
+    let Some(names) = names else { return -1 };
+    let bytes: Vec<u8> = names
+        .iter()
+        .flat_map(|name| name.bytes().chain([0]))
+        .collect();
+    if to.is_null() || room == 0 {
+        return bytes.len() as isize;
+    }
+    if room < bytes.len() {
+        return fail(TOO_BIG) as isize;
+    }
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
+    bytes.len() as isize
 }
 
 unsafe extern "C" fn readdir_r(d: usize, e: usize, r: *mut usize) -> c_int {
@@ -316,21 +191,11 @@ unsafe extern "C" fn alphasort(a: *const usize, b: *const usize) -> c_int {
 }
 
 unsafe extern "C" fn mac_statfs(p: *const u8, o: usize) -> c_int {
-    let mut list = [0; 15];
-    let result = c::statfs(p, &mut list);
-    if result == 0 {
-        put_statfs(&list, &astr(p), o);
-    }
-    result
+    put_disk(Direct::Path(p), o)
 }
 
 unsafe extern "C" fn mac_fstatfs(f: c_int, o: usize) -> c_int {
-    let mut list = [0; 15];
-    let result = c::fstatfs(f, &mut list);
-    if result == 0 {
-        put_statfs(&list, &sys::path_of(f), o);
-    }
-    result
+    put_disk(Direct::Handle(f), o)
 }
 
 const INVALID: i32 = 22;
@@ -343,11 +208,11 @@ crate::apis_c! {
     }
 
     fn fchmodat(d: c_int, p: *const u8, m: u32, f: c_int) -> c_int {
-        c::fchmodat(folder_fd(d), p, m, if f & 0x20 != 0 { 0x100 } else { 0 })
+        c::fchmodat(folder_fd(d), p, m, if f & 0x20 != 0 { host::THE_LINK_ITSELF } else { 0 })
     }
 
     fn fchownat(d: c_int, p: *const u8, u: u32, g: u32, f: c_int) -> c_int {
-        c::fchownat(folder_fd(d), p, u, g, if f & 0x20 != 0 { 0x100 } else { 0 })
+        c::fchownat(folder_fd(d), p, u, g, if f & 0x20 != 0 { host::THE_LINK_ITSELF } else { 0 })
     }
 
     fn fclonefileat(from: c_int, folder: c_int, to: *const u8, how: u32) -> c_int {
@@ -420,21 +285,15 @@ crate::apis_c! {
     }
 
     fn renameat(d: c_int, p: *const u8, e: c_int, q: *const u8) -> c_int {
-        c::renameat2(folder_fd(d), p, folder_fd(e), q, 0)
+        host::rename((folder_fd(d), p), (folder_fd(e), q), 0)
     }
 
     fn renamex_np(p: *const u8, q: *const u8, f: u32) -> c_int {
-        c::renameat2(
-            -100,
-            p,
-            -100,
-            q,
-            if f & 2 != 0 { 2 } else { 0 } | if f & 4 != 0 { 1 } else { 0 },
-        )
+        host::rename((host::THIS_FOLDER, p), (host::THIS_FOLDER, q), f)
     }
 
     fn faccessat(d: c_int, p: *const u8, m: c_int, f: c_int) -> c_int {
-        c::faccessat(folder_fd(d), p, m, if f & 0x10 != 0 { 0x200 } else { 0 })
+        c::faccessat(folder_fd(d), p, m, if f & 0x10 != 0 { host::WITH_EFFECTIVE_RIGHTS } else { 0 })
     }
 
     fn utimes(p: *const u8, t: *const [i64; 4]) -> c_int {
@@ -455,7 +314,7 @@ crate::apis_c! {
 
     fn pathconf(p: *const u8, n: c_int) -> i64 {
         match n {
-            1..=9 if n != 5 => c::pathconf(p, n - 1),
+            1..=9 if n != 5 => c::pathconf(p, host::path_limit(n)),
             5 => 1024,
             10 => 255,
             11 | 12 => 1,
@@ -467,63 +326,34 @@ crate::apis_c! {
     }
 
     fn ioctl(f: c_int, r: usize, a: usize) -> c_int {
-        let l = match r as u32 {
-            0xc120_6949 => return super::net::address_flags(a),
-            0x8004_667e => 0x5421,
-            0x4004_667f => 0x541b,
-            0x2000_6601 => 0x5451,
-            0x2000_6602 => 0x5450,
-            0x4004_7473 => 0x5411,
-            0x4008_7468 => 0x5413,
-            0x8008_7467 => 0x5414,
-            0x4004_7477 => 0x540f,
-            0x8004_7476 => 0x5410,
-            0x2000_7461 => 0x540e,
-            0x2000_7471 => 0x5422,
-            _ => {
+        const FLAGS_OF_AN_ADDRESS: u32 = 0xc120_6949;
+        if r as u32 == FLAGS_OF_AN_ADDRESS {
+            return super::net::address_flags(a);
+        }
+        match host::request(r as u32) {
+            Some(request) => c::ioctl(f, request, a),
+            None => {
                 crate::placeholder!("ioctl {:#x} is not written yet", r as u32);
-                return fail(25);
+                fail(25)
             }
-        };
-        c::ioctl(f, l, a)
+        }
     }
 
     fn tcgetattr(f: c_int, o: usize) -> c_int {
-        let mut list = [0u32; 16];
-        let result = c::tcgetattr(f, &mut list);
-        if result != 0 {
-            return result;
-        }
+        let Some(terminal) = host::terminal(f) else { return -1 };
         std::ptr::write_bytes(o as *mut u8, 0, 72);
-        let cc = list.as_ptr() as usize + 17;
-        for (k, t) in [IFLAG, OFLAG, CFLAG, LFLAG].iter().enumerate() {
-            write_at(o + k * 8, bits(list[k] as u64, t, true));
-        }
-        for i in 0..20 {
-            write_at(o + 32 + i, 0xffu8);
-        }
-        for (m, x) in CC {
-            write_at(o + 32 + m, read_at::<u8>(cc + x));
-        }
+        write_at(o, terminal.flags);
+        write_at(o + 32, terminal.keys);
         write_at(o + 56, [38400u64; 2]);
         0
     }
 
     fn tcsetattr(f: c_int, w: c_int, o: usize) -> c_int {
-        let mut list = [0u32; 16];
-        let result = c::tcgetattr(f, &mut list);
-        if result != 0 {
-            return result;
-        }
-        let cc = list.as_mut_ptr() as usize + 17;
-        for (k, t) in [IFLAG, OFLAG, CFLAG, LFLAG].iter().enumerate() {
-            let known: u64 = t.iter().fold(0, |a, x| a | x.1);
-            list[k] = list[k] & !(known as u32) | bits(read_at(o + k * 8), t, false) as u32;
-        }
-        for (m, x) in CC {
-            write_at(cc + x, read_at::<u8>(o + 32 + m));
-        }
-        c::tcsetattr(f, w & 3, &list)
+        let terminal = Terminal {
+            flags: read_at(o),
+            keys: read_at(o + 32),
+        };
+        host::set_terminal(f, w, &terminal)
     }
 
     fn cfmakeraw(o: usize) {
@@ -549,7 +379,7 @@ crate::apis_c! {
     }
 
     fn getrlimit(r: c_int, o: *mut [u64; 2]) -> c_int {
-        let Some(l) = limit(r) else { return fail(22) };
+        let Some(l) = host::limit(r) else { return fail(22) };
         let error = c::getrlimit(l, o);
         if error == 0 {
             for v in &mut *o {
@@ -560,8 +390,8 @@ crate::apis_c! {
     }
 
     fn setrlimit(r: c_int, o: *const [u64; 2]) -> c_int {
-        let Some(l) = limit(r) else { return fail(22) };
-        let v = (*o).map(|v| if v >= i64::MAX as u64 { u64::MAX } else { v });
+        let Some(l) = host::limit(r) else { return fail(22) };
+        let v = (*o).map(|v| if v >= i64::MAX as u64 { host::NO_LIMIT } else { v });
         c::setrlimit(l, &v)
     }
 
@@ -574,7 +404,7 @@ crate::apis_c! {
     }
 
     fn getpwuid_r(u: u32, p: usize, b: usize, n: usize, r: *mut usize) -> c_int {
-        let (mut list, mut q) = ([0; 6], 0);
+        let (mut list, mut q) = (EMPTY_PASSWD, 0);
         let error = c::getpwuid_r(u, &mut list, b, n, &mut q);
         *r = 0;
         if error == 0 && q != 0 {
@@ -585,7 +415,7 @@ crate::apis_c! {
     }
 
     fn getpwnam_r(u: *const u8, p: usize, b: usize, n: usize, r: *mut usize) -> c_int {
-        let (mut list, mut q) = ([0; 6], 0);
+        let (mut list, mut q) = (EMPTY_PASSWD, 0);
         let error = c::getpwnam_r(u, &mut list, b, n, &mut q);
         *r = 0;
         if error == 0 && q != 0 {
@@ -610,73 +440,39 @@ crate::apis_c! {
     }
 
     fn getxattr(p: *const u8, n: *const u8, v: usize, s: usize, o: u32, f: c_int) -> isize {
-        let name = attr(n);
-        no_attr(if f & 1 != 0 {
-            c::lgetxattr(p, name.as_ptr() as *const u8, v, s)
-        } else {
-            c::getxattr(p, name.as_ptr() as *const u8, v, s)
-        })
+        host::attribute(place_of(p, f), &astr(n), v, s)
     }
 
     fn fgetxattr(p: c_int, n: *const u8, v: usize, s: usize, o: u32, f: c_int) -> isize {
-        let n = attr(n);
-        no_attr(c::fgetxattr(p, n.as_ptr() as *const u8, v, s))
+        host::attribute(Direct::Handle(p), &astr(n), v, s)
     }
 
     fn setxattr(p: *const u8, n: *const u8, v: usize, s: usize, o: u32, f: c_int) -> c_int {
-        let name = attr(n);
-        let n = name.as_ptr() as *const u8;
-        no_attr(if f & 1 != 0 {
-            c::lsetxattr(p, n, v, s, f >> 1 & 3)
-        } else {
-            c::setxattr(p, n, v, s, f >> 1 & 3)
-        } as isize) as c_int
+        host::set_attribute(place_of(p, f), &astr(n), v, s, f)
     }
 
     fn fsetxattr(d: c_int, n: *const u8, v: usize, s: usize, o: u32, f: c_int) -> c_int {
-        let n = attr(n);
-        no_attr(c::fsetxattr(d, n.as_ptr() as *const u8, v, s, f >> 1 & 3) as isize) as c_int
+        host::set_attribute(Direct::Handle(d), &astr(n), v, s, f)
     }
 
     fn removexattr(p: *const u8, n: *const u8, f: c_int) -> c_int {
-        let name = attr(n);
-        let n = name.as_ptr() as *const u8;
-        no_attr(if f & 1 != 0 {
-            c::lremovexattr(p, n)
-        } else {
-            c::removexattr(p, n)
-        } as isize) as c_int
+        host::remove_attribute(place_of(p, f), &astr(n))
     }
 
     fn fremovexattr(d: c_int, n: *const u8, f: c_int) -> c_int {
-        let n = attr(n);
-        no_attr(c::fremovexattr(d, n.as_ptr() as *const u8) as isize) as c_int
+        host::remove_attribute(Direct::Handle(d), &astr(n))
     }
 
     fn listxattr(p: *const u8, b: *mut u8, n: usize, f: c_int) -> isize {
-        let mut bytes = vec![0u8; 65536];
-        let result = c::listxattr(p, bytes.as_mut_ptr(), bytes.len());
-        if result < 0 {
-            return result;
-        }
-        let out: Vec<u8> = bytes[..result as usize]
-            .split_inclusive(|x| *x == 0)
-            .filter_map(|x| x.strip_prefix(b"user."))
-            .flatten()
-            .copied()
-            .collect();
-        if b.is_null() || n == 0 {
-            return out.len() as isize;
-        }
-        if n < out.len() {
-            return fail(34) as isize;
-        }
-        std::ptr::copy_nonoverlapping(out.as_ptr(), b, out.len());
-        out.len() as isize
+        put_names(host::attribute_names(place_of(p, f)), b, n)
+    }
+
+    fn flistxattr(d: c_int, b: *mut u8, n: usize, f: c_int) -> isize {
+        put_names(host::attribute_names(Direct::Handle(d)), b, n)
     }
 
     fn msync(a: usize, n: usize, f: c_int) -> c_int {
-        c::msync(a, n, f & 3 | if f & 0x10 != 0 { 4 } else { 0 })
+        c::msync(a, n, host::sync_flags(f))
     }
 
     fn mlock(a: usize, n: usize) -> c_int {
@@ -684,7 +480,8 @@ crate::apis_c! {
     }
 
     fn sem_open(n: *const u8, f: c_int, m: u32, v: u32) -> usize {
-        let r = c::sem_open(n, system::open_flags(f & 0xa00), m, v);
+        let name = host::name_for_all(&astr(n));
+        let r = c::sem_open(name.as_ptr() as *const u8, system::open_flags(f & 0xa00), m, v);
         if r == 0 {
             usize::MAX
         } else {
@@ -693,11 +490,13 @@ crate::apis_c! {
     }
 
     fn shm_open(n: *const u8, f: c_int, m: u32) -> c_int {
-        c::shm_open(n, system::open_flags(f), m)
+        let name = host::name_for_all(&astr(n));
+        c::shm_open(name.as_ptr() as *const u8, system::open_flags(f), m)
     }
 
     fn shm_unlink(n: *const u8) -> c_int {
-        c::shm_unlink(n)
+        let name = host::name_for_all(&astr(n));
+        c::shm_unlink(name.as_ptr() as *const u8)
     }
 
     fn gettimeofday(t: *mut [i64; 2], z: usize) -> c_int {
@@ -718,11 +517,7 @@ crate::apis_c! {
     }
 
     fn posix_openpt(f: c_int) -> c_int {
-        crate::mac::ext::openat(
-            -100,
-            c"/dev/ptmx".as_ptr(),
-            crate::mac::system::open_flags(f),
-        )
+        host::new_terminal(system::open_flags(f))
     }
 
     fn malloc_default_zone() -> usize {

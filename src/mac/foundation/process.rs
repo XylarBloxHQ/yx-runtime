@@ -30,19 +30,14 @@ fn cpus() -> usize {
 }
 
 fn memory() -> u64 {
-    std::fs::read_to_string("/proc/meminfo")
-        .ok()
-        .and_then(|text| {
-            text.lines()
-                .next()
-                .and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
-        })
-        .unwrap_or(0)
-        * 1024
+    crate::mac::posix::info::memory()
 }
 
 fn passwd() -> (String, String) {
-    let id = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata("/proc/self").unwrap());
+    extern "C" {
+        fn getuid() -> u32;
+    }
+    let id = unsafe { getuid() };
     std::fs::read_to_string("/etc/passwd")
         .ok()
         .and_then(|text| {
@@ -65,8 +60,12 @@ fn passwd() -> (String, String) {
 }
 
 fn host() -> String {
-    std::fs::read_to_string("/proc/sys/kernel/hostname")
-        .map_or("localhost".into(), |h| h.trim().to_string())
+    let name = crate::sys::host_name();
+    if name.is_empty() {
+        "localhost".into()
+    } else {
+        name
+    }
 }
 
 pub fn new_uuid() -> [u8; 16] {

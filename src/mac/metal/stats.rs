@@ -3,6 +3,7 @@ use std::fmt::Write;
 use super::sync::{self, Pass};
 use super::*;
 use crate::mac::appkit::screen;
+use crate::sys::{self, facts::Thread};
 
 struct Tally {
     process: u32,
@@ -43,33 +44,6 @@ static TALLY: Mutex<Tally> = Mutex::new(Tally {
     steps: [0; 96],
     without_card: false,
 });
-
-struct Thread {
-    id: u32,
-    name: String,
-    own: u64,
-    system: u64,
-    faults: u64,
-}
-
-fn threads() -> Vec<Thread> {
-    let folder = std::fs::read_dir("/proc/self/task");
-    let ids = folder.into_iter().flatten().flatten();
-    ids.filter_map(|entry| {
-        let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
-        let (start, rest) = stat.rsplit_once(") ")?;
-        let (id, name) = start.split_once(" (")?;
-        let mut numbers = rest.split(' ').map(|word| word.parse().unwrap_or(0));
-        Some(Thread {
-            id: id.parse().ok()?,
-            name: name.into(),
-            faults: numbers.nth(7)?,
-            own: numbers.nth(3)?,
-            system: numbers.next()?,
-        })
-    })
-    .collect()
-}
 
 fn every() -> f64 {
     static E: OnceLock<f64> = OnceLock::new();
@@ -140,7 +114,7 @@ impl Tally {
             waited: 0,
             cpu: used(),
             cpu_before: None,
-            threads: threads(),
+            threads: sys::own_threads(),
             steps: [0; 96],
             without_card: self.without_card,
         };
@@ -169,17 +143,13 @@ impl Tally {
 
     fn say(&self) {
         let (time, n) = (self.watched(), self.pictures.max(1) as f64);
-        let pages = std::fs::read_to_string("/proc/self/statm")
-            .ok()
-            .and_then(|s| s.split(' ').nth(1)?.parse::<f64>().ok())
-            .unwrap_or(0.0);
         let minutes = time / 60.0;
         let pictures = n / time;
         let slow = self.slow();
         let card = self.card / n * 1e3;
         let waited = self.waited as f64 / n;
         let processors = (self.cpu_before.unwrap_or_else(used) - self.cpu) / time;
-        let megabytes = pages * crate::sys::page_size() as f64 / 1e6;
+        let megabytes = sys::resident_bytes() as f64 / 1e6;
         let percent = screen::render_percent();
         let about_the_card = if self.without_card {
             String::new()
@@ -215,10 +185,13 @@ impl Tally {
     fn say_where(&self) {
         let seconds = self.last - self.from;
         let (mut system, mut faults) = (0, 0);
-        let mut busy: Vec<_> = threads()
+        let mut busy: Vec<_> = sys::own_threads()
             .into_iter()
             .map(|now| {
-                let before = self.threads.iter().find(|before| before.id == now.id);
+                let before = self
+                    .threads
+                    .iter()
+                    .find(|before| before.number == now.number);
                 let since =
                     |now: u64, get: fn(&Thread) -> u64| now - before.map_or(0, get).min(now);
                 let in_system = since(now.system, |thread| thread.system);
@@ -228,13 +201,13 @@ impl Tally {
             })
             .collect();
         busy.sort_by(|a, b| b.cmp(a));
-        let share = |ticks: u64| ticks as f64 / seconds;
+        let share = |microseconds: u64| microseconds as f64 / 1e4 / seconds;
         let mut text = String::new();
-        for (ticks, name) in busy.iter().take(6) {
-            let _ = write!(text, "{name} {:.0} %, ", share(*ticks));
+        for (time, name) in busy.iter().take(6) {
+            let _ = write!(text, "{name} {:.0} %, ", share(*time));
         }
         eprintln!(
-            "yx: busiest threads: {text}{:.0} % of a processor in Linux itself, {:.0} new pages a \
+            "yx: busiest threads: {text}{:.0} % of a processor in the system itself, {:.0} new pages a \
              second. For the card: {} MB",
             share(system),
             faults as f64 / seconds,
