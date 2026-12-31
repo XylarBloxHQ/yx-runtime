@@ -1,4 +1,6 @@
-use super::art::{bounce, ease, NAME, THICK};
+use super::art::{bounce, ease};
+#[cfg(test)]
+use super::art::{NAME, THICK};
 
 pub const STEP: f64 = 5.0;
 
@@ -230,6 +232,7 @@ impl Wall {
         }
     }
 
+    #[cfg(test)]
     pub fn name(&mut self, x: f64, y: f64, size: f64, on: f64) {
         for row in 0..self.height {
             for col in 0..self.width {

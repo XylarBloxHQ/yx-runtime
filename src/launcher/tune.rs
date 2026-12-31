@@ -1,31 +1,45 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::auto::{Wish, HIGHEST};
 use super::hardware::{Class, Hardware};
 use crate::files::write_private;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
+    Auto,
     Quality,
     Balanced,
     Fps,
+    Own,
 }
 
+const MODES: [(Mode, &str); 5] = [
+    (Mode::Auto, "auto"),
+    (Mode::Quality, "quality"),
+    (Mode::Balanced, "balanced"),
+    (Mode::Fps, "fps"),
+    (Mode::Own, "own"),
+];
+
 impl Mode {
-    pub fn read(word: &str) -> Option<Mode> {
-        match word.to_lowercase().as_str() {
-            "quality" => Some(Mode::Quality),
-            "balanced" => Some(Mode::Balanced),
-            "fps" => Some(Mode::Fps),
-            _ => None,
-        }
+    pub fn read(text: &str) -> Option<Mode> {
+        let known = |(_, word): &&(Mode, &str)| text.eq_ignore_ascii_case(word);
+        MODES.iter().find(known).map(|(mode, _)| *mode)
     }
 
     pub fn word(self) -> &'static str {
+        let own = MODES.iter().find(|(mode, _)| *mode == self);
+        own.map_or("auto", |(_, word)| word)
+    }
+
+    pub fn wish(self, far: bool) -> Option<Wish> {
         match self {
-            Mode::Quality => "quality",
-            Mode::Balanced => "balanced",
-            Mode::Fps => "fps",
+            Mode::Auto => Some(Wish::Auto),
+            Mode::Quality => Some(Wish::Quality),
+            Mode::Balanced => Some(Wish::Balanced),
+            Mode::Fps => Some(Wish::Fps { far }),
+            Mode::Own => None,
         }
     }
 }
@@ -50,6 +64,7 @@ const LEVEL: &str = "SavedQualityLevel";
 const STYLE: &str = "GraphicsOptimizationMode";
 const FRAME_LIMIT: &str = "FramerateCap";
 pub const NO_LIMIT: u32 = 9999;
+const CHOSEN: &str = "chosen";
 
 const EMPTY_SETTINGS: &str = r#"<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
 	<External>null</External>
@@ -61,14 +76,23 @@ const EMPTY_SETTINGS: &str = r#"<roblox xmlns:xmime="http://www.w3.org/2005/05/x
 </roblox>
 "#;
 
+fn largest_textures(hardware: &Hardware) -> u32 {
+    let gigabytes = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
+    let own = hardware.card.as_ref().filter(|card| !card.shares_memory);
+    let of_the_card = own.map(|card| gigabytes(card.memory));
+    match gigabytes(hardware.memory) {
+        memory if memory > 0.1 && memory < 4.5 => 0,
+        memory if memory > 0.1 && memory < 6.5 => 1,
+        _ => match of_the_card {
+            Some(memory) if memory < 2.5 => 1,
+            Some(memory) if memory > 5.5 => 3,
+            _ => 2,
+        },
+    }
+}
+
 impl Tuning {
-    pub fn new(mode: Mode, far_view: bool, hardware: &Hardware) -> Tuning {
-        let class = hardware.class();
-        let by_class = |weak, middle, strong| match class {
-            Class::Weak => weak,
-            Class::Middle => middle,
-            Class::Strong => strong,
-        };
+    pub fn new(mode: Mode, level: u32, hardware: &Hardware) -> Tuning {
         let textures = |size: u32| {
             [
                 ("DFFlagTextureQualityOverrideEnabled", "True"),
@@ -78,63 +102,42 @@ impl Tuning {
                 ),
             ]
         };
+        let largest = largest_textures(hardware);
         let mut flags = vec![];
-        let (level, style) = match mode {
-            Mode::Quality => {
-                if class > Class::Weak {
-                    flags.extend(textures(3));
-                }
-                (by_class(8, 9, 10), FINEST)
+        if mode == Mode::Fps {
+            let class = hardware.class();
+            flags.extend(textures(largest.min(class as u32)));
+            flags.extend([
+                ("DFIntDebugFRMQualityLevelOverride", "1"),
+                ("FIntDebugForceMSAASamples", "1"),
+                ("DFFlagDebugPauseVoxelizer", "True"),
+                ("FIntFRMMinGrassDistance", "0"),
+                ("FIntFRMMaxGrassDistance", "0"),
+                ("DFIntCSGLevelOfDetailSwitchingDistance", "0"),
+                ("DFIntCSGLevelOfDetailSwitchingDistanceL12", "0"),
+                ("DFIntCSGLevelOfDetailSwitchingDistanceL23", "0"),
+                ("DFIntCSGLevelOfDetailSwitchingDistanceL34", "0"),
+            ]);
+            if class == Class::Weak {
+                flags.push(("DFFlagDisableDPIScale", "True"));
             }
-            Mode::Balanced => {
-                if class == Class::Weak {
-                    flags.push(("FIntDebugForceMSAASamples", "1"));
-                }
-                (by_class(4, 6, 7), BALANCED)
+        } else {
+            if largest < 2 || largest == 3 && level >= 8 {
+                flags.extend(textures(largest));
             }
-            Mode::Fps => {
-                flags.extend(textures(by_class(0, 1, 2)));
-                flags.extend([
-                    ("DFIntDebugFRMQualityLevelOverride", "1"),
-                    ("FIntDebugForceMSAASamples", "1"),
-                    ("DFFlagDebugPauseVoxelizer", "True"),
-                    ("FIntFRMMinGrassDistance", "0"),
-                    ("FIntFRMMaxGrassDistance", "0"),
-                    ("DFIntCSGLevelOfDetailSwitchingDistance", "0"),
-                    ("DFIntCSGLevelOfDetailSwitchingDistanceL12", "0"),
-                    ("DFIntCSGLevelOfDetailSwitchingDistanceL23", "0"),
-                    ("DFIntCSGLevelOfDetailSwitchingDistanceL34", "0"),
-                ]);
-                if class == Class::Weak {
-                    flags.push(("DFFlagDisableDPIScale", "True"));
-                }
-                (if far_view { 10 } else { 1 }, FASTEST)
+            if level <= 5 {
+                flags.push(("FIntDebugForceMSAASamples", "1"));
             }
+        }
+        let style = match level {
+            _ if mode == Mode::Fps => FASTEST,
+            0..=3 => FASTEST,
+            4..=7 => BALANCED,
+            _ => FINEST,
         };
         Tuning {
             graphics: Graphics { level, style },
             flags,
-        }
-    }
-
-    pub fn about(&self, mode: Mode, hardware: &Hardware) -> [String; 2] {
-        let level = format!("Graphics {} of 10", self.graphics.level);
-        let card = hardware.card_name().unwrap_or("this computer".into());
-        match mode {
-            Mode::Quality if self.flags.is_empty() => [level, format!("The most for {card}")],
-            Mode::Quality => [
-                format!("{level} and the sharpest textures"),
-                format!("The most for {card}"),
-            ],
-            Mode::Balanced => [level, format!("Picked for {card}")],
-            Mode::Fps if self.graphics.level == 1 => [
-                "Fewest effects, short view: the most fps".into(),
-                format!("Textures picked for {card}"),
-            ],
-            Mode::Fps => [
-                "Fewest effects, but you still see far".into(),
-                format!("Textures picked for {card}"),
-            ],
         }
     }
 
@@ -200,6 +203,7 @@ pub struct Places {
 struct Notes {
     tuned: Option<Graphics>,
     before: Option<Graphics>,
+    chosen: bool,
 }
 
 impl Notes {
@@ -215,17 +219,22 @@ impl Notes {
         Notes {
             tuned: find("tuned "),
             before: find("before "),
+            chosen: text.lines().any(|line| line == CHOSEN),
         }
     }
 
     fn text(&self) -> String {
-        [("tuned", self.tuned), ("before", self.before)]
+        let mut text: String = [("tuned", self.tuned), ("before", self.before)]
             .into_iter()
             .filter_map(|(key, graphics)| {
                 let Graphics { level, style } = graphics?;
                 Some(format!("{key} {level} {style}\n"))
             })
-            .collect()
+            .collect();
+        if self.chosen {
+            text += &format!("{CHOSEN}\n");
+        }
+        text
     }
 }
 
@@ -237,29 +246,76 @@ fn set_graphics(file: &Path, graphics: Graphics) -> std::io::Result<()> {
 }
 
 impl Places {
-    fn choose_graphics(&self, wanted: Option<Graphics>) -> std::io::Result<()> {
-        let file = self.notes.join("tuned");
-        let notes = Notes::read(&fs::read_to_string(&file).unwrap_or_default());
-        if notes.tuned == wanted {
-            return Ok(());
+    fn file(&self) -> PathBuf {
+        self.notes.join("tuned")
+    }
+
+    fn read_notes(&self) -> Notes {
+        Notes::read(&fs::read_to_string(self.file()).unwrap_or_default())
+    }
+
+    fn write_notes(&self, notes: &Notes) -> std::io::Result<()> {
+        fs::create_dir_all(&self.notes)?;
+        fs::write(self.file(), notes.text())
+    }
+
+    fn graphics_now(&self) -> Graphics {
+        let text = fs::read_to_string(&self.settings).unwrap_or_default();
+        Graphics {
+            level: get(&text, LEVEL).unwrap_or(0),
+            style: get(&text, STYLE).unwrap_or(BALANCED),
         }
+    }
+
+    pub fn choose_anew(&self) -> std::io::Result<()> {
+        let notes = self.read_notes();
+        self.write_notes(&Notes {
+            before: notes.before.or(Some(self.graphics_now())),
+            tuned: None,
+            chosen: true,
+        })
+    }
+
+    pub fn by_hand(&self) -> Option<u32> {
+        let tuned = self.read_notes().tuned?;
+        let now = self.graphics_now().level;
+        (now != tuned.level).then_some(now)
+    }
+
+    pub fn most(&self) -> Option<u32> {
+        let notes = self.read_notes();
+        if notes.chosen {
+            return None;
+        }
+        let before = notes.before.unwrap_or_else(|| self.graphics_now());
+        (1..HIGHEST).contains(&before.level).then_some(before.level)
+    }
+
+    pub fn tuned_level(&self) -> Option<u32> {
+        self.read_notes().tuned.map(|tuned| tuned.level)
+    }
+
+    fn choose_graphics(&self, wanted: Option<Graphics>) -> std::io::Result<()> {
+        let notes = self.read_notes();
         let Some(graphics) = wanted else {
             if let Some(before) = notes.before {
                 set_graphics(&self.settings, before)?;
             }
-            return fs::remove_file(&file);
+            return match fs::remove_file(self.file()) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+                _ => Ok(()),
+            };
         };
-        let text = fs::read_to_string(&self.settings).unwrap_or_default();
-        let now = Graphics {
-            level: get(&text, LEVEL).unwrap_or(0),
-            style: get(&text, STYLE).unwrap_or(BALANCED),
-        };
+        if notes.tuned == wanted || self.by_hand().is_some() {
+            return Ok(());
+        }
+        let now = self.graphics_now();
         set_graphics(&self.settings, graphics)?;
-        let notes = Notes {
-            tuned: Some(graphics),
+        self.write_notes(&Notes {
+            tuned: wanted,
             before: notes.before.or(Some(now)),
-        };
-        fs::write(file, notes.text())
+            chosen: notes.chosen,
+        })
     }
 
     fn put_flags(&self, wanted: Option<String>) -> std::io::Result<bool> {
@@ -330,27 +386,41 @@ mod tests {
     }
 
     #[test]
-    fn tunings_fit_the_card() {
-        let level =
-            |mode, far, hardware: &Hardware| Tuning::new(mode, far, hardware).graphics.level;
-        for (hardware, quality, balanced) in [
-            (pc(8151), 10, 7),
-            (pc(6144), 9, 6),
-            (Hardware::default(), 8, 4),
-        ] {
-            assert_eq!(level(Mode::Quality, false, &hardware), quality);
-            assert_eq!(level(Mode::Balanced, false, &hardware), balanced);
-            assert_eq!(level(Mode::Fps, false, &hardware), 1);
-            assert_eq!(level(Mode::Fps, true, &hardware), 10);
+    fn tunings_fit_the_computer() {
+        let flag = |mode, level, hardware: &Hardware, name: &str| {
+            let tuning = Tuning::new(mode, level, hardware);
+            if tuning.flags.is_empty() {
+                return String::new();
+            }
+            let flags = crate::json::Json::read(&tuning.flags_file()).unwrap();
+            flags.get(name).text().to_string()
+        };
+        let textures = "DFIntTextureQualityOverride";
+        let smoothing = "FIntDebugForceMSAASamples";
+        let few = "DFIntDebugFRMQualityLevelOverride";
+        assert_eq!(flag(Mode::Auto, 9, &pc(8151), textures), "3");
+        assert_eq!(flag(Mode::Auto, 6, &pc(8151), textures), "");
+        assert_eq!(flag(Mode::Auto, 6, &pc(2048), textures), "1");
+        assert_eq!(flag(Mode::Auto, 9, &pc(4096), textures), "");
+        assert_eq!(flag(Mode::Auto, 5, &pc(8151), smoothing), "1");
+        assert_eq!(flag(Mode::Auto, 6, &pc(8151), smoothing), "");
+        assert_eq!(flag(Mode::Auto, 1, &pc(8151), few), "");
+        assert_eq!(flag(Mode::Fps, 10, &pc(8151), few), "1");
+        assert_eq!(flag(Mode::Fps, 10, &pc(8151), textures), "2");
+        assert_eq!(flag(Mode::Fps, 1, &pc(1024), textures), "0");
+        let little = Hardware {
+            memory: 4 << 30,
+            ..pc(8151)
+        };
+        assert_eq!(flag(Mode::Quality, 9, &little, textures), "0");
+        for (level, style) in [(1, FASTEST), (3, FASTEST), (4, BALANCED), (8, FINEST)] {
+            let tuning = Tuning::new(Mode::Auto, level, &pc(8151));
+            assert_eq!(tuning.graphics, Graphics { level, style });
         }
-        let flags = Tuning::new(Mode::Fps, true, &pc(8151)).flags_file();
-        let flags = crate::json::Json::read(&flags).unwrap();
-        assert_eq!(flags.get("DFIntDebugFRMQualityLevelOverride").text(), "1");
-        assert_eq!(flags.get("DFIntTextureQualityOverride").text(), "2");
-        assert_eq!(flags.get("DFFlagDisableDPIScale").text(), "");
-        let [_, about] =
-            Tuning::new(Mode::Balanced, true, &pc(8151)).about(Mode::Balanced, &pc(8151));
-        assert_eq!(about, "Picked for RTX 5050");
+        assert_eq!(
+            Tuning::new(Mode::Fps, 10, &pc(8151)).graphics.style,
+            FASTEST
+        );
     }
 
     #[test]
@@ -402,10 +472,12 @@ mod tests {
 
         places.apply(None).unwrap();
         assert_eq!(fs::read_to_string(&places.settings).unwrap(), own);
+        assert_eq!((places.most(), places.by_hand()), (Some(5), None));
 
-        let fps = Tuning::new(Mode::Fps, false, &pc(8151));
+        let fps = Tuning::new(Mode::Fps, 1, &pc(8151));
         places.apply(Some(&fps)).unwrap();
         assert_eq!((level(), file.exists()), (Some(1), true));
+        assert_eq!((places.most(), places.by_hand()), (Some(5), None));
 
         let changed = fs::read_to_string(&places.settings)
             .unwrap()
@@ -414,11 +486,16 @@ mod tests {
         fs::remove_file(&file).unwrap();
         places.apply(Some(&fps)).unwrap();
         assert_eq!((level(), file.exists()), (Some(3), true));
+        assert_eq!(places.by_hand(), Some(3));
+        let learned = Tuning::new(Mode::Balanced, 7, &pc(4096));
+        places.apply(Some(&learned)).unwrap();
+        assert_eq!((level(), file.exists()), (Some(3), false));
 
-        places
-            .apply(Some(&Tuning::new(Mode::Balanced, false, &pc(8151))))
-            .unwrap();
+        places.choose_anew().unwrap();
+        assert_eq!((places.most(), places.by_hand()), (None, None));
+        places.apply(Some(&learned)).unwrap();
         assert_eq!((level(), file.exists()), (Some(7), false));
+        assert_eq!((places.most(), places.tuned_level()), (None, Some(7)));
 
         places.apply(None).unwrap();
         assert_eq!(level(), Some(5));

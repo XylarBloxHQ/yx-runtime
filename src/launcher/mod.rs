@@ -4,16 +4,18 @@ mod board;
 mod hardware;
 mod history;
 mod last;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod measure;
+mod picked;
 mod renew;
 mod report;
 mod roblox;
 mod settings;
 mod sha256;
+mod tips;
 mod tune;
 mod wall;
 mod window;
@@ -24,10 +26,11 @@ use std::process::exit;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-#[cfg(target_os = "linux")]
+use crate::words::translated;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use art::logo;
 use board::{Act, Board, View, LOOKING, STARTING};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use linux as system;
 #[cfg(target_os = "macos")]
 use macos as system;
@@ -38,7 +41,7 @@ use system::{
     check,
     hardware::{print_card, print_speed},
 };
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use wall::letter;
 
 type Fallible<T> = Result<T, String>;
@@ -164,8 +167,8 @@ fn play(board: &'static Board) -> ! {
     let begun = Instant::now();
     loop {
         let patience = match board.look().0 {
-            View::Busy(text, None) if text == STARTING => Duration::from_secs(5),
-            View::Busy(text, None) if text == LOOKING => Duration::from_millis(1500),
+            View::Busy(text, None) if text == translated(STARTING) => Duration::from_secs(5),
+            View::Busy(text, None) if text == translated(LOOKING) => Duration::from_millis(1500),
             _ => break,
         };
         let left = patience.saturating_sub(begun.elapsed());
@@ -222,7 +225,7 @@ fn update(board: &Board) {
 }
 
 fn show_window(board: &'static Board) -> ! {
-    std::thread::spawn(|| board.read_hardware());
+    std::thread::spawn(|| board.measure(false));
     window::run(board);
     if let View::Failed(_) = board.look().0 {
         exit(1);

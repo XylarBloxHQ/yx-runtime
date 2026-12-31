@@ -2,7 +2,7 @@ use std::ffi::{c_char, c_void, CString};
 use std::sync::OnceLock;
 
 use crate::library::{c, library, symbol};
-use crate::sys::*;
+use crate::sys::{self, *};
 
 const CODES: [u8; 194] = {
     let mut t = [0xffu8; 194];
@@ -509,21 +509,13 @@ impl Keys {
 
     pub fn timer(&mut self) -> i32 {
         if self.timer < 0 {
-            self.timer = unsafe { timerfd_create(1, 0o2004000) };
+            self.timer = sys::new_timer(false);
         }
         self.timer
     }
 
     fn set(&mut self, first: i64, every: i64) {
-        let timer = self.timer();
-        unsafe {
-            timerfd_settime(
-                timer,
-                0,
-                &[0, every, first / 1_000_000_000, first % 1_000_000_000],
-                std::ptr::null_mut(),
-            );
-        }
+        sys::set_timer(self.timer(), false, first as u64, every as u64);
     }
 
     fn stop(&mut self) {
@@ -567,9 +559,4 @@ impl Keys {
         }
         self.again.clone()
     }
-}
-
-extern "C" {
-    fn timerfd_create(c: i32, f: i32) -> i32;
-    fn timerfd_settime(t: i32, f: i32, n: *const [i64; 4], o: *mut [i64; 4]) -> i32;
 }

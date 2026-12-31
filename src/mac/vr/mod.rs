@@ -3,6 +3,7 @@ pub mod openxr;
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard, Once, OnceLock};
+use std::time::{Duration, Instant};
 
 pub use self::controls::shake;
 use self::controls::Controls;
@@ -27,6 +28,7 @@ const PLAIN_RGBA: i32 = 37;
 const RGBA: i32 = 43;
 
 const BACKDROP_SIZE: u32 = 64;
+const PATIENCE_WITH_THE_CARD: Duration = Duration::from_secs(1);
 const NEARLY_BLACK: [f32; 4] = [0.002, 0.002, 0.002, 1.0];
 
 pub struct Headset {
@@ -292,8 +294,22 @@ pub unsafe fn draw(commands: usize, image: vk::Handle, size: vk::Extent2D, forma
     stage.turn = Turn::Drawn;
 }
 
+fn close_the_stage() {
+    let begun = Instant::now();
+    loop {
+        let mut stage = STAGE.lock().unwrap();
+        if stage.turn != Turn::Drawn || begun.elapsed() > PATIENCE_WITH_THE_CARD {
+            stage.turn = Turn::Closed;
+            stage.backdrop = None;
+            return;
+        }
+        drop(stage);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 pub fn submitted() {
-    if shows() {
+    if BEGUN.load(Relaxed) {
         let mut stage = STAGE.lock().unwrap();
         if stage.turn == Turn::Drawn {
             stage.turn = Turn::Full;
@@ -737,11 +753,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        {
-            let mut stage = STAGE.lock().unwrap();
-            stage.turn = Turn::Closed;
-            stage.backdrop = None;
-        }
+        close_the_stage();
         self.screen = None;
         self.backdrop = None;
         let _turn = QUEUE.lock().unwrap();

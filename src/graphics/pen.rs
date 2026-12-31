@@ -135,13 +135,12 @@ impl<'a> Pen<'a> {
     }
 
     pub fn wrapped(&self, size: f64, text: &str, most: f64) -> Vec<String> {
-        font::wrap(
-            FONT,
-            false,
-            self.letters(size, false),
-            text,
-            most * self.scale,
-        )
+        self.lines(size, false, text, most)
+    }
+
+    pub fn lines(&self, size: f64, bold: bool, text: &str, most: f64) -> Vec<String> {
+        let size = self.letters(size, bold);
+        font::wrap(FONT, bold, size, text, most * self.scale)
     }
 }
 

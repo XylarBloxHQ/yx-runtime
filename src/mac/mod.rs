@@ -1165,12 +1165,7 @@ fn run_here(args: &[String]) -> ! {
         system::thread_start();
         boot();
         posix::write_whole_lines();
-        let action = SigAction {
-            handler: on_signal as *const () as usize,
-            mask: [0; 16],
-            flags: 0x0800_0004,
-            restorer: 0,
-        };
+        let action = SigAction::new(on_signal as *const () as usize, 0, 0x0800_0004);
         for s in [4, 5, 7, 8, 11] {
             sigaction(s, &action, std::ptr::null_mut());
         }

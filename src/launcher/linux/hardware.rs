@@ -1,11 +1,15 @@
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
-use crate::launcher::hardware::{short_name, Card, Hardware};
+use crate::launcher::hardware::{short_name, Card, Hardware, Screen};
 use crate::launcher::measure::milliseconds_of_work;
+use crate::mac::appkit::screen;
 use crate::mac::posix::info;
 use crate::mac::{metal, without_a_program};
+use crate::power;
 
 fn memory(meminfo: &str) -> u64 {
     meminfo
@@ -15,20 +19,44 @@ fn memory(meminfo: &str) -> u64 {
         .map_or(0, |kilobytes| kilobytes << 10)
 }
 
+fn values<'a>(text: &'a str, key: &'a str) -> impl Iterator<Item = &'a str> {
+    text.lines()
+        .filter_map(|line| line.split_once(" = "))
+        .filter(move |(name, _)| *name == key)
+        .map(|(_, value)| value)
+}
+
 fn read_card(text: &str) -> Option<Card> {
-    let mut lines = text.lines();
+    let value = |key| values(text, key).next();
     Some(Card {
-        name: lines.next().filter(|name| !name.is_empty())?.into(),
-        shares_memory: lines.next()? == "shared",
-        memory: lines.next()?.parse().ok()?,
-        driver: lines.next().unwrap_or("").into(),
+        name: value("card").filter(|name| !name.is_empty())?.into(),
+        shares_memory: value("shares")? == "yes",
+        memory: value("memory")?.parse().ok()?,
+        driver: value("driver").unwrap_or("").into(),
     })
+}
+
+fn read_screens(text: &str) -> Vec<Screen> {
+    let screen = |line: &str| {
+        let mut numbers = line.split(' ').map(|word| word.parse::<f64>().ok());
+        let mut next = || numbers.next().flatten().filter(|number| *number > 0.0);
+        Some(Screen {
+            size: [next()? as u32, next()? as u32],
+            scale: next()?,
+            rate: next()?,
+        })
+    };
+    values(text, "screen").filter_map(screen).collect()
 }
 
 pub fn print_card() {
     if let Some(card) = metal::card() {
-        let kind = if card.shares_memory { "shared" } else { "own" };
-        println!("{}\n{kind}\n{}\n{}", card.name, card.memory, card.driver);
+        let shares = if card.shares_memory { "yes" } else { "no" };
+        println!("card = {}\nshares = {shares}", card.name);
+        println!("memory = {}\ndriver = {}", card.memory, card.driver);
+    }
+    for (wide, high, scale, rate) in screen::all() {
+        println!("screen = {wide} {high} {scale} {rate}");
     }
 }
 
@@ -50,24 +78,47 @@ fn this_program() -> Option<PathBuf> {
         .or_else(|| std::env::current_exe().ok())
 }
 
-fn ask_for_card() -> Option<Card> {
-    let output = Command::new(this_program()?)
-        .arg("card")
+fn answer_to(word: &str, seconds: u64) -> Option<String> {
+    let mut child = Command::new(this_program()?)
+        .arg(word)
         .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
+        .spawn()
         .ok()?;
-    read_card(&String::from_utf8_lossy(&output.stdout))
+    let begun = Instant::now();
+    while child.try_wait().ok()?.is_none() {
+        if begun.elapsed().as_secs() >= seconds {
+            eprintln!("yx: \"yx {word}\" takes too long");
+            child.kill().ok();
+            child.wait().ok();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    let mut answer = String::new();
+    child.stdout?.read_to_string(&mut answer).ok()?;
+    Some(answer)
 }
 
 pub fn read() -> Hardware {
+    const MOST_SECONDS: u64 = 10;
     let processor = info::cpu();
+    let answer = answer_to("card", MOST_SECONDS).unwrap_or_default();
     Hardware {
-        card: ask_for_card(),
+        card: read_card(&answer),
         processor: short_name(&processor.name),
         cores: processor.physical as usize,
+        threads: std::thread::available_parallelism().map_or(1, |count| count.get()),
         memory: memory(&fs::read_to_string("/proc/meminfo").unwrap_or_default()),
+        screens: read_screens(&answer),
+        laptop: power::has_battery(),
     }
+}
+
+pub fn measure() -> Option<String> {
+    const MOST_SECONDS: u64 = 25;
+    answer_to("measure", MOST_SECONDS)
 }
 
 fn numbers(list: &str) -> Vec<usize> {
@@ -114,8 +165,17 @@ mod tests {
             memory("MemFree: 1 kB\nMemTotal:       15942396 kB\n"),
             15942396 << 10
         );
-        assert_eq!(read_card("A card\nown\n5\n").unwrap().memory, 5);
+        let answer = "card = A card\nshares = no\nmemory = 5\nscreen = 1920 1080 1.25 143.9\n\
+                      screen = 1 2\nscreen = 0 1 1 1\n";
+        let card = read_card(answer).unwrap();
+        assert_eq!((card.memory, card.shares_memory), (5, false));
         assert_eq!(read_card(""), None);
+        let screen = Screen {
+            size: [1920, 1080],
+            scale: 1.25,
+            rate: 143.9,
+        };
+        assert_eq!(read_screens(answer), [screen]);
     }
 
     #[test]

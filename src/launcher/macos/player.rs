@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use super::hardware::pictures_a_second;
 use crate::apple::objc::{in_a_pool, items_of, send, string, Id};
 use crate::files::data_dir;
+use crate::launcher::picked::Picked;
 use crate::launcher::settings::{Rate, Settings};
 use crate::launcher::tune::{set_frame_limit, NO_LIMIT};
 use crate::launcher::{Fallible, Running};
@@ -145,7 +146,12 @@ pub fn limit_frames(rate: Rate, roblox_settings: &Path) -> std::io::Result<()> {
     set_frame_limit(roblox_settings, most)
 }
 
-pub fn launch(app: &Path, link: Option<&str>, _settings: &Settings) -> Fallible<bool> {
+pub fn launch(
+    app: &Path,
+    link: Option<&str>,
+    _settings: &Settings,
+    _picked: &Picked,
+) -> Fallible<bool> {
     open(app, link)?;
     let begun = Instant::now();
     let mut last_seen = None;

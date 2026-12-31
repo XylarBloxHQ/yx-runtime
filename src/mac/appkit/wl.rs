@@ -513,7 +513,7 @@ pub fn collect_from_now_on() {
 pub fn collector() -> i32 {
     static BELL: OnceLock<i32> = OnceLock::new();
     *BELL.get_or_init(|| {
-        let bell = unsafe { sys::eventfd(0, sys::CLOSE_ON_START_AND_NEVER_WAIT) };
+        let bell = sys::new_bell();
         std::thread::Builder::new()
             .name("desktop".into())
             .stack_size(64 << 10)

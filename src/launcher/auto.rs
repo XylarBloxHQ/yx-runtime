@@ -46,6 +46,7 @@ pub enum Limit {
     Card,
     Processor,
     Memory,
+    Wish,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +56,7 @@ pub struct Costs {
     pub learned: bool,
 }
 
+#[cfg(test)]
 pub const AS_ASSUMED: Costs = Costs {
     card: 1.0,
     processor: 1.0,
@@ -101,11 +103,19 @@ fn highest_for_the_memory(machine: &Machine) -> u32 {
     by_memory.min(by_card)
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Bounds {
+    pub before: Option<u32>,
+    pub most: Option<u32>,
+    pub percent: Option<u32>,
+}
+
 struct Plan<'a> {
     machine: &'a Machine,
     costs: &'a Costs,
     few_effects: bool,
     goal: f64,
+    percent: Option<u32>,
 }
 
 impl Plan<'_> {
@@ -150,13 +160,18 @@ impl Plan<'_> {
 
     fn best(&self, levels: std::ops::RangeInclusive<u32>) -> (u32, u32) {
         let lowest = *levels.start();
+        let percents = match self.percent {
+            Some(percent) => vec![percent],
+            None => SHARPNESS.map(|(percent, _)| percent).to_vec(),
+        };
         levels
-            .flat_map(|level| SHARPNESS.map(|(percent, _)| (level, percent)))
+            .flat_map(|level| percents.iter().map(move |percent| (level, *percent)))
             .filter(|(level, percent)| self.fits(*level, *percent, SHARE_OF_A_PICTURE))
             .max_by(|a, b| self.worth(a.0, a.1).total_cmp(&self.worth(b.0, b.1)))
             .unwrap_or_else(|| {
                 let card_is_slow = self.card(lowest, 100) > self.processor(lowest);
-                (lowest, if card_is_slow { 50 } else { 100 })
+                let percent = if card_is_slow { 50 } else { 100 };
+                (lowest, self.percent.unwrap_or(percent))
             })
     }
 
@@ -194,12 +209,13 @@ pub fn goal(wish: Wish, machine: &Machine) -> f64 {
     }
 }
 
-pub fn choose(wish: Wish, machine: &Machine, costs: &Costs, before: Option<u32>) -> Choice {
+pub fn choose(wish: Wish, machine: &Machine, costs: &Costs, bounds: Bounds) -> Choice {
     let plan = Plan {
         machine,
         costs,
         few_effects: matches!(wish, Wish::Fps { .. }),
         goal: goal(wish, machine),
+        percent: bounds.percent,
     };
     let for_the_memory = highest_for_the_memory(machine);
     let highest = match wish {
@@ -207,18 +223,23 @@ pub fn choose(wish: Wish, machine: &Machine, costs: &Costs, before: Option<u32>)
         Wish::Fps { far: false } => 1,
         _ => HIGHEST,
     };
+    let highest = highest.min(bounds.most.unwrap_or(HIGHEST)).max(1);
     let (mut level, mut percent) = plan.best(1..=highest.min(for_the_memory));
-    if let Some(before) = before.filter(|before| *before <= highest.min(for_the_memory)) {
+    let before = bounds.before;
+    if let Some(before) = before.filter(|before| (1..=highest.min(for_the_memory)).contains(before))
+    {
         if before.abs_diff(level) == 1 && plan.fits(before, percent, SHARE_TO_STAY) {
             level = before;
         }
     }
     if wish == Wish::Quality && level < 3 {
-        level = 3.min(for_the_memory);
+        level = 3.min(for_the_memory).min(highest);
         percent = plan.best(level..=level).1;
     }
     let limit = if level == for_the_memory && for_the_memory < highest {
         Limit::Memory
+    } else if bounds.most == Some(level) {
+        Limit::Wish
     } else {
         plan.limit(level, percent)
     };
@@ -296,6 +317,13 @@ mod tests {
 
     const FULL: [u32; 2] = [1920, 1080];
 
+    fn held(before: u32) -> Bounds {
+        Bounds {
+            before: Some(before),
+            ..Bounds::default()
+        }
+    }
+
     fn pc(card: f64, processor: f64, threads: usize, gigabytes: u64, rate: f64) -> Machine {
         Machine {
             card,
@@ -316,6 +344,7 @@ mod tests {
             costs,
             few_effects: matches!(wish, Wish::Fps { .. }),
             goal: choice.goal,
+            percent: None,
         };
         let card = plan.card(choice.level, choice.percent);
         card.max(plan.processor(choice.level))
@@ -429,7 +458,7 @@ mod tests {
     #[test]
     fn typical_computers() {
         for (name, machine, [lowest, highest], percent) in typical() {
-            let choice = choose(Wish::Auto, &machine, &AS_ASSUMED, None);
+            let choice = choose(Wish::Auto, &machine, &AS_ASSUMED, Bounds::default());
             println!(
                 "{name}: level {}, sharpness {} %, goal {} fps, limited by {:?}",
                 choice.level, choice.percent, choice.goal, choice.limit
@@ -445,7 +474,7 @@ mod tests {
     fn what_fits_reaches_the_goal() {
         for (name, machine, _, _) in typical() {
             for wish in [Wish::Auto, Wish::Balanced, Wish::Fps { far: true }] {
-                let choice = choose(wish, &machine, &AS_ASSUMED, None);
+                let choice = choose(wish, &machine, &AS_ASSUMED, Bounds::default());
                 let time = time_of(&choice, wish, &machine, &AS_ASSUMED);
                 let at_the_bottom = choice.level == 1;
                 assert!(
@@ -459,12 +488,13 @@ mod tests {
     #[test]
     fn a_better_computer_never_looks_worse() {
         let worth = |machine: &Machine| {
-            let choice = choose(Wish::Auto, machine, &AS_ASSUMED, None);
+            let choice = choose(Wish::Auto, machine, &AS_ASSUMED, Bounds::default());
             let plan = Plan {
                 machine,
                 costs: &AS_ASSUMED,
                 few_effects: false,
                 goal: 60.0,
+                percent: None,
             };
             plan.worth(choice.level, choice.percent)
         };
@@ -482,7 +512,7 @@ mod tests {
     #[test]
     fn modes_mean_what_they_say() {
         for (name, machine, _, _) in typical() {
-            let of = |wish| choose(wish, &machine, &AS_ASSUMED, None);
+            let of = |wish| choose(wish, &machine, &AS_ASSUMED, Bounds::default());
             assert_eq!(of(Wish::Fps { far: false }).level, 1, "{name}");
             assert!(of(Wish::Balanced).level <= 7, "{name}");
             assert!(
@@ -520,7 +550,7 @@ mod tests {
             costs.learned && (3.0..4.0).contains(&costs.card),
             "{costs:?}"
         );
-        let choice = choose(Wish::Auto, &machine, &costs, Some(10));
+        let choice = choose(Wish::Auto, &machine, &costs, held(10));
         assert!(choice.level <= 6 && choice.learned, "{choice:?}");
         assert_eq!(choice.limit, Limit::Card);
     }
@@ -528,10 +558,10 @@ mod tests {
     #[test]
     fn light_games_bring_it_up() {
         let machine = pc(0.12, 0.4, 8, 8, 60.0);
-        let first = choose(Wish::Auto, &machine, &AS_ASSUMED, None);
+        let first = choose(Wish::Auto, &machine, &AS_ASSUMED, Bounds::default());
         let light = vec![played(first.level, 3.0, 200.0, 0.2); 3];
         let costs = learn(&light, &machine, None);
-        let choice = choose(Wish::Auto, &machine, &costs, Some(first.level));
+        let choice = choose(Wish::Auto, &machine, &costs, held(first.level));
         assert!(choice.level > first.level, "{first:?} {choice:?}");
     }
 
@@ -540,7 +570,7 @@ mod tests {
         let machine = pc(1.0, 1.0, 16, 16, 144.0);
         let costs = learn(&vec![played(10, 2.0, 80.0, 0.05); 3], &machine, None);
         assert!(costs.processor > 4.0, "{costs:?}");
-        let choice = choose(Wish::Auto, &machine, &costs, None);
+        let choice = choose(Wish::Auto, &machine, &costs, Bounds::default());
         assert_eq!(choice.limit, Limit::Processor);
         assert!(choice.level < 10);
     }
@@ -577,15 +607,40 @@ mod tests {
     #[test]
     fn small_differences_change_nothing() {
         let machine = pc(0.53, 0.8, 8, 16, 144.0);
-        let level = choose(Wish::Auto, &machine, &AS_ASSUMED, None).level;
+        let level = choose(Wish::Auto, &machine, &AS_ASSUMED, Bounds::default()).level;
         for before in [level - 1, level + 1] {
             let costs = Costs {
                 card: 1.02,
                 ..AS_ASSUMED
             };
-            let again = choose(Wish::Auto, &machine, &costs, Some(before)).level;
+            let again = choose(Wish::Auto, &machine, &costs, held(before)).level;
             assert!(again.abs_diff(before) <= 1, "{before} {again}");
         }
+    }
+
+    #[test]
+    fn what_the_player_wants_counts() {
+        for (name, machine, _, _) in typical() {
+            for percent in [100, 75, 50] {
+                let bounds = Bounds {
+                    most: Some(4),
+                    percent: Some(percent),
+                    before: Some(9),
+                };
+                for wish in [Wish::Auto, Wish::Quality, Wish::Fps { far: true }] {
+                    let choice = choose(wish, &machine, &AS_ASSUMED, bounds);
+                    assert_eq!(choice.percent, percent, "{name}");
+                    assert!(choice.level <= 4, "{name}");
+                }
+            }
+        }
+        let strong = pc(2.0, 1.0, 16, 32, 144.0);
+        let bounds = Bounds {
+            most: Some(6),
+            ..Bounds::default()
+        };
+        let choice = choose(Wish::Auto, &strong, &AS_ASSUMED, bounds);
+        assert_eq!((choice.level, choice.limit), (6, Limit::Wish));
     }
 
     #[test]

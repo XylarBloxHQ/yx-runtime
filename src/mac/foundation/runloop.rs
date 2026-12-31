@@ -9,7 +9,6 @@ use crate::mac::system::{self, uptime};
 use crate::{call_block, sys};
 
 extern "C" {
-    fn eventfd(a: u32, f: i32) -> i32;
     fn ppoll(p: *mut Poll, n: u64, t: *const [i64; 2], s: usize) -> i32;
 }
 
@@ -223,7 +222,7 @@ pub struct Loop {
 
 impl Loop {
     fn event(&self) -> i32 {
-        *self.event.get_or_init(|| unsafe { eventfd(0, 0x80800) })
+        *self.event.get_or_init(sys::new_bell)
     }
 
     fn wake(&self) {

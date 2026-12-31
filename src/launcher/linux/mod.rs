@@ -5,6 +5,7 @@ pub mod pane;
 pub mod player;
 pub mod program;
 pub mod report;
+pub mod state;
 
 use std::fs::File;
 use std::os::fd::AsRawFd;

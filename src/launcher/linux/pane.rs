@@ -16,6 +16,7 @@ pub const FRAME_TIME: f64 = 0.0075;
 const WINDOW: usize = 1;
 const HAND: u32 = 4;
 const SHIFT: usize = 0x20000;
+const A_NOTCH: f64 = 70.0;
 
 pub fn open(title: &str, width: i32, height: i32) -> bool {
     let opened = ui::open(Wish {
@@ -84,6 +85,7 @@ fn translate(raw: Raw) -> Option<Input> {
         Raw::Button {
             n: 0, down, x, y, ..
         } => Input::Button(down, x, y),
+        Raw::Scroll { dy, precise, .. } => Input::Wheel(-dy * if precise { 1.0 } else { A_NOTCH }),
         Raw::Key {
             code,
             down: true,

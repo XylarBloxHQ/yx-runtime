@@ -204,30 +204,11 @@ pub fn tid() -> u32 {
 }
 
 pub fn is_main() -> bool {
-    static M: AtomicU32 = AtomicU32::new(0);
-    let m = M.load(Relaxed);
-    tid()
-        == if m != 0 {
-            m
-        } else {
-            let p = unsafe { sys::getpid() } as u32;
-            M.store(p, Relaxed);
-            p
-        }
+    sys::is_main_thread(tid())
 }
 
 pub unsafe fn sleep_on(a: usize, value: u32, until: Option<u64>) -> bool {
-    let t = until.map(|u| [(u / 1_000_000_000) as i64, (u % 1_000_000_000) as i64]);
-    !(sys::syscall(
-        sys::number::FUTEX,
-        a,
-        137i64,
-        value as i64,
-        t.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
-        0usize,
-        0xffff_ffffi64,
-    ) < 0
-        && sys::errno() == 110)
+    sys::wait_at(a, value, until.map(sys::Limit::Until), false)
 }
 
 static END: Mutex<Vec<(usize, usize)>> = Mutex::new(vec![]);

@@ -28,6 +28,10 @@ pub fn batteries() -> Vec<PathBuf> {
     batteries_in(&folder())
 }
 
+pub fn has_battery() -> bool {
+    !batteries().is_empty()
+}
+
 fn batteries_in(folder: &Path) -> Vec<PathBuf> {
     supplies(folder)
         .into_iter()

@@ -7,21 +7,13 @@ use std::sync::{Arc, Mutex};
 
 use super::{mach, signal};
 use crate::mac::system::{fail, to_mac, uptime};
-use crate::sys::{self, EpollEvent};
+use crate::sys::{self, Event};
 use crate::util::*;
 
 mod c {
     use std::ffi::c_int;
 
     extern "C" {
-        pub fn epoll_create1(f: c_int) -> c_int;
-        pub fn epoll_ctl(e: c_int, o: c_int, f: c_int, v: *const super::EpollEvent) -> c_int;
-        pub fn timerfd_create(c: c_int, f: c_int) -> c_int;
-        pub fn timerfd_settime(f: c_int, g: c_int, n: *const [i64; 4], o: usize) -> c_int;
-        pub fn eventfd(v: u32, f: c_int) -> c_int;
-        pub fn inotify_init1(f: c_int) -> c_int;
-        pub fn inotify_add_watch(f: c_int, p: *const u8, m: u32) -> c_int;
-        pub fn ioctl(f: c_int, r: usize, a: usize) -> c_int;
         pub fn getsockopt(f: c_int, l: c_int, o: c_int, v: usize, n: *mut u32) -> c_int;
         pub fn waitid(k: c_int, i: u32, o: usize, f: c_int) -> c_int;
     }
@@ -139,16 +131,6 @@ fn own(n: &Note) -> bool {
     !matches!(n.event.filter, READ | WRITE)
 }
 
-fn time(ns: u64) -> [i64; 2] {
-    [(ns / 1_000_000_000) as i64, (ns % 1_000_000_000) as i64]
-}
-
-fn text(text: &str) -> Vec<u8> {
-    let mut v = text.as_bytes().to_vec();
-    v.push(0);
-    v
-}
-
 impl KernelQueue {
     unsafe fn arm(&mut self, ep: i32, fd: i32) -> i32 {
         let (mut want, mut clear) = (0u32, true);
@@ -157,44 +139,38 @@ impl KernelQueue {
             .iter()
             .filter(|n| !own(n) && n.event.ident == fd as u64 && n.on && !n.always)
         {
-            want |= if note.event.filter == READ { 0x2001 } else { 4 };
+            want |= if note.event.filter == READ {
+                sys::CAN_READ | sys::NOBODY_WRITES
+            } else {
+                sys::CAN_WRITE
+            };
             clear &= note.event.flags & CLEAR != 0;
         }
         if want == 0 {
-            c::epoll_ctl(ep, 2, fd, std::ptr::null());
+            sys::unwatch(ep, fd);
             return 0;
         }
-        let event = EpollEvent {
-            what: want | if clear { 1 << 31 } else { 0 },
+        let event = Event {
+            what: want | if clear { sys::PER_CHANGE } else { 0 },
             id: fd as u64,
         };
-        if c::epoll_ctl(ep, 3, fd, &event) == 0 {
-            return 0;
-        }
-        if c::epoll_ctl(ep, 1, fd, &event) == 0 {
-            return 0;
-        }
-        sys::errno()
+        sys::watch(ep, fd, event)
     }
 
-    unsafe fn arm_own(&self, ep: i32, i: usize, add: bool) -> i32 {
+    unsafe fn arm_own(&self, ep: i32, i: usize) -> i32 {
         let note = &self.notes[i];
-        let event = EpollEvent {
-            what: if note.on { 1 } else { 0 },
+        let event = Event {
+            what: if note.on { sys::CAN_READ } else { 0 },
             id: 1 << 63 | note.id,
         };
-        if c::epoll_ctl(ep, if add { 1 } else { 3 }, note.fd, &event) != 0 {
-            sys::errno()
-        } else {
-            0
-        }
+        sys::watch(ep, note.fd, event)
     }
 
     unsafe fn remove(&mut self, ep: i32, i: usize) {
         let notes = self.notes.swap_remove(i);
         if own(&notes) {
             if notes.fd >= 0 {
-                c::epoll_ctl(ep, 2, notes.fd, std::ptr::null());
+                sys::unwatch(ep, notes.fd);
             }
             drop_note(&notes);
         } else {
@@ -278,10 +254,8 @@ impl KernelQueue {
                 if new {
                     let id = event.ident as i32;
                     let f = match event.filter {
-                        TIMER => {
-                            c::timerfd_create(if event.fflags & 8 != 0 { 0 } else { 1 }, 0x80800)
-                        }
-                        USER => c::eventfd(0, 0x80800),
+                        TIMER => sys::new_timer(event.fflags & 8 != 0),
+                        USER => sys::new_bell(),
                         PROC => match sys::file_for_the_end_of(id) {
                             Ok(file) => file.into_raw_fd(),
                             Err(error) => {
@@ -291,34 +265,17 @@ impl KernelQueue {
                         },
                         PORT => mach::event(event.ident as u32),
                         SIGNAL => {
-                            let f = c::eventfd(0, 0x80800);
+                            let f = sys::new_bell();
                             signal::watch(id, f);
                             f
                         }
-                        VNODE => {
-                            let f = c::inotify_init1(0x80800);
-                            let link = sys::name_of(id).unwrap_or_default();
-                            let m = [
-                                (1, 0x400u32),
-                                (2, 2),
-                                (4, 2),
-                                (8, 4),
-                                (0x10, 4),
-                                (0x20, 0x800),
-                            ]
-                            .iter()
-                            .filter(|x| event.fflags & x.0 != 0)
-                            .fold(0, |a, x| a | x.1);
-                            if c::inotify_add_watch(f, text(&link.to_string_lossy()).as_ptr(), m)
-                                < 0
-                            {
-                                let e = to_mac(sys::errno());
-                                sys::close(f);
+                        VNODE => match sys::file_for_changes_of(id, event.fflags) {
+                            Ok(file) => file.into_raw_fd(),
+                            Err(error) => {
                                 self.notes.pop();
-                                return e;
+                                return to_mac(error);
                             }
-                            f
-                        }
+                        },
                         _ => {
                             crate::placeholder!(
                                 "kqueue filter {} is not written yet",
@@ -347,14 +304,9 @@ impl KernelQueue {
                         1_000_000
                     };
                     let ns = (event.data.max(0) as u64).saturating_mul(unit).max(1);
-                    let t = time(ns);
                     let abs = event.fflags & 8 != 0;
-                    let every = if abs || event.flags & ONESHOT != 0 {
-                        [0; 2]
-                    } else {
-                        t
-                    };
-                    c::timerfd_settime(f, abs as c_int, &[every[0], every[1], t[0], t[1]], 0);
+                    let once = abs || event.flags & ONESHOT != 0;
+                    sys::set_timer(f, abs, ns, if once { 0 } else { ns });
                 }
                 if event.filter == USER {
                     let note = &mut self.notes[i];
@@ -373,7 +325,7 @@ impl KernelQueue {
                         sys::write(f, &1u64 as *const u64 as *const _, 8);
                     }
                 }
-                self.arm_own(ep, i, new)
+                self.arm_own(ep, i)
             }
         };
         if error != 0 && new {
@@ -399,19 +351,7 @@ impl KernelQueue {
             ..note.event
         };
         let id = note.event.ident as i32;
-        let num = |r: usize| {
-            let mut v = 0i32;
-            c::ioctl(id, r, &mut v as *mut i32 as usize);
-            v as i64
-        };
-        let opt = |k: c_int| {
-            let (mut pointer, mut l) = (0i32, 4);
-            if c::getsockopt(id, 1, k, &mut pointer as *mut i32 as usize, &mut l) != 0 {
-                0
-            } else {
-                pointer
-            }
-        };
+        let error = || to_mac(sys::socket_option(id, sys::ERROR_OF_THE_SOCKET)) as u32;
         match note.event.filter {
             READ => {
                 event.data = if note.always {
@@ -420,18 +360,18 @@ impl KernelQueue {
                     );
                     let size = file.metadata().map_or(0, |m| m.len() as i64);
                     size - sys::lseek(id, 0, 1) as i64
-                } else if opt(30) != 0 {
+                } else if sys::socket_option(id, sys::IS_LISTENING) != 0 {
                     1
                 } else {
-                    num(0x541b)
+                    sys::bytes_to_read(id) as i64
                 };
                 if note.always && event.data <= 0 {
                     return None;
                 }
-                if what & 0x2018 != 0 {
+                if what & (sys::NOBODY_WRITES | sys::HAS_ENDED | sys::HAS_FAILED) != 0 {
                     event.flags |= EOF;
-                    if what & 8 != 0 {
-                        event.fflags = to_mac(opt(4)) as u32;
+                    if what & sys::HAS_FAILED != 0 {
+                        event.fflags = error();
                     }
                 }
             }
@@ -439,12 +379,13 @@ impl KernelQueue {
                 event.data = if note.always {
                     1 << 30
                 } else {
-                    (opt(7) as i64 - num(0x5411)).max(1)
+                    (sys::socket_option(id, sys::SEND_BUFFER) - sys::bytes_not_sent(id)).max(1)
+                        as i64
                 };
-                if what & 0x18 != 0 {
+                if what & (sys::HAS_ENDED | sys::HAS_FAILED) != 0 {
                     event.flags |= EOF;
-                    if what & 8 != 0 {
-                        event.fflags = to_mac(opt(4)) as u32;
+                    if what & sys::HAS_FAILED != 0 {
+                        event.fflags = error();
                     }
                 }
             }
@@ -496,21 +437,7 @@ impl KernelQueue {
                 }
             }
             VNODE => {
-                let mut b = [0u32; 1024];
-                let result = sys::read(note.fd, b.as_mut_ptr() as *mut _, 4096);
-                if result <= 0 {
-                    return None;
-                }
-                let (mut place, mut mask) = (0usize, 0);
-                while place + 16 <= result as usize {
-                    mask |= b[place / 4 + 1];
-                    place += 16 + b[place / 4 + 3] as usize;
-                }
-                event.fflags = [(0x400, 1), (2, 6), (4, 0x18), (0x800, 0x20)]
-                    .iter()
-                    .filter(|x| mask & x.0 != 0)
-                    .fold(0, |a, x| a | x.1)
-                    & note.event.fflags;
+                event.fflags = sys::changes_in(note.fd) & note.event.fflags;
                 if event.fflags == 0 {
                     return None;
                 }
@@ -522,7 +449,7 @@ impl KernelQueue {
         } else if note.event.flags & DISPATCH != 0 {
             note.on = false;
             if own(&self.notes[i]) {
-                self.arm_own(ep, i, false);
+                self.arm_own(ep, i);
             } else {
                 self.arm(ep, id);
             }
@@ -628,7 +555,7 @@ unsafe fn run(
             return 0;
         }
         first = false;
-        let mut events = [EpollEvent::default(); 64];
+        let mut events = [Event::default(); 64];
         let room = (m - got).clamp(1, 64);
         let result = sys::wait_for_events(ep, &mut events[..room], left);
         if result < 0 {
@@ -652,7 +579,11 @@ unsafe fn run(
                 }
                 continue;
             }
-            for (f, bits) in [(READ, 0x2019), (WRITE, 0x1c)] {
+            let ended = sys::HAS_ENDED | sys::HAS_FAILED;
+            for (f, bits) in [
+                (READ, sys::CAN_READ | sys::NOBODY_WRITES | ended),
+                (WRITE, sys::CAN_WRITE | ended),
+            ] {
                 if what & bits != 0 && got < m {
                     if let Some(i) = g
                         .notes
@@ -675,7 +606,7 @@ unsafe fn run(
 
 crate::apis_c! {
     fn kqueue() -> c_int {
-        let f = c::epoll_create1(0x80000);
+        let f = sys::new_queue();
         if f >= 0 {
             mark(&QUEUE, f);
             KQS.lock()

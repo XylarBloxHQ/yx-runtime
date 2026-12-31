@@ -454,6 +454,12 @@ static int sheet = -1;
         break;
     }
     case 10: {
+        static int patience = 30;
+        if (![[field string] isEqualToString:@"hello"] && patience-- > 0) {
+            step--;
+            later(0.1, ^{ [self next]; });
+            break;
+        }
         OK([[field string] isEqualToString:@"hello"]);
         OK([field selectedRange].location == 5);
         OK(is("text text text text text "));

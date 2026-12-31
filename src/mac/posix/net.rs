@@ -267,7 +267,7 @@ fn breaks_receiving(level: i32, option: i32) -> bool {
     const PACKET_INFO_6: (i32, i32) = (41, 49);
     const HOP_LIMIT_6: (i32, i32) = (41, 51);
     [TIME_TO_LIVE, PACKET_INFO_6, HOP_LIMIT_6].contains(&(level, option))
-        && sys::freebsd().is_some()
+        && sys::freebsd_below().is_some()
 }
 
 const CTL: &[((i32, i32), (i32, i32))] = &[
@@ -701,7 +701,7 @@ crate::apis_c! {
         if result == 0 && l == 0xffff && *n >= 4 {
             match o {
                 0x1007 => write_at(v, to_mac(read_at(v))),
-                0x1001 | 0x1002 if sys::freebsd().is_none() => write_at(v, read_at::<i32>(v) / 2),
+                0x1001 | 0x1002 if sys::freebsd_below().is_none() => write_at(v, read_at::<i32>(v) / 2),
                 _ => {}
             }
         }

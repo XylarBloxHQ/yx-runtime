@@ -90,7 +90,7 @@ pub fn run(for_every_desktop: bool) -> ! {
     } else {
         all_there(&NEEDED) & all_there(libraries)
     };
-    let sound = if sys::freebsd().is_some() {
+    let sound = if sys::freebsd_below().is_some() {
         &SOUND[..1]
     } else {
         &SOUND

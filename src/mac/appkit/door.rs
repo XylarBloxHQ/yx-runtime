@@ -92,14 +92,8 @@ pub fn runs(id: &str) -> bool {
 
 pub fn pid(id: &str) -> Option<i32> {
     let connect = UnixStream::connect(place(id)?).ok()?;
-    let (mut who, mut n) = ([0i32; 3], 12u32);
-    if unsafe { getsockopt(connect.as_raw_fd(), 1, 17, who.as_mut_ptr(), &mut n) } == 0
-        && who[0] > 0
-    {
-        Some(who[0])
-    } else {
-        None
-    }
+    let [process, ..] = sys::process_behind(&connect)?;
+    Some(process as i32)
 }
 
 pub fn dismiss(id: &str) -> bool {
@@ -109,7 +103,7 @@ pub fn dismiss(id: &str) -> bool {
 }
 
 pub unsafe fn quit_when_asked_to_end() {
-    let bell = sys::eventfd(0, sys::CLOSE_ON_START_AND_NEVER_WAIT);
+    let bell = sys::new_bell();
     if bell < 0 {
         return;
     }
@@ -174,7 +168,7 @@ fn take(mut stream: UnixStream) {
         return;
     }
     let say = |b: u8| unsafe {
-        send(stream.as_raw_fd(), &b, 1, 0x4000);
+        send(stream.as_raw_fd(), &b, 1, sys::WITHOUT_A_SIGNAL);
     };
     say(b'k');
     let mut lines = text.lines();
@@ -214,7 +208,6 @@ pub fn launched() -> bool {
 
 extern "C" {
     fn fcntl(fd: i32, op: i32, ...) -> i32;
-    fn getsockopt(fd: i32, level: i32, what: i32, to: *mut i32, n: *mut u32) -> i32;
     fn send(fd: i32, b: *const u8, n: usize, flags: i32) -> isize;
 }
 

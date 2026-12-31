@@ -102,12 +102,7 @@ unsafe fn apply(l: i32) {
     }
     let m = from_linux(l) as usize;
     let mut old = BEFORE.lock().unwrap();
-    let zero = || SigAction {
-        handler: 0,
-        mask: [0; 16],
-        flags: 0,
-        restorer: 0,
-    };
+    let zero = || SigAction::new(0, 0, 0);
     let before = *old[l as usize].get_or_insert_with(|| {
         let mut a = zero();
         sys::sigaction(l, std::ptr::null(), &mut a);
@@ -123,8 +118,8 @@ unsafe fn apply(l: i32) {
             21 - m
         };
         let flag = FLAGS[f].load(Acquire);
-        action.handler = deliver as *const () as usize;
-        action.mask[0] = set_to_linux(MASK[f].load(Acquire));
+        let blocked = set_to_linux(MASK[f].load(Acquire));
+        action = SigAction::new(deliver as *const () as usize, blocked, 0);
         action.flags = 4 | [
             (1, 0x0800_0000),
             (2, 0x1000_0000),
@@ -220,30 +215,12 @@ unsafe extern "C" fn deliver(l: c_int, info: usize, uc: usize) {
                 .ok()
                 .and_then(|b| b[l as usize])
                 .unwrap_or((0, 0));
-            sys::sigaction(
-                l,
-                &SigAction {
-                    handler: b.0,
-                    mask: [0; 16],
-                    flags: b.1,
-                    restorer: 0,
-                },
-                std::ptr::null_mut(),
-            );
+            sys::sigaction(l, &SigAction::new(b.0, 0, b.1), std::ptr::null_mut());
             if code <= 0 {
                 c::raise(l);
             }
         } else if h == 0 && !matches!(m, 16 | 19 | 20 | 23 | 28 | 29) {
-            sys::sigaction(
-                l,
-                &SigAction {
-                    handler: 0,
-                    mask: [0; 16],
-                    flags: 0,
-                    restorer: 0,
-                },
-                std::ptr::null_mut(),
-            );
+            sys::sigaction(l, &SigAction::new(0, 0, 0), std::ptr::null_mut());
             c::raise(l);
         }
         return;

@@ -18,7 +18,7 @@ pub fn system() -> String {
         .trim_matches(['"', '\'']);
     let kernel = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
     let libc = unsafe { CStr::from_ptr(gnu_get_libc_version()) }.to_string_lossy();
-    let below = match sys::freebsd() {
+    let below = match sys::freebsd_below() {
         Some(version) => format!("{version} with Linux programs from "),
         None => String::new(),
     };

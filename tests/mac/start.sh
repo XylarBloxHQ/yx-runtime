@@ -92,6 +92,11 @@ click() {
     sleep 0.3
 }
 
+open_tab() {
+    tell key "$2"
+    picture "$1"
+}
+
 picture() {
     sleep 0.4
     grim "$pictures/start-$1.png"
@@ -137,13 +142,18 @@ only_the_launcher() {
     sleep 2
     picture launcher
     check app_says begun
-    click 640 430
-    click 640 430
-    click 580 532
-    click 640 388
-    grep -E "^(graphics|vr) " "$HOME/.config/yx/settings"
-    click 640 496
-    grep -E "^(graphics|fps|vr|start) " "$HOME/.config/yx/settings"
+    open_tab graphics 3
+    click 777 480
+    open_tab system 6
+    click 555 180
+    grep -E "^(graphics|vr|start) " "$HOME/.config/yx/settings"
+    click 721 321
+    open_tab speed 4
+    click 525 175
+    grep -E "^(graphics|fps|vr) " "$HOME/.config/yx/settings"
+    open_tab online 5
+    click 710 180
+    grep -E "^servers " "$HOME/.config/yx/settings"
     picture chosen
     tell quit
     check wait_until 100 launcher_ends
@@ -152,7 +162,7 @@ only_the_launcher() {
 back_to_the_last_game() {
     open_yx
     sleep 2
-    click 545 251
+    click 372 258
     check wait_until 160 app_says "link roblox://placeId=4242"
     check wait_until 100 launcher_ends
 }
@@ -215,10 +225,11 @@ rbx-storage"
 expect launcher "app_says begun: no
 graphics = opengl
 vr = off
-graphics = metal
+start = roblox
+graphics = auto
 fps = 60
 vr = on
-start = roblox
+servers = any
 wait_until 100 launcher_ends: yes"
 expect last "wait_until 160 app_says link roblox://placeId=4242: yes
 wait_until 100 launcher_ends: yes"

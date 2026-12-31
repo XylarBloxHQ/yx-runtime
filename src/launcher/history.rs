@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use crate::files::{data_dir, write_private};
 
@@ -156,14 +157,42 @@ pub fn load() -> Vec<Session> {
     read(&fs::read_to_string(file()).unwrap_or_default())
 }
 
-pub fn add(session: Session) -> Vec<Session> {
+pub fn harvest(log: &Path, universe: Option<u64>, name: &str, level: Option<u32>) -> Vec<Session> {
+    let ended = fs::metadata(log)
+        .and_then(|about| about.modified())
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok());
+    let text = fs::read(log).unwrap_or_default();
+    let session = session_in(&String::from_utf8_lossy(&text));
+    let (Some(ended), Some(mut session)) = (ended, session) else {
+        return load();
+    };
+    if level.is_some_and(|level| level != session.level) {
+        session.level = 0;
+    }
+    add(Session {
+        ended: ended.as_secs(),
+        universe: universe.unwrap_or(0),
+        name: name.into(),
+        ..session
+    })
+}
+
+fn add(mut session: Session) -> Vec<Session> {
     let mut sessions = load();
     match sessions
         .iter_mut()
         .find(|known| known.ended == session.ended)
     {
-        Some(known) if *known == session => return sessions,
-        Some(known) => *known = session,
+        Some(known) => {
+            if session.name.is_empty() {
+                session.name = known.name.clone();
+            }
+            if known.line() == session.line() {
+                return sessions;
+            }
+            *known = session;
+        }
         None => sessions.push(session),
     }
     sessions.sort_by_key(|session| session.ended);

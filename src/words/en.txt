@@ -1,0 +1,171 @@
+About 170 MB, from Roblox's own servers.
+yx {} is here and starts next time.
+yx {} is out.
+yx finds no VR software. Set up SteamVR, Monado or WiVRn first.
+The desktop's settings cannot be changed: {}
+Roblox {} is up to date.
+An update is ready. It comes with the next start.
+Updated to Roblox {}.
+The update did not work. Play tries it again.
+Updating Roblox
+Updating Roblox: {} of {} MB
+Updating Roblox: unpacking, {} %
+Downloading
+Downloading {} of {} MB
+Unpacking
+Roblox is already open
+Roblox is running, but does not answer.
+Roblox still runs from before the last update of yx. If you do not see its window, restart it.
+Closing the last Roblox
+The new Roblox did not open.
+Trying Roblox {}
+Trying OpenGL
+{} with {} GB
+{}, shares the RAM
+None that can do Vulkan 1.3
+{}, {} cores, {} threads
+{}, {} cores
+{} GB
+You chose it.
+The fastest way for your graphics card.
+VR headsets need Vulkan.
+yx found no graphics card with a driver for Vulkan 1.3.
+Vulkan needs a newer driver: NVIDIA 550, Mesa 24.0 or later.
+Roblox did not start with Vulkan here, so yx took OpenGL.
+You set the graphics to automatic in Roblox's menu, and that counts.
+You set graphics {} in Roblox's menu, and that counts.
+What you set in Roblox's own menu counts.
+This PC has power to spare.
+More would be too much for the graphics card.
+More would be too much for the processor.
+More would need more memory.
+Not higher, because you once set graphics {} in Roblox's menu. Choose Auto again to lift that.
+Learned from your last games.
+A first guess. yx learns from every game.
+The NVIDIA driver is version {}. From 550 on, yx can use Vulkan, which is faster.
+A newer graphics driver would let yx use Vulkan, which is faster.
+Your NVIDIA card runs with the free driver. NVIDIA's own driver is faster in games.
+Your screen runs at {} Hz but can do up to {}. Raise it in your desktop's display settings.
+Your PC is set to save power. Choose balanced or performance in its power settings.
+The processor is held at its lowest speed (governor powersave). Schedutil or performance is better for games.
+Only {} GB of memory are free. Close other programs, such as the browser, before you play.
+This PC has little memory, so close the browser while you play.
+The laptop runs on battery, so 60 fps are enough for yx. Plug it in for full speed.
+The graphics card is the slow part in your games. Sharpness on Auto helps most.
+The graphics card is the slow part in your games.
+The processor is the slow part in your games. Fewer programs beside the game help more than a lower sharpness.
+Your last games
+After your next game you see here how fast it ran.
+A game
+{} fps on average, 1% low {}, {} minutes
+average
+1% low
+Play
+Graphics
+Speed
+Online
+System
+Show Roblox
+Restart Roblox
+Try again
+Install and play
+One moment
+Roblox is open
+That did not work
+Ready to play
+Roblox is not here yet
+Back to {}
+Auto
+Quality
+Balanced
+Max FPS
+Roblox's menu
+Picked for this PC
+Reading your hardware
+Graphics {} of 10
+Roblox's own automatic graphics
+Graphics from Roblox's menu
+Mode
+Draws with
+Sharpness
+Aims at
+What Roblox looks like, and what that costs.
+What matters to you?
+The best choice for most. yx measures your PC and learns from your games: smooth first, then as pretty as it gets.
+As pretty as your PC can do at 60 fps. For slow and beautiful games, and for strong graphics cards.
+Good looks with power to spare. Quieter and cooler, and steady in crowded games.
+As few effects as possible. For shooters, for screens with a high rate and for weak PCs.
+yx changes nothing. The graphics you set in Roblox's own menu count, and yx adds nothing to them.
+How far do you want to see?
+Only what is near
+The most fps. Things far away do not show up.
+As far as your PC can
+You see opponents from afar. Costs some fps.
+What should yx draw with?
+Auto: Vulkan here
+Auto: OpenGL here
+yx looks at your graphics card and its driver and takes what works best. If Vulkan does not start, it goes on with OpenGL.
+The fastest. For graphics cards from about 2015 on, with an NVIDIA driver from 550 or Mesa from 24.0 on.
+For older graphics cards, and in case something looks wrong with Vulkan. Slower on most PCs.
+Now: {}. {}
+Below 100 % the game draws a smaller picture, and yx makes it larger and sharpens it. That helps weak graphics cards and 4K screens the most. Auto does it only while your graphics card cannot keep up.
+How fast Roblox runs, and what holds it back.
+Tips for this PC
+This PC
+Graphics card
+Processor
+Memory
+Screen
+Driver
+Measured
+graphics card {}, processor {} (1.00 is an RTX 5050 with a Ryzen 7 7800X3D)
+processor {} (1.00 is a Ryzen 7 7800X3D)
+Measuring
+Measure my PC
+Unlimited
+Like the screen
+Frame rate
+Unlimited reacts fastest. A limit makes the PC quieter and cooler, which can keep a laptop faster in long games.
+Show the frame rate in the game
+Fps, 1% low and how busy the graphics card is. Shift+F8 does it, too.
+Save the battery
+60 fps while the laptop runs on battery, and full speed when it is plugged in.
+Servers, voice chat and links from the website.
+Which servers?
+Near me
+yx looks for a server in your region before the game connects, for a better ping. Friends, private servers and links to a certain server stay as they are.
+Whatever Roblox picks
+yx does not look for another server. Roblox alone decides.
+Microphone for voice chat
+Voice chat works only if it is turned on in your Roblox account. Ask means that yx asks you once, when Roblox wants to listen for the first time.
+Ask
+Allow
+Never
+Open Play links from the website
+When you press Play on roblox.com, the game opens in yx.
+How yx starts, its language and its updates.
+What should yx open?
+The launcher
+This window. It closes when Roblox opens.
+Roblox
+Straight into Roblox. "yx launcher" brings this window back.
+Both
+Roblox opens, and this window stays beside it.
+Where do you want to play?
+In a window
+On your screen, as usual.
+In a VR headset
+On a big screen in front of you, and on your desktop. Needs SteamVR, Monado or WiVRn.
+Like the system
+Language
+The language of yx. Roblox itself follows your system and your account.
+Keep yx up to date
+yx looks for its own new versions and takes them over. Roblox is always kept fresh.
+About
+not installed yet
+Made by
+yx and no one else
+Independent
+Not made or endorsed by Roblox.
+Looking for updates
+Starting Roblox

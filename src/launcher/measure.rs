@@ -8,8 +8,8 @@ use super::hardware::Card;
 use crate::files::{data_dir, write_private};
 
 const KIND: &str = "1";
-const PICTURE_ON_THE_REFERENCE_CARD: f64 = 1.0;
-const ROUNDS_ON_THE_REFERENCE_PROCESSOR: f64 = 1.0;
+const PICTURE_ON_THE_REFERENCE_CARD: f64 = 0.985;
+const ROUNDS_ON_THE_REFERENCE_PROCESSOR: f64 = 4.24;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Speed {
@@ -74,12 +74,14 @@ pub fn known(card: Option<&Card>) -> Option<Speed> {
     read(&fs::read_to_string(file()).ok()?, card)
 }
 
-pub fn keep(card: Option<&Card>, answer: &str) -> Option<Speed> {
+pub fn understand(card: Option<&Card>, answer: &str, keep: bool) -> Option<Speed> {
     let (name, driver) = card.map_or(("", ""), |card| (&card.name, &card.driver));
     let text = format!("kind = {KIND}\ncard = {name}\ndriver = {driver}\n{answer}");
     let speed = read(&text, card)?;
-    if let Err(error) = write_private(&file(), text.as_bytes(), false) {
-        eprintln!("yx: {}: {error}", file().display());
+    if keep {
+        if let Err(error) = write_private(&file(), text.as_bytes(), false) {
+            eprintln!("yx: {}: {error}", file().display());
+        }
     }
     Some(speed)
 }

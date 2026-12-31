@@ -84,12 +84,12 @@ fn pictures_for_the_readme() {
     loop_of(
         |mood| {
             window.mood = *mood;
-            window.dirty = false;
-            window.paint(Size {
+            let size = Size {
                 wide: wide as i32,
                 high: high as i32,
                 scale: 2.0,
-            });
+            };
+            window.paint(size, false);
             window.pixels.clone()
         },
         |i, pixels| save(&folder, &format!("launcher-{i:03}"), (wide, high), pixels),

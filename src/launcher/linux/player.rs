@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::io::{PipeReader, PipeWriter, Read};
+use std::io::{PipeReader, PipeWriter, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -9,13 +9,15 @@ use std::time::{Duration, Instant};
 use super::hardware::cores_with_most_cache;
 use super::wait_for;
 use crate::files::own_temporary;
-use crate::launcher::last;
+use crate::launcher::picked::{Picked, Way};
 use crate::launcher::roblox::id_of;
 use crate::launcher::settings::{Rate, Settings};
 use crate::launcher::tune::{lift_frame_limit, Mode};
-use crate::launcher::{Fallible, Running};
+use crate::launcher::{history, last, Fallible, Running};
 use crate::mac::appkit::door::{self, State};
+use crate::power;
 use crate::sys::file_for_the_end_of;
+use crate::words;
 
 const F_SETFD: i32 = 2;
 const SIGKILL: i32 = 9;
@@ -115,16 +117,27 @@ fn remove_empty_folders_of_earlier_starts() {
     }
 }
 
-pub fn launch(app: &Path, link: Option<&str>, settings: &Settings) -> Fallible<bool> {
+pub fn launch(
+    app: &Path,
+    link: Option<&str>,
+    settings: &Settings,
+    picked: &Picked,
+) -> Fallible<bool> {
     let explain = |error: std::io::Error| error.to_string();
     let log = last::log_file();
     fs::create_dir_all(log.parent().unwrap()).map_err(explain)?;
     fs::rename(&log, log.with_file_name("roblox.old.log")).ok();
-    let errors = File::create(&log).map_err(explain)?;
+    let mut errors = File::create(&log).map_err(explain)?;
+    let start = history::start_line(
+        picked.level(),
+        settings.mode == Mode::Fps,
+        settings.rate != Rate::Unlimited,
+    );
+    errors.write_all(start.as_bytes()).map_err(explain)?;
     remove_empty_folders_of_earlier_starts();
 
     let (ready, signal) = std::io::pipe().map_err(explain)?;
-    let mut child = command(app, link, settings, &signal)
+    let mut child = command(app, link, settings, picked, &signal)
         .stderr(errors)
         .spawn()
         .map_err(explain)?;
@@ -144,7 +157,52 @@ pub fn launch(app: &Path, link: Option<&str>, settings: &Settings) -> Fallible<b
     ))
 }
 
-fn command(app: &Path, link: Option<&str>, settings: &Settings, signal: &PipeWriter) -> Command {
+fn variables(settings: &Settings, picked: &Picked) -> Vec<(&'static str, String)> {
+    let on = |value: bool| if value { "on" } else { "off" };
+    let fast = matches!(settings.mode, Mode::Auto | Mode::Fps);
+    let percent = picked.percent(settings);
+    let moves = settings.sharpness.is_none() && picked.choice.is_some();
+    let (metal, scale) = match picked.way {
+        Way::Vulkan => ("1", if moves { "auto," } else { "" }),
+        Way::OpenGl => ("0", ""),
+    };
+    let servers = if settings.near_servers { "near" } else { "any" };
+    let battery = if settings.saves_battery {
+        "save"
+    } else {
+        "full"
+    };
+    let mut variables = vec![
+        ("YX_METAL", metal.into()),
+        ("YX_FPS", settings.rate.to_string()),
+        ("YX_SCALE", format!("{scale}{percent}")),
+        ("YX_GOAL", format!("{:.0}", picked.goal())),
+        ("YX_COUNTER", on(settings.counter).into()),
+        ("YX_MENUS", "calm".into()),
+        ("YX_SERVERS", servers.into()),
+        ("YX_MICROPHONE", settings.microphone.word().into()),
+        ("YX_VR", on(settings.vr).into()),
+        ("YX_FULL_POWER", on(fast).into()),
+        ("YX_LARGE_PAGES", on(fast && picked.plenty_of_memory).into()),
+        ("YX_BATTERY", battery.into()),
+        ("YX_LANGUAGE", words::chosen().code().into()),
+    ];
+    if picked.way == Way::OpenGl {
+        variables.push(("mesa_glthread", "true".into()));
+        if power::has_battery() {
+            variables.push(("DRI_PRIME", "1".into()));
+        }
+    }
+    variables
+}
+
+fn command(
+    app: &Path,
+    link: Option<&str>,
+    settings: &Settings,
+    picked: &Picked,
+    signal: &PipeWriter,
+) -> Command {
     let this = std::env::current_exe()
         .ok()
         .filter(|path| path.exists())
@@ -158,28 +216,13 @@ fn command(app: &Path, link: Option<&str>, settings: &Settings, signal: &PipeWri
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .process_group(0);
-
-    let metal = if settings.opengl && !settings.vr {
-        "0"
-    } else {
-        "1"
-    };
-    let rate = settings.rate.to_string();
-    let servers = if settings.near_servers { "near" } else { "any" };
-    let fast = settings.mode == Some(Mode::Fps);
-    for (name, value) in [
-        ("YX_METAL", metal),
-        ("YX_FPS", &rate),
-        ("YX_MENUS", "calm"),
-        ("YX_SERVERS", servers),
-        ("YX_VR", if settings.vr { "on" } else { "off" }),
-        ("YX_BOOST", if fast { "1" } else { "0" }),
-    ] {
+    for (name, value) in variables(settings, picked) {
         if std::env::var_os(name).is_none() {
             command.env(name, value);
         }
     }
 
+    let fast = matches!(settings.mode, Mode::Auto | Mode::Fps);
     let cores = fast.then(|| cores_with_most_cache(Path::new("/sys/devices/system/cpu")));
     let mut mask = [0u64; 16];
     for core in cores.flatten().unwrap_or_default() {
@@ -238,5 +281,61 @@ fn with_tilde(path: &Path) -> String {
     match path.strip_prefix(&home) {
         Ok(rest) if home.len() > 1 => format!("~/{}", rest.display()),
         _ => path.display().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::launcher::hardware::Hardware;
+    use crate::launcher::picked::Facts;
+    use crate::launcher::settings::Graphics;
+
+    #[test]
+    fn what_the_game_is_told() {
+        let facts = Facts {
+            hardware: Hardware {
+                memory: 16 << 30,
+                ..Hardware::default()
+            },
+            ..Facts::default()
+        };
+        let value = |settings: &Settings, name: &str| {
+            let picked = Picked::new(settings, &facts);
+            let variables = variables(settings, &picked);
+            let found = variables.into_iter().find(|(key, _)| *key == name);
+            found.map_or("-".to_string(), |(_, value)| value)
+        };
+        let auto = Settings {
+            graphics: Graphics::Vulkan,
+            ..Settings::default()
+        };
+        assert!(value(&auto, "YX_SCALE").starts_with("auto,"));
+        for (name, expected) in [
+            ("YX_METAL", "1"),
+            ("YX_SERVERS", "near"),
+            ("YX_FPS", "unlimited"),
+            ("YX_LARGE_PAGES", "on"),
+            ("YX_FULL_POWER", "on"),
+            ("YX_BATTERY", "save"),
+            ("YX_COUNTER", "off"),
+            ("mesa_glthread", "-"),
+        ] {
+            assert_eq!(value(&auto, name), expected, "{name}");
+        }
+        let own = Settings {
+            mode: Mode::Own,
+            graphics: Graphics::OpenGl,
+            sharpness: Some(75),
+            ..Settings::default()
+        };
+        for (name, expected) in [
+            ("YX_METAL", "0"),
+            ("YX_SCALE", "75"),
+            ("YX_LARGE_PAGES", "off"),
+            ("mesa_glthread", "true"),
+        ] {
+            assert_eq!(value(&own, name), expected, "{name}");
+        }
     }
 }

@@ -7,29 +7,29 @@
 #[cfg(target_os = "macos")]
 mod apple;
 mod files;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod gl;
 mod graphics;
 mod json;
 mod launcher;
 mod library;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod mac;
 mod net;
 mod order;
-#[cfg(target_os = "linux")]
 mod power;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod programs;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod sys;
 mod util;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod windows;
+mod words;
 
 use std::process::exit;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use mac::system::thread_start as prepare_thread;
 
 const USAGE: &str = "\

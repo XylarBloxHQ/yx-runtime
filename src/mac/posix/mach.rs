@@ -100,29 +100,16 @@ unsafe extern "C" fn note(_: c_int, _: usize, uc: usize) {
 }
 
 unsafe fn registers(t: u32) -> bool {
-    const SIG: i32 = 47;
-
     static ON: std::sync::Once = std::sync::Once::new();
     ON.call_once(|| {
         sys::sigaction(
-            SIG,
-            &sys::SigAction {
-                handler: note as *const () as usize,
-                mask: [0; 16],
-                flags: 0x1800_0004,
-                restorer: 0,
-            },
+            sys::FREE_SIGNAL,
+            &sys::SigAction::new(note as *const () as usize, 0, sys::SIGNAL_WITH_FACTS),
             std::ptr::null_mut(),
         );
     });
     DONE.store(0, SeqCst);
-    if sys::syscall(
-        sys::number::TGKILL,
-        sys::getpid() as i64,
-        t as i64,
-        SIG as i64,
-    ) != 0
-    {
+    if !sys::signal_thread(t, sys::FREE_SIGNAL) {
         return false;
     }
     let end = uptime() + 200_000_000;
@@ -1129,8 +1116,12 @@ crate::apis_c! {
             sys::futex_wake(w.as_ptr() as usize, i32::MAX);
             return 0;
         }
-        let result = sys::syscall(sys::number::FUTEX, a, if op & 0xff == 3 { 1i64 } else { 129 }, number as i64);
-        if result == 0 {
+        let woken = if op & 0xff == 3 {
+            sys::wake_shared(a, number)
+        } else {
+            sys::futex_wake(a, number)
+        };
+        if !woken {
             if op & 0x100_0000 != 0 {
                 return -2;
             }
@@ -1153,19 +1144,7 @@ unsafe fn ulock(op: u32, address: usize, value: u64, until: Option<u64>) -> c_in
             (*(address as *const std::sync::atomic::AtomicU64)).load(SeqCst) != value
                 || sleep_on(w.as_ptr() as usize, s, until)
         }
-        3 => {
-            let t = until.map(|u| [(u / 1_000_000_000) as i64, (u % 1_000_000_000) as i64]);
-            !(sys::syscall(
-                sys::number::FUTEX,
-                address,
-                9i64,
-                value as u32 as i64,
-                t.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
-                0usize,
-                0xffff_ffffi64,
-            ) < 0
-                && sys::errno() == 110)
-        }
+        3 => sys::wait_at(address, value as u32, until.map(sys::Limit::Until), true),
         _ => sleep_on(address, value as u32, until),
     };
     if ok {

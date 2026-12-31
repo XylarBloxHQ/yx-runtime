@@ -15,14 +15,24 @@ thread_local! {
     static LIST: RefCell<Vec<(u32, Id)>> = const { RefCell::new(vec![]) };
 }
 
+pub fn all() -> Vec<(i32, i32, f64, f64)> {
+    let screens = outputs();
+    let one = |screen: &ui::Output| {
+        let rate = screen.mhz as f64 / 1000.0;
+        (
+            screen.pixel_width,
+            screen.pixel_height,
+            screen.factor(),
+            rate,
+        )
+    };
+    screens.iter().map(one).collect()
+}
+
 pub fn sizes() -> Vec<String> {
-    outputs()
-        .iter()
-        .map(|screen| {
-            let (wide, high) = (screen.pixel_width, screen.pixel_height);
-            format!("{wide}x{high} at {:.0} Hz", screen.mhz as f64 / 1000.0)
-        })
-        .collect()
+    let text =
+        |(wide, high, _, rate): (i32, i32, f64, f64)| format!("{wide}x{high} at {rate:.0} Hz");
+    all().into_iter().map(text).collect()
 }
 
 fn outputs() -> Vec<ui::Output> {

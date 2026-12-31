@@ -430,7 +430,7 @@ unsafe fn sink(stream: &Arc<Stream>, quit: &AtomicBool, dev: &str) {
         return;
     }
     let l = library("libasound.so.2");
-    let without_a_default = dev == "default" && sys::freebsd().is_some();
+    let without_a_default = dev == "default" && sys::freebsd_below().is_some();
     let other = without_a_default.then_some("oss");
     let names = [Some(dev), other].into_iter().flatten();
     let time = (ns / 500) as u32;

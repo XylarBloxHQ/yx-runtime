@@ -6,9 +6,11 @@ use super::board::Board;
 use super::last;
 use super::settings::Settings;
 use super::system::report::{computer_name, desktop, system};
+use super::system::state::look as look_at_the_system;
 
 const ISSUES: &str = "https://github.com/usbstarzz-ux/yx/issues";
 const MOST_LINES: usize = 40;
+const MOST_GAMES: usize = 10;
 const LONG_NUMBER: usize = 7;
 
 fn is_hidden_word(word: &str) -> bool {
@@ -65,6 +67,28 @@ pub fn run(board: &'static Board) -> ! {
         hardware.processor, hardware.cores
     );
     println!("Memory: {} MB", hardware.memory >> 20);
+    board.measure(false);
+    board.look_back();
+    if let Some(speed) = board.speed() {
+        let card = speed.card.map_or("cannot do Metal".into(), |speed| {
+            format!("{speed:.2} times the test computer")
+        });
+        println!("Speed: card {card}, processor {:.2} times", speed.processor);
+    }
+    if let Some(picked) = board.picked() {
+        println!(
+            "yx picked: {} ({:?}), {:?}",
+            picked.about_the_way(),
+            picked.reason,
+            picked.choice
+        );
+        if let Some(level) = picked.by_hand {
+            println!("Set by hand in Roblox's menu: graphics {level}");
+        }
+    }
+    for tip in board.tips(&look_at_the_system()) {
+        println!("Tip: {tip}");
+    }
 
     let settings: Vec<String> = Settings::load()
         .text()
@@ -81,6 +105,23 @@ pub fn run(board: &'static Board) -> ! {
         println!("Variables: {}", variables.join(" "));
     }
 
+    println!("\nThe last games:");
+    for game in board.past().games.iter().rev().take(MOST_GAMES) {
+        let [wide, high] = game.size;
+        let card = game.card.map_or("?".into(), |time| format!("{time:.2}"));
+        println!(
+            "  {:.0} minutes at {:.0} fps, 1 in 100 below {:.0}; card {card} ms, the slow part \
+             {:.0} %; {:.1} processors, {:.0} MB; {wide}x{high} at {} %, graphics {}",
+            game.minutes,
+            game.pictures,
+            game.low,
+            game.card_was_slow * 100.0,
+            game.processors,
+            game.megabytes,
+            game.percent,
+            game.level
+        );
+    }
     println!("\nWhat yx said in the last game:");
     for line in last_start(&last::log_file()) {
         println!("  {line}");
