@@ -67,7 +67,7 @@ The code has no comments. This is what is worth knowing before changing a file; 
 | `launcher/settings.rs` | The settings file. |
 | `launcher/tune.rs` | The modes. Writes the level and the style into Roblox's own settings file, and the file with fast flags, only from the list Roblox allows. What the user had before is noted in `tuned` and comes back with the mode "Roblox's menu". If the level in Roblox's file is not the one yx wrote, it was chosen by hand, and it counts. A flags file that yx did not write is never touched. |
 | `launcher/wall.rs` | The launcher's picture: a wall of small lamps, black and white, on which blocks fall onto a heap. The heap turns with the mouse, opens up when that is on the button, and circles while there is work to do. |
-| `launcher/window/mod.rs` | The launcher's window, 920 by 580 points: tabs at the top, pages that scroll, keys (1 to 5, tab, arrows, enter), the wheel. It draws while something moves and sleeps the rest of the time. |
+| `launcher/window/mod.rs` | The launcher's window, 920 by 580 points: tabs on the left, pages that scroll, keys (1 to 5, tab, arrows, enter), the wheel. It draws while something moves and sleeps the rest of the time. |
 | `launcher/window/pages.rs` | What each tab shows. A page is only a list of calls to the painter, from top to bottom, with the state (`Shown`) as its input. |
 | `launcher/window/paint.rs` | The parts of a page: cards, rows of choices, switches, remarks, facts. The painter keeps the place where the next part goes and remembers what can be clicked. |
 | `launcher/window/graph.rs` | The small graph of the last games under Speed. |

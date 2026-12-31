@@ -32,6 +32,7 @@ fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.s
 
 <p align="center">
   <img src="docs/launcher.webp" width="720" alt="The yx launcher going through its tabs: Play with the moving blocks and the button, Graphics with a card for every mode, Speed with the frame rate and tips for the PC, Online with servers and voice chat, and System">
+  <br><sub>The launcher. The games in the pictures, their numbers and the tip are made up.</sub>
 </p>
 
 > [!WARNING]
@@ -187,6 +188,10 @@ A right-click on yx in the menu always offers the launcher, and so does `yx laun
 
 Choose a mode under **Graphics**. The launcher shows what it picked for your PC, and why.
 
+<p align="center">
+  <img src="docs/tab-graphics.webp" width="720" alt="The Graphics tab: the modes Auto, Quality, Balanced, Max FPS and Roblox's menu, and below them Auto, Vulkan and OpenGL, each with a line that says what it is for">
+</p>
+
 | Mode | What it is for | Aims at | Roblox's graphics level |
 |---|---|---|---|
 | **Auto** | The best choice for most: smooth first, then as pretty as it gets | your screen's rate, 60 to 120 fps | 1 to 10 |
@@ -238,6 +243,10 @@ Roblox does not explain its flags. What they do, and that the view stays far, co
 4. **Ask for help:** type `yx report` into a terminal and put what it prints into an [issue](https://github.com/usbstarzz-ux/yx/issues). It contains your hardware, your settings, what yx picked, the tips and the end of the log, but no names, addresses or links.
 
 `yx measure` tests your graphics card and processor again and says how fast they are, next to the PC yx is made on.
+
+<p align="center">
+  <img src="docs/tab-speed.webp" width="720" alt="The Speed tab: the frame rate, the switch for the counter, tips for this PC, and what the PC is made of">
+</p>
 
 ## Laptops
 
