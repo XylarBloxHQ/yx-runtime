@@ -93,7 +93,7 @@ The code has no comments. This is what is worth knowing before changing a file; 
 | `mac/appkit/control.rs` | Buttons, text fields, boxes, stacks and progress bars: simple and light, for the few dialogs a game shows itself. |
 | `mac/appkit/desk.rs` | The desktop around the program: clipboard, opening links and files, other programs, and file types (UTType). |
 | `mac/appkit/dialog.rs` | NSAlert as a small window of our own, and NSOpenPanel and NSSavePanel through the desktop's file dialog (XDG portal). |
-| `mac/appkit/door.rs` | A running program takes what later starts of it bring: a link, or just the wish to see its window. It listens on a socket in the user's own runtime folder. It also tells whoever started it when its first window is on the screen. |
+| `mac/appkit/door.rs` | A running program takes what later starts of it bring: a link, or just the wish to see its window. It listens on a socket in the user's own runtime folder. It also tells whoever started it when its first window is on the screen. A program that ends before it answers is asked again, so Roblox can be started right after it was closed; only one that stays silent counts as stuck. |
 | `mac/appkit/event.rs` | NSEvent and the event queue: what the desktop reports becomes AppKit events, in order and with its own times. |
 | `mac/appkit/keys.rs` | Keyboard: Linux keys to macOS key codes and flags; letters come from libxkbcommon with the user's own layout and dead keys. |
 | `mac/appkit/layer.rs` | QuartzCore: CALayer as data with simple drawing, timing functions, transactions. CAMetalLayer belongs to Metal. |

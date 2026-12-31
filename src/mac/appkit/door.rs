@@ -1,16 +1,19 @@
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicBool, AtomicI32};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::app;
 use super::base::*;
 use crate::mac::foundation;
 use crate::sys;
+
+const TIME_TO_ANSWER: Duration = Duration::from_secs(10);
+const TIME_TO_END: Duration = Duration::from_secs(3);
 
 fn place(id: &str) -> Option<PathBuf> {
     let text = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty())?;
@@ -37,26 +40,41 @@ impl State {
 }
 
 fn ask(id: &str, words: &str) -> State {
-    let Some(mut stream) = place(id).and_then(|p| UnixStream::connect(p).ok()) else {
-        return State::Gone;
-    };
-    stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
-    let mut b = [0];
-    if stream.write_all(words.as_bytes()).is_err()
-        || stream.shutdown(std::net::Shutdown::Write).is_err()
-        || !matches!(stream.read(&mut b), Ok(1))
-    {
-        return State::Silent;
+    let begun = Instant::now();
+    loop {
+        if let Some(state) = ask_once(id, words) {
+            return state;
+        }
+        if begun.elapsed() > TIME_TO_END {
+            return State::Silent;
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
-    match stream.read(&mut b) {
+}
+
+fn ask_once(id: &str, words: &str) -> Option<State> {
+    let Some(mut stream) = place(id).and_then(|p| UnixStream::connect(p).ok()) else {
+        return Some(State::Gone);
+    };
+    stream.set_read_timeout(Some(TIME_TO_ANSWER)).ok();
+    stream.write_all(words.as_bytes()).ok()?;
+    stream.shutdown(std::net::Shutdown::Write).ok()?;
+
+    let mut answer = [0];
+    match stream.read(&mut answer) {
+        Ok(1) => {}
+        Err(error) if error.kind() == ErrorKind::WouldBlock => return Some(State::Silent),
+        _ => return None,
+    }
+    Some(match stream.read(&mut answer) {
         Ok(0) => State::Old,
-        Ok(_) => match b[0] {
+        Ok(_) => match answer[0] {
             b'w' => State::Open,
             b'e' => State::Ending,
             _ => State::Hidden,
         },
         Err(_) => State::Silent,
-    }
+    })
 }
 
 pub fn knock(id: &str, link: &str) -> State {

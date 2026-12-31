@@ -1,7 +1,9 @@
 import os
+import select
 import socket
 import struct
 import sys
+import time
 
 
 def path_of(identifier):
@@ -64,10 +66,22 @@ def answer_like_an_old_version(identifier):
         visitor.close()
 
 
+def end_without_an_answer(identifier):
+    door = bind(identifier)
+    door.listen()
+    visitor, _ = door.accept()
+    visitor.recv(999)
+    visitor.send(b"kw")
+    visitor.close()
+    select.select([door], [], [])
+    time.sleep(0.3)
+
+
 commands = {
     "leave-dead-socket": bind,
     "knock": knock,
     "ask": ask,
     "answer-like-an-old-version": answer_like_an_old_version,
+    "end-without-an-answer": end_without_an_answer,
 }
 commands[sys.argv[1]](*sys.argv[2:])

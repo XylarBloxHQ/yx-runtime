@@ -76,6 +76,7 @@ start_running_program() {
         stuck) QUIT_WAY=3 "$yx" "$roblox" > /dev/null 2>&1 & ;;
         open) "$yx" "$roblox" > /dev/null 2>&1 & ;;
         old) python3 -I door.py answer-like-an-old-version org.yx.old & ;;
+        ended) python3 -I door.py end-without-an-answer org.yx.ended & ;;
     esac
     program=$!
 }
@@ -128,7 +129,7 @@ expect() {
 }
 
 compile_objc quit.m "$work/quit"
-for name in close0 close1 close2 close3 hidden stuck old open; do
+for name in close0 close1 close2 close3 hidden stuck old open ended; do
     prepare_home $name
 done
 for way in 0 1 2 3; do
@@ -138,6 +139,7 @@ in_own_home hidden play_with_the_launcher kn play > "$work/hidden.errors" 2>&1 &
 in_own_home stuck play_with_the_launcher ke play > "$work/stuck.errors" 2>&1 &
 in_own_home old play_with_the_launcher k play > "$work/old.errors" 2>&1 &
 in_own_home open play_with_the_launcher kw "" > "$work/open.errors" 2>&1 &
+in_own_home ended play_with_the_launcher kw play > "$work/ended.errors" 2>&1 &
 wait
 [ -z "${SHOT:-}" ] || cp "$work"/*.png "$SHOT/"
 
@@ -150,5 +152,6 @@ expect hidden "kn launcher 0, then kw new"
 expect stuck "ke launcher 0, then kw new"
 expect old "k launcher 0, then kw new"
 expect open "kw launcher 0, then kw same"
+expect ended "kw launcher 0, then kw new"
 [ $bad = 1 ] || echo "quit ok"
 exit $bad
