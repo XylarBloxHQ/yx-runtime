@@ -1,12 +1,15 @@
 <p align="center">
-  <img src="docs/cover.webp" width="100%" alt="yx: a heap of blocks made of small lamps comes apart, turns and closes again, next to a black and white ink drawing">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/XylarBloxHQ/XylarBlox/4316e8a99d6669bb7d336f6482b1463eab60e684/assets/XylarBloxDARK.png">
+    <img src="https://raw.githubusercontent.com/XylarBloxHQ/XylarBlox/4316e8a99d6669bb7d336f6482b1463eab60e684/assets/XylarBloxWHITE.png" alt="XylarBlox logo" width="128">
+  </picture>
 </p>
 
-# yx
+# yx runtime for XylarBlox
 
 > **XylarBloxHQ runtime edition.** yx was created by [yx (usbstarzz-ux)](https://github.com/usbstarzz-ux/yx), a member of the XylarBlox team. All credit for the original runtime goes to its creator. This repository maintains XylarBlox-specific adaptations under the original MIT license. See [integration notes](docs/xylarblox-runtime.md) for what is supported and what still needs validation.
 
-yx plays Roblox on Linux and FreeBSD, on PCs and on ARM computers, with its own launcher and its own runtime. It runs the official Mac version of Roblox, unchanged. On a real Mac it is a launcher for Roblox's own app. It is written from scratch in Rust, uses no other packages and has no code from Wine or from any other launcher, runtime or translator.
+yx is a Rust compatibility runtime that runs the official macOS version of Roblox on Linux and FreeBSD on x86-64 and ARM64. [XylarBlox](https://github.com/XylarBloxHQ/XylarBlox) offers yx as an experimental Linux runtime for Roblox Player.
 
 **Linux PC**
 
@@ -32,14 +35,16 @@ curl -fsSL https://raw.githubusercontent.com/XylarBloxHQ/yx-runtime/main/install
 fetch -qo - https://raw.githubusercontent.com/XylarBloxHQ/yx-runtime/main/install-bsd.sh | sh
 ```
 
+## XylarBlox screenshots
+
 <p align="center">
-  <img src="docs/launcher.webp" width="720" alt="The yx launcher with its moving blocks, the Play button, the choice between Quality, Balanced and Max FPS, the switches for graphics, frame rate, servers, VR and what yx opens, and what the PC is made of">
+  <img src="https://raw.githubusercontent.com/XylarBloxHQ/XylarBlox/4316e8a99d6669bb7d336f6482b1463eab60e684/assets/screenshots/launcher.png" width="860" alt="XylarBlox Home and Settings">
+  <img src="https://raw.githubusercontent.com/XylarBloxHQ/XylarBlox/4316e8a99d6669bb7d336f6482b1463eab60e684/assets/screenshots/themes.webp" width="860" alt="Six XylarBlox themes">
 </p>
 
 > [!WARNING]
 > **yx is young.** Real games have so far been played with it on one PC, with an NVIDIA card and Wayland. Everything else has only been tried by machines:
 > - **ARM and FreeBSD:** Roblox starts and shows its sign-in page, on servers and virtual machines without a graphics card.
-> - **Macs:** the launcher works, with a stand-in for Roblox.
 > - **VR:** works with simulated headsets.
 > - **AMD and Intel cards** have not been tried with Roblox yet.
 >
@@ -54,17 +59,15 @@ yx is not made or endorsed by Roblox.
 - **VR:** play on a big screen in your headset, with its controllers as a gamepad.
 - **ARM computers, FreeBSD and Macs,** each with an install line of its own.
 - **Older systems:** Debian 12, Ubuntu 22.04 and others with an older glibc, graphics drivers from 2024 on, and Linux kernels from 2019 on.
-- **You choose what yx opens:** the launcher, Roblox, or both.
-- **Back to your last game** with one click.
 - **yx updates itself.**
-- **The frame limit is 9999,** and a click on it goes through the usual lower ones.
+- **Frame rates up to 9999 FPS.**
 - **Less memory and less work:** Roblox's downloaded files no longer sit in RAM, half a gigabyte on the test PC, and its menus no longer draw pictures that nobody sees.
 
 Everything, with the fixes, is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Install
 
-On Linux and FreeBSD you need a 64-bit computer, a Wayland or X11 desktop and a [graphics card with a recent driver](#graphics-cards). Roblox itself (166 MB) comes from Roblox's own servers when you press "Install and play".
+On Linux and FreeBSD you need a 64-bit computer, a Wayland or X11 desktop and a [graphics card with a recent driver](#graphics-cards). `yx play` downloads Roblox from Roblox's servers when needed.
 
 ### Linux PCs: Arch, Debian, Ubuntu, Fedora, openSUSE and Void
 
@@ -101,7 +104,7 @@ The line first checks whether your computer can run Roblox, then does the same a
 curl -fsSL https://raw.githubusercontent.com/XylarBloxHQ/yx-runtime/main/install-mac.sh | sh
 ```
 
-For macOS 11 or newer, on Intel and Apple's own chips. It puts yx into your Applications. There, yx is only a launcher: it gets Roblox's own app from Roblox and keeps it up to date, with the modes, the frame limit, Play links and your last game. macOS runs the game itself, so it is as fast as without yx, apart from the settings. If you have Roblox already, that one stays as it is, because yx keeps its own copy.
+For macOS 11 or newer, on Intel and Apple's own chips. It puts yx into your Applications. Roblox runs natively on macOS. If you have Roblox already, that one stays as it is, because yx keeps its own copy.
 
 ### FreeBSD
 
@@ -161,21 +164,11 @@ On any other Linux, build it like on Gentoo, from `git clone` on. It needs Rust 
 
 ### Tested before every release
 
-Upstream yx's release checks try each installer on Arch, Artix, CachyOS, Manjaro, Debian 12 and 13, Ubuntu 20.04 to 26.04, Mint 22, Fedora, Rocky 9, openSUSE Tumbleweed, Void and Nix, and on ARM on Debian 13, Ubuntu 26.04, Fedora and Nix; once more without any packages and once from source. On all but Nix, the launcher then has to open and react to the mouse. On Ubuntu 22.04, on an ARM computer, and on FreeBSD 14.5 and 15.2, Roblox itself has to reach its sign-in page. On two Macs, one with Intel and one with Apple's own chip, the launcher has to start and end a stand-in for Roblox. None of these machines has a graphics card for games.
-
-## What yx opens
-
-"yx opens" in the launcher decides what happens when you click yx in your menu:
-
-- **Launcher:** the launcher, which closes when you press Play.
-- **Roblox:** Roblox at once. If there is an update, you see the launcher until it is done.
-- **Both:** Roblox and the launcher, which then stays open.
-
-A right-click on yx in the menu always offers the launcher, and so does `yx launcher`. If you played before, the launcher has a button that takes you back to your last game.
+Upstream yx's release checks try each installer on Arch, Artix, CachyOS, Manjaro, Debian 12 and 13, Ubuntu 20.04 to 26.04, Mint 22, Fedora, Rocky 9, openSUSE Tumbleweed, Void and Nix, and on ARM on Debian 13, Ubuntu 26.04, Fedora and Nix; once more without any packages and once from source. On Ubuntu 22.04, on an ARM computer, and on FreeBSD 14.5 and 15.2, Roblox itself has to reach its sign-in page. None of these machines has a graphics card for games.
 
 ## Quality, Balanced or Max FPS
 
-The launcher reads your graphics card, processor and memory and shows them on the left. Click a mode, and it picks the settings for them:
+yx uses your graphics card, processor and memory to tune the settings for each mode.
 
 | | Quality | Balanced | Max FPS |
 |---|---|---|---|
@@ -185,12 +178,10 @@ The launcher reads your graphics card, processor and memory and shows them on th
 | Smooth edges | Roblox decides | Roblox decides, off on a weak card | off |
 | Grass, updates of the light, fine shapes | Roblox decides | Roblox decides | off or as simple as possible |
 
-Max FPS opens a second bar:
+Max FPS offers two distance settings.
 
 - **Keep max distance:** you still see far, and only the effects go.
 - **Scale it down:** the short view too, for the most fps.
-
-Click the chosen mode again to go back to what you had set in Roblox's own menu.
 
 For this, yx sets two things Roblox has made for it: the graphics settings you also find in Roblox's menu, and a file with [fast flags](https://devforum.roblox.com/t/allowlist-for-local-client-configuration-via-fast-flags/3966569), only from the list Roblox allows. That file, `ClientSettings/ClientAppSettings.json`, lies in the app's folder, next to the program. yx never overwrites one you made yourself, and removes its own when a mode does not need it.
 
@@ -198,7 +189,7 @@ Roblox does not explain its flags. What they do, and that the view stays far, co
 
 ## VR
 
-"Play in: VR" in the launcher shows Roblox in your headset: on a screen 3.2 metres wide, 2.5 metres in front of you, in a dark room. The headset's controllers work like a gamepad, with vibration. Press both sticks down for a second to bring the screen in front of you again.
+VR mode shows Roblox in your headset on a screen 3.2 metres wide, 2.5 metres in front of you, in a dark room. The headset's controllers work like a gamepad, with vibration. Press both sticks down for a second to bring the screen in front of you again.
 
 It needs VR software that speaks OpenXR, such as SteamVR, Monado or WiVRn. If there is none, or the headset goes away, Roblox goes on in its window and yx tells you why.
 
@@ -208,11 +199,10 @@ It needs VR software that speaks OpenXR, such as SteamVR, Monado or WiVRn. If th
 
 Measured on one PC: Ryzen 7 7800X3D, RTX 5050, 16 GB of RAM, 1920×1080 at 200 Hz. Yours will differ.
 
-**Start** (the middle of 9 starts for the launcher and 15 for Roblox, which was already installed)
+**Start** (median of 15 starts with Roblox already installed)
 
 | | After |
 |---|---|
-| The launcher's window | 0.01 s |
 | Roblox's window | 0.6 s |
 | Roblox's sign-in page | 0.8 s |
 
@@ -220,11 +210,10 @@ Measured on one PC: Ryzen 7 7800X3D, RTX 5050, 16 GB of RAM, 1920×1080 at 200 H
 
 | | Processor | RAM | Graphics card | Fps |
 |---|---|---|---|---|
-| Launcher, while its picture moves | 10 % of a core | 29 MB | not used | |
 | Roblox, sign-in page | 0.3 cores | 0.7 GB | 0.2 ms per picture | 400 |
 | Roblox, in games | 1.0 to 2.6 cores | 1.1 to 2.2 GB | 0.3 to 1.0 ms per picture | 440 to 980 |
 
-The last line is from 23 minutes in real games with yx 0.1.2; its numbers are averages of three to five minutes each. In a game, Roblox draws as many pictures as the PC can, so the processor works hard. In its menus, yx stops at twice your screen's rate. "Screen" in the launcher stops at your screen's own rate everywhere, or click it for a fixed number.
+The last line is from 23 minutes in real games with yx 0.1.2; its numbers are averages of three to five minutes each. In a game, Roblox draws as many pictures as the PC can, so the processor works hard. In its menus, yx stops at twice your screen's rate. `YX_FPS=screen` caps the frame rate at your display’s refresh rate.
 
 **Compared with others**, on the same PC with the same Roblox (0.751), from the start command to the sign-in page, both at 60 fps there. Times are the middle of 16 starts with yx and 7 with Quadra:
 
@@ -236,14 +225,14 @@ The last line is from 23 minutes in real games with yx 0.1.2; its numbers are av
 
 yx 0.1.3 starts just as fast. Fps in games have not been compared yet, and neither has Sober. Both will be added here when they are measured.
 
-After each game, yx writes its own numbers to the end of `~/.local/share/yx/logs/roblox.log`: pictures a second, how even they came, and whether the graphics card or the processor was the slow part. The launcher shows the average of your last session.
+After each game, yx writes its own numbers to the end of `~/.local/share/yx/logs/roblox.log`: pictures a second, how even they came, and whether the graphics card or the processor was the slow part.
 
 ## Servers and ping
 
-Roblox alone decides which server you get. It measures how far you are from its locations, but friends in a game and full servers count for more, and it has no setting for a region. **No launcher can promise you a server in your region.** What yx does:
+Roblox alone decides which server you get. It measures how far you are from its locations, but friends in a game and full servers count for more, and it has no setting for a region.
 
 - Roblox's own distance measurement gets correct times, so it knows what is near you.
-- **"Servers: Near"** in the launcher: if Roblox picks a server that is 60 ms or more away and clearly farther than the nearest location, yx asks it for other public servers of the same game, up to four, and stays on the nearest it saw. It uses the links Roblox has for joining a server. Your own choice, friends' games and private servers are left alone. It is off at first, because changing servers takes some seconds and has not been tried in many games yet.
+- **Near servers.** If Roblox picks a server that is 60 ms or more away and clearly farther than the nearest location, yx asks it for other public servers of the same game, up to four, and stays on the nearest it saw. It uses the links Roblox has for joining a server. Your own choice, friends' games and private servers are left alone. It is off at first, because changing servers takes some seconds and has not been tried in many games yet.
 - The game's packets are marked as urgent. Wi-Fi cards and routers that look at the mark let them pass first.
 - If your server is much farther away than the nearest location, yx shows a notification. Leaving and joining again, or picking another server on the game's page, can then help.
 - When the graphics card is the limit, yx keeps the game from working ahead, so your mouse shows up sooner: in Roblox under heavy load, 49 ms became 25 ms at 40 fps.
@@ -281,8 +270,6 @@ Roblox alone decides which server you get. It measures how far you are from its 
 
 | Command | What it does |
 |---|---|
-| `yx` | opens [what you chose](#what-yx-opens) |
-| `yx launcher` | opens the launcher |
 | `yx play [link]` | starts Roblox, after an update if there is one |
 | `yx update` | only updates yx and Roblox |
 | `yx setup` | puts yx into your menu |
@@ -294,11 +281,11 @@ The last one is not there on Macs, and Windows programs need a PC. On a Mac, the
 
 ## Update and remove
 
-**yx updates itself:** when it opens, it looks for a new version on GitHub, checks it and uses it from the next start on. A yx from Nix or one you built stays as it is; there, the launcher only says that a new version is out. For Nix, that is `nix profile upgrade yx`.
+**yx updates itself:** when it opens, it looks for a new version on GitHub, checks it and uses it from the next start on. Nix and locally built copies report when a new version is available. For Nix, that is `nix profile upgrade yx`.
 
-**Roblox updates itself** too, while the launcher is open. If a new version does not start, yx goes back to the last one that did and waits for a newer yx.
+**Roblox updates** are checked by `yx play`. If a new version does not start, yx goes back to the last one that did and waits for a newer yx.
 
-To remove yx, turn off "Open Play links from the website" in the launcher first. Then, on Linux and FreeBSD:
+If you enabled "Open Play links from the website", turn it off in yx settings before uninstalling. To remove yx on Linux and FreeBSD:
 
 ```sh
 rm ~/.local/bin/yx ~/.local/share/applications/yx.desktop ~/.local/share/icons/hicolor/*/apps/yx.*
@@ -320,5 +307,3 @@ The last line of each also deletes yx's Roblox, and on Linux and FreeBSD its set
 ## License
 
 [MIT](LICENSE): you may use, change and share yx, as long as the license text stays with it. Roblox is not part of yx and has its own terms. The ready-made libraries keep their own licenses, which come with them in `licenses`.
-
-The drawing in the cover is not ours and not under this license. It is from a wallpaper with the mark of wallpaperswide.com, and we don't know the artist. If it is yours, please open an issue: we name you or take it down.
