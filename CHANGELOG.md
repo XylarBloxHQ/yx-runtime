@@ -22,7 +22,7 @@
 
 **Lighter**
 
-- Less memory while Roblox runs: drivers of graphics cards that are not in the PC are no longer loaded, and memory that is only needed while Roblox loads goes back to the system.
+- Less memory while Roblox runs: 547 MB instead of 586 MB on the sign-in page (the middle of 3 starts each, on a PC with an NVIDIA card). Drivers of graphics cards that are not in the PC are no longer loaded, and memory that is only needed while Roblox loads goes back to the system.
 
 ## 0.1.1 (30 December 2026)
 
