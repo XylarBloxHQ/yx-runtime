@@ -11,7 +11,6 @@ pub struct State {
     pub processor_is_held_back: bool,
     pub nvidia_driver: Option<u32>,
     pub screen_hangs_on_a_weaker_card: bool,
-    pub details: Vec<String>,
 }
 
 const MOST_TIPS: usize = 4;

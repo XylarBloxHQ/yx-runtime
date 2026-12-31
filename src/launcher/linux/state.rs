@@ -54,7 +54,6 @@ pub fn look() -> State {
         processor_is_held_back: is_held_back(Path::new("/sys/devices/system/cpu/cpu0/cpufreq")),
         nvidia_driver: nvidia_version(&nvidia),
         screen_hangs_on_a_weaker_card: cards::screen_hangs_on_a_weaker_card(),
-        details: details(),
     }
 }
 
@@ -64,7 +63,7 @@ fn megabytes(meminfo: &str, name: &str) -> u64 {
     number.unwrap_or(0) >> 10
 }
 
-fn details() -> Vec<String> {
+pub fn details() -> Vec<String> {
     let processor = Path::new("/sys/devices/system/cpu/cpu0/cpufreq");
     let of = |file: &str| first_line(processor.join(file)).unwrap_or("?".into());
     let or_none = |path: &str| first_line(path).unwrap_or("none".into());

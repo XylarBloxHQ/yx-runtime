@@ -37,10 +37,16 @@ fn column(painter: &mut Painter, place: Rect, low: f64, bright: bool) {
 pub fn draw(painter: &mut Painter, games: &[Session], place: Rect) {
     let (x, wide) = (place.x + 18.0, place.w - 36.0);
     let title = say!("Your last games");
+    let games = newest(games);
+    let room = if games.is_empty() {
+        wide
+    } else {
+        draw_keys(painter, x + wide, place.y) - x
+    };
+    let title = painter.pen.fitted(13.0, false, &title, room);
     painter
         .pen
         .text(x, place.y + 28.0, 0.0, 13.0, false, &title, SOFT);
-    let games = newest(games);
     if games.is_empty() {
         let text = say!("After your next game you see here how fast it ran.");
         for (line, text) in painter.pen.wrapped(13.0, &text, wide).iter().enumerate() {
@@ -97,16 +103,18 @@ pub fn draw(painter: &mut Painter, games: &[Session], place: Rect) {
     painter
         .pen
         .text(x, bottom + 42.0, 0.0, SMALL, false, &numbers, SOFT);
+}
 
-    let mut right = x + wide;
+fn draw_keys(painter: &mut Painter, mut right: f64, top: f64) -> f64 {
     for (text, strength) in [(say!("average"), 0.38 * 0.62), (say!("1% low"), 0.62)] {
         right -= painter.pen.width(11.0, false, &text);
         painter
             .pen
-            .text(right, place.y + 28.0, 0.0, 11.0, false, &text, SOFT);
+            .text(right, top + 28.0, 0.0, 11.0, false, &text, SOFT);
         right -= 13.0;
-        let key = rect(right, place.y + 20.0, 8.0, 8.0);
+        let key = rect(right, top + 20.0, 8.0, 8.0);
         painter.pen.fill(key, 2.0, mix(BACK, FULL, strength));
         right -= 12.0;
     }
+    right
 }

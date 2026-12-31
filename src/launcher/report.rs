@@ -6,7 +6,7 @@ use super::board::Board;
 use super::last;
 use super::settings::Settings;
 use super::system::report::{computer_name, desktop, system};
-use super::system::state::look as look_at_the_system;
+use super::system::state::{details, look as look_at_the_system};
 
 const ISSUES: &str = "https://github.com/usbstarzz-ux/yx/issues";
 const MOST_LINES: usize = 40;
@@ -68,7 +68,7 @@ pub fn run(board: &'static Board) -> ! {
     );
     println!("Memory: {} MB", hardware.memory >> 20);
     let state = look_at_the_system();
-    for detail in &state.details {
+    for detail in details() {
         println!("{detail}");
     }
     board.measure(false);
