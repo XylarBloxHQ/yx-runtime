@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use super::hal::Device;
 use super::stream::{enter, Kind, Stream};
-use crate::gl::{c, library, symbol};
+use crate::library::{c, library, symbol};
 use crate::mac::system::uptime;
 use crate::util::*;
 

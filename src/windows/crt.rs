@@ -2,8 +2,9 @@ use std::ffi::{c_void, CString};
 use std::os::unix::ffi::OsStrExt;
 use std::sync::{Mutex, OnceLock};
 
+use super::{files, kernel};
 use crate::util::*;
-use crate::{apis, files, kernel, sys};
+use crate::{apis, sys};
 
 pub struct CFile {
     section: [u64; 5],
@@ -110,8 +111,8 @@ pub fn flush_all() {
 
 pub fn exit_process(c: u32) -> ! {
     unsafe {
-        for m in crate::pe::modules() {
-            crate::thread::notify(m, 0);
+        for m in crate::windows::pe::modules() {
+            crate::windows::thread::notify(m, 0);
         }
         flush_all();
         sys::_exit(c as i32)
@@ -1116,7 +1117,7 @@ mod plain {
         }
 
         fn _endthreadex(c: u32) {
-            crate::thread::end(c)
+            crate::windows::thread::end(c)
         }
 
         fn _errno() -> *mut i32 {

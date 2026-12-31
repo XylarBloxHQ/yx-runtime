@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::hardware::{Class, Hardware};
-use crate::mac::net::write_private;
+use crate::files::write_private;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
@@ -49,7 +49,7 @@ const FINEST: u32 = 2;
 const LEVEL: &str = "SavedQualityLevel";
 const STYLE: &str = "GraphicsOptimizationMode";
 const FRAME_LIMIT: &str = "FramerateCap";
-const NO_LIMIT: u32 = 9999;
+pub const NO_LIMIT: u32 = 9999;
 
 const EMPTY_SETTINGS: &str = r#"<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
 	<External>null</External>
@@ -119,7 +119,7 @@ impl Tuning {
 
     pub fn about(&self, mode: Mode, hardware: &Hardware) -> [String; 2] {
         let level = format!("Graphics {} of 10", self.graphics.level);
-        let card = hardware.card_name().unwrap_or("this PC".into());
+        let card = hardware.card_name().unwrap_or("this computer".into());
         match mode {
             Mode::Quality if self.flags.is_empty() => [level, format!("The most for {card}")],
             Mode::Quality => [
@@ -183,6 +183,11 @@ pub fn lift_frame_limit(file: &Path) -> std::io::Result<()> {
         None | Some(HIGHEST_IN_THE_MENU) => put(&text, "int", FRAME_LIMIT, NO_LIMIT),
         Some(_) => text,
     })
+}
+
+#[cfg(target_os = "macos")]
+pub fn set_frame_limit(file: &Path, most: u32) -> std::io::Result<()> {
+    change(file, |text| put(&text, "int", FRAME_LIMIT, most))
 }
 
 pub struct Places {
@@ -303,7 +308,7 @@ impl Places {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mac::metal::Card;
+    use crate::launcher::hardware::Card;
 
     fn pc(megabytes: u64) -> Hardware {
         Hardware {

@@ -924,6 +924,21 @@ crate::apis_c! {
         }
     }
 
+    fn proc_listallpids(list: *mut c_int, bytes: c_int) -> c_int {
+        const ROOM_FOR_NEW_ONES: usize = 20;
+        let names = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+        let mut all: Vec<c_int> = names
+            .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+            .collect();
+        if list.is_null() || bytes <= 0 {
+            return (all.len() + ROOM_FOR_NEW_ONES) as c_int;
+        }
+        all.sort_by(|a, b| b.cmp(a));
+        all.truncate(bytes as usize / size_of::<c_int>());
+        std::ptr::copy_nonoverlapping(all.as_ptr(), list, all.len());
+        all.len() as c_int
+    }
+
     fn proc_pidpath(pid: c_int, o: usize, n: u32) -> c_int {
         let path = if pid == sys::getpid() {
             images()[0].path.to_string_lossy().into_owned()

@@ -171,7 +171,7 @@ unsafe fn start(
                     c::posix_spawnattr_destroy(ta);
                     return to_mac(NOT_SUPPORTED);
                 }
-                crate::gl::c!(change, (usize, *const std::ffi::c_char) -> c_int, fa, p.as_ptr())
+                crate::library::c!(change, (usize, *const std::ffi::c_char) -> c_int, fa, p.as_ptr())
             }
         };
     }

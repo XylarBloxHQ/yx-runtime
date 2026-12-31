@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::pipewire;
-use crate::gl::{c, library, symbol};
+use crate::library::{c, library, symbol};
 use crate::mac::cpu::clock;
 use crate::mac::system::{thread_start, uptime};
 use crate::sys;

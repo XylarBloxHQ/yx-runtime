@@ -5,9 +5,10 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::*;
 use std::sync::Mutex;
 
+use super::pe;
+use crate::apis;
 use crate::sys::*;
 use crate::util::*;
-use crate::{apis, pe};
 
 const RAX: usize = 0x78;
 const RSP: usize = 0x98;
@@ -405,7 +406,7 @@ fn place(pc: usize) -> String {
 }
 
 unsafe fn fatal(record: *const Rec, why: &str) -> ! {
-    crate::crt::flush_all();
+    crate::windows::crt::flush_all();
     let name = match (*record).code {
         0xC000_0005 => " (bad memory access)",
         0xC000_0094 => " (division by zero)",
@@ -436,7 +437,7 @@ unsafe fn raise(record: *mut Rec, context: *mut Ctx) -> ! {
             load(context)
         }
         if value == 1 {
-            crate::crt::flush_all();
+            crate::windows::crt::flush_all();
             _exit(((*record).code & 0xff).max(1) as i32)
         }
     }
@@ -692,7 +693,7 @@ unsafe extern "C" fn on_signal(s: c_int, info: *const u8, uc: *mut u8) {
     };
     let pc = if s == 5 { pc - 1 } else { pc };
     if pe::module_at(pc).is_none() && lookup(pc).is_none() {
-        crate::crt::flush_all();
+        crate::windows::crt::flush_all();
         eprintln!(
             "yx: the runtime itself crashed (signal {s}, address {addr:#x}, code {pc:#x}, {:#x} \
              from its start)",

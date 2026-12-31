@@ -373,8 +373,8 @@ unsafe fn ask_loader(find: usize, pc: usize) -> Option<Object> {
 fn loader_function() -> usize {
     static FIND: OnceLock<usize> = OnceLock::new();
     *FIND.get_or_init(|| {
-        let loader = crate::gl::library(LINUX_LOADER);
-        crate::gl::symbol(loader, "_dl_find_object")
+        let loader = crate::library::library(LINUX_LOADER);
+        crate::library::symbol(loader, "_dl_find_object")
     })
 }
 

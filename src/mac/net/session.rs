@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
 use super::cookies::{self, array, dict, items, url_text, Jar};
-use super::curl::{self, Body, Failure, Flow, Request, Response, Watch};
 use super::on_operations;
 use crate::mac::objc::*;
+use crate::net::curl::{self, Body, Failure, Flow, Request, Response, Watch};
 use crate::util::*;
 use crate::{call_block, msg};
 

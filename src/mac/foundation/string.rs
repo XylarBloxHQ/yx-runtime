@@ -4,6 +4,7 @@ use std::ffi::{c_char, CStr};
 
 use super::base::CFAllocatorDeallocate;
 use super::*;
+pub use crate::files::home;
 
 pub enum Body {
     A(Vec<u8>),
@@ -1060,21 +1061,6 @@ pub fn expand(path: &str) -> String {
     } else {
         path.into()
     }
-}
-
-pub fn home() -> String {
-    static H: OnceLock<String> = OnceLock::new();
-    H.get_or_init(|| {
-        let h = std::env::var("YX_HOME").unwrap_or_else(|_| {
-            format!(
-                "{}/.local/share/yx/home",
-                std::env::var("HOME").unwrap_or("/tmp".into())
-            )
-        });
-        std::fs::create_dir_all(format!("{h}/Library/Preferences")).ok();
-        h
-    })
-    .clone()
 }
 
 pub fn standard(path: &str) -> String {

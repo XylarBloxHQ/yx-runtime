@@ -1,5 +1,4 @@
 pub mod cookies;
-pub mod curl;
 pub mod dbus;
 pub mod far;
 pub mod games;
@@ -11,74 +10,10 @@ pub mod session;
 pub mod stream;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Mutex;
 
 use super::objc::*;
 use crate::msg;
-
-#[macro_export]
-macro_rules! dynlib {
-    ($s:ident $p:literal [$($f:literal),*] { $($n:ident: fn($($a:tt)*) $(-> $r:ty)?,)* }) => {
-        struct $s { $($n: unsafe extern "C" fn($($a)*) $(-> $r)?,)* }
-
-        impl $s {
-            #[allow(clippy::missing_transmute_annotations)]
-            fn load() -> Option<$s> {
-                let l = [$($f),*].iter().map(|n| $crate::gl::library(n)).find(|l| *l != 0)?;
-                Some($s {
-                    $(
-                        $n: {
-                            let a = $crate::gl::symbol(l, concat!($p, stringify!($n)));
-                            if a == 0 {
-                                return None;
-                            }
-                            unsafe { std::mem::transmute::<usize, _>(a) }
-                        },
-                    )*
-                })
-            }
-        }
-    };
-}
-
-pub fn data_dir() -> PathBuf {
-    std::env::var_os("XDG_DATA_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/tmp".into()))
-                .join(".local/share")
-        })
-        .join("yx")
-}
-
-pub fn write_private(path: &std::path::Path, bytes: &[u8], sync: bool) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-    let parent = path.parent().unwrap();
-    if !parent.is_dir() {
-        std::fs::create_dir_all(parent.parent().unwrap())?;
-        std::fs::DirBuilder::new().mode(0o700).create(parent)?;
-    }
-    let t = parent.join(format!(
-        ".{}.{}",
-        path.file_name().unwrap().to_string_lossy(),
-        std::process::id()
-    ));
-    std::fs::remove_file(&t).ok();
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&t)?;
-    file.write_all(bytes)
-        .and_then(|_| if sync { file.sync_data() } else { Ok(()) })
-        .and_then(|_| std::fs::rename(&t, path))
-        .inspect_err(|_| {
-            std::fs::remove_file(&t).ok();
-        })
-}
 
 pub fn program_id() -> String {
     unsafe {

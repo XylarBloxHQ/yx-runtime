@@ -2,7 +2,7 @@ use std::ffi::{c_char, CStr};
 use std::sync::OnceLock;
 
 use super::*;
-use crate::gl::{c, library, symbol};
+use crate::library::{c, library, symbol};
 use crate::util::*;
 
 const KEY_PRESS: i32 = 2;

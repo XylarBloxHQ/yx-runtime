@@ -95,14 +95,14 @@ pub fn builtin(name: &str) -> Option<usize> {
 fn table() -> &'static HashMap<&'static str, usize> {
     TABLE.get_or_init(|| {
         let mut map = HashMap::new();
-        crate::kernel::table(&mut map);
-        crate::files::table(&mut map);
-        crate::crt::table(&mut map);
-        crate::seh::table(&mut map);
-        crate::gui::table(&mut map);
-        crate::wgl::table(&mut map);
-        crate::audio::table(&mut map);
-        crate::d3d::table(&mut map);
+        crate::windows::kernel::table(&mut map);
+        crate::windows::files::table(&mut map);
+        crate::windows::crt::table(&mut map);
+        crate::windows::seh::table(&mut map);
+        crate::windows::gui::table(&mut map);
+        crate::windows::wgl::table(&mut map);
+        crate::windows::audio::table(&mut map);
+        crate::windows::d3d::table(&mut map);
         map
     })
 }
@@ -112,7 +112,7 @@ pub fn api(name: &str) -> Option<usize> {
 }
 
 unsafe extern "win64" fn missing(name: *const u8) -> ! {
-    crate::crt::flush_all();
+    crate::windows::crt::flush_all();
     eprintln!(
         "yx: the program called {}, which is not written yet",
         astr(name)
@@ -244,7 +244,7 @@ pub fn load(path: &Path) -> Fallible<&'static Module> {
             0,
         ) as usize;
         if base != h.base {
-            base = crate::kernel::map_aligned(size, PROT_RW, 0).ok_or("out of memory")?;
+            base = crate::windows::kernel::map_aligned(size, PROT_RW, 0).ok_or("out of memory")?;
         }
         let img = std::slice::from_raw_parts_mut(base as *mut u8, size);
         let hs = h.hsize.min(file.len()).min(size);
@@ -446,9 +446,9 @@ pub fn load_dll(name: &str, dir: &Path) -> Fallible<&'static Module> {
         return Ok(m);
     }
     let path = if name.contains(['\\', '/']) {
-        crate::files::host(name)
+        crate::windows::files::host(name)
     } else {
-        crate::files::nocase(&dir.join(if name.contains('.') {
+        crate::windows::files::nocase(&dir.join(if name.contains('.') {
             name.to_string()
         } else {
             format!("{name}.dll")

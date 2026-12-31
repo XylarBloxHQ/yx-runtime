@@ -1,7 +1,7 @@
 use std::ffi::{c_char, c_void, CString};
 use std::sync::OnceLock;
 
-use crate::gl::{c, library, symbol};
+use crate::library::{c, library, symbol};
 use crate::sys::*;
 
 const CODES: [u8; 194] = {

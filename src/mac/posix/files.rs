@@ -1,6 +1,9 @@
 use crate::order::*;
 use std::collections::HashMap;
 use std::ffi::{c_int, CString};
+use std::fs::File;
+use std::mem::ManuallyDrop;
+use std::os::fd::FromRawFd;
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Mutex, OnceLock};
 
@@ -330,6 +333,9 @@ unsafe extern "C" fn mac_fstatfs(f: c_int, o: usize) -> c_int {
     result
 }
 
+const INVALID: i32 = 22;
+const NOT_SUPPORTED: i32 = 45;
+
 crate::apis_c! {
     fn close(f: c_int) -> c_int {
         kq::closed(f);
@@ -342,6 +348,67 @@ crate::apis_c! {
 
     fn fchownat(d: c_int, p: *const u8, u: u32, g: u32, f: c_int) -> c_int {
         c::fchownat(folder_fd(d), p, u, g, if f & 0x20 != 0 { 0x100 } else { 0 })
+    }
+
+    fn fclonefileat(from: c_int, folder: c_int, to: *const u8, how: u32) -> c_int {
+        fail(NOT_SUPPORTED)
+    }
+
+    fn clonefileat(
+        folder: c_int,
+        from: *const u8,
+        folder_of_the_new: c_int,
+        to: *const u8,
+        how: u32,
+    ) -> c_int {
+        fail(NOT_SUPPORTED)
+    }
+
+    fn clonefile(from: *const u8, to: *const u8, how: u32) -> c_int {
+        fail(NOT_SUPPORTED)
+    }
+
+    fn copyfile_state_alloc() -> *mut u64 {
+        mac::malloc(size_of::<u64>()) as *mut u64
+    }
+
+    fn copyfile_state_free(copied: *mut u64) -> c_int {
+        mac::free(copied as usize);
+        0
+    }
+
+    fn copyfile_state_get(copied: *const u64, what: u32, to: *mut u64) -> c_int {
+        const COPIED: u32 = 8;
+        if what != COPIED || copied.is_null() {
+            return fail(INVALID);
+        }
+        *to = *copied;
+        0
+    }
+
+    fn fcopyfile(from: c_int, to: c_int, copied: *mut u64, what: u32) -> c_int {
+        const RIGHTS: u32 = 2;
+        const CONTENT: u32 = 8;
+        let from = ManuallyDrop::new(File::from_raw_fd(from));
+        let to = ManuallyDrop::new(File::from_raw_fd(to));
+        let copy = || {
+            if what & RIGHTS != 0 {
+                to.set_permissions(from.metadata()?.permissions())?;
+            }
+            if what & CONTENT == 0 {
+                return Ok(0);
+            }
+            std::io::copy(&mut &*from, &mut &*to)
+        };
+        match copy() {
+            Ok(count) => {
+                if !copied.is_null() {
+                    *copied = count;
+                }
+                0
+            }
+            Err(_) => -1,
+        }
     }
 
     fn mkdirat(d: c_int, p: *const u8, m: u32) -> c_int {

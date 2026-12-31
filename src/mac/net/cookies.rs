@@ -3,9 +3,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::curl::Response;
+use crate::files::{data_dir, write_private};
 use crate::mac::objc::*;
 use crate::msg;
+use crate::net::curl::Response;
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Cookie {
@@ -265,7 +266,7 @@ impl Jar {
                 .filter(|c| c.expires.is_some())
                 .map(write_line)
                 .collect();
-            if let Err(e) = super::write_private(file, text.as_bytes(), false) {
+            if let Err(e) = write_private(file, text.as_bytes(), false) {
                 eprintln!("yx: the cookies could not be saved: {e}");
             }
         }
@@ -405,7 +406,7 @@ pub fn shared() -> Id {
     static S: OnceLock<Id> = OnceLock::new();
     *S.get_or_init(|| {
         new_store(Arc::new(Jar::open(
-            super::data_dir()
+            data_dir()
                 .join("cookies")
                 .join(super::program_id().replace('/', "_")),
         )))

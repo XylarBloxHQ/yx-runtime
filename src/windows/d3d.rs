@@ -4,10 +4,11 @@ use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize};
 use std::sync::{Mutex, OnceLock};
 
-use crate::dxbc::{self, Slot};
+use super::{gui, wgl};
+use crate::apis;
 use crate::util::*;
-use crate::wgl::fns::*;
-use crate::{apis, gui, wgl};
+use crate::windows::dxbc::{self, Slot};
+use crate::windows::wgl::fns::*;
 include!("d3d_list.rs");
 type HResult = i32;
 
@@ -188,7 +189,7 @@ fn vtable(name: &str) -> usize {
                 .and_then(|p| p.get(message))
                 .or_else(|| all.get(message))
                 .copied()
-                .unwrap_or_else(|| crate::pe::stub(format!("{i}::{message}")))
+                .unwrap_or_else(|| crate::windows::pe::stub(format!("{i}::{message}")))
         };
         LISTS
             .iter()

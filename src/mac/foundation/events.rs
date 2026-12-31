@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::*;
-use crate::gl::c;
+use crate::library::c;
 use crate::mac::api;
 
 extern "C" {

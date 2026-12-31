@@ -343,7 +343,29 @@ thread_local! {
     static NOW: RefCell<Vec<Id>> = const { RefCell::new(vec![]) };
 }
 
+thread_local! {
+    static CHOSEN: Cell<Option<Id>> = const { Cell::new(None) };
+    static KEPT: RefCell<Vec<Option<Id>>> = const { RefCell::new(vec![]) };
+}
+
+pub fn choose_target(context: Option<Id>) -> Option<Id> {
+    CHOSEN.replace(context)
+}
+
+pub fn keep_target() {
+    KEPT.with_borrow_mut(|kept| kept.push(CHOSEN.get()));
+}
+
+pub fn kept_target() {
+    if let Some(context) = KEPT.with_borrow_mut(Vec::pop) {
+        CHOSEN.set(context);
+    }
+}
+
 pub fn target() -> Id {
+    if let Some(context) = CHOSEN.get() {
+        return context;
+    }
     let focused = super::look::focused();
     if focused != 0 {
         focused
@@ -353,9 +375,11 @@ pub fn target() -> Id {
 }
 
 pub unsafe fn drawing<T>(ctx: Id, f: impl FnOnce() -> T) -> T {
+    let chosen = choose_target(None);
     NOW.with(|n| n.borrow_mut().push(ctx));
     let r = f();
     NOW.with(|n| n.borrow_mut().pop());
+    choose_target(chosen);
     r
 }
 

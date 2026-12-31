@@ -17,6 +17,9 @@ void *_Block_copy(const void *);
 void _Block_release(const void *);
 extern id objc_getAssociatedObject(id, const void *);
 extern void objc_setAssociatedObject(id, const void *, id, unsigned long);
+extern Class objc_allocateClassPair(Class, const char *, unsigned long);
+extern void objc_registerClassPair(Class);
+extern _Bool class_addMethod(Class, SEL, void *, const char *);
 
 @protocol Speaks
 - (int)speak:(int)n;
@@ -181,6 +184,27 @@ static void *work(void *p) {
     return 0;
 }
 
+static int nine(id me, SEL s) {
+    return 9;
+}
+
+static void make_a_class(void) {
+    Class made = objc_allocateClassPair([Dog class], "MadeDog", 0);
+    OK(class_addMethod(made, @selector(legs), (void *)nine, "i@:"));
+    OK(!class_addMethod(made, @selector(legs), (void *)nine, "i@:"));
+    objc_registerClassPair(made);
+    OK(!objc_allocateClassPair([Dog class], "MadeDog", 0));
+
+    int was = freed;
+    @autoreleasepool {
+        Dog *dog = [made new];
+        dog.friend = [Animal new];
+        OK([dog legs] == 9 && [dog tricks] == 7 && [dog isKindOfClass:[Dog class]]);
+        OK([[Dog new] legs] == 4);
+    }
+    OK(freed == was + 3);
+}
+
 int main(void) {
     OK(loads == 11);
     OK(inits == 0);
@@ -262,6 +286,8 @@ int main(void) {
         kept = 0;
         OK(freed == was + 1);
     }
+
+    make_a_class();
 
     int before = freed;
     Animal *shared = [Dog new];

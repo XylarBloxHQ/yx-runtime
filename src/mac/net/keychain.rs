@@ -6,7 +6,7 @@ use std::sync::{Mutex, Once};
 
 use super::cookies::{dict, now};
 use super::dbus::{self, text_value, var, Bus, Val};
-use super::{data_dir, write_private};
+use crate::files::{data_dir, write_private};
 use crate::mac::objc::*;
 use crate::{msg, sys};
 

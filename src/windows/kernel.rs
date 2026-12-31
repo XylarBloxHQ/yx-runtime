@@ -5,11 +5,12 @@ use std::sync::atomic::{AtomicI64, AtomicU32, AtomicUsize};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::objects::{self, Kind, Obj};
+use super::{files, pe};
+use crate::apis;
 use crate::sys::*;
-use crate::thread::{self, last_error, set_error, teb, FLS, SLOTS};
 use crate::util::*;
-use crate::{apis, files, pe};
+use crate::windows::objects::{self, Kind, Obj};
+use crate::windows::thread::{self, last_error, set_error, teb, FLS, SLOTS};
 
 pub static ARGS: OnceLock<Vec<String>> = OnceLock::new();
 static CMD: OnceLock<(Vec<u16>, Vec<u8>)> = OnceLock::new();
@@ -357,11 +358,11 @@ apis! {
     }
 
     fn ExitProcess(c: u32) {
-        crate::crt::exit_process(c)
+        crate::windows::crt::exit_process(c)
     }
 
     fn TerminateProcess(h: usize, c: u32) -> i32 {
-        crate::crt::flush_all();
+        crate::windows::crt::flush_all();
         _exit(c as i32)
     }
 
@@ -1585,7 +1586,7 @@ apis! {
             set_error(6);
             return 0;
         };
-        crate::crt::flush_all();
+        crate::windows::crt::flush_all();
         write(fd, text.as_ptr() as *const c_void, text.len());
         if !done.is_null() {
             *done = n;

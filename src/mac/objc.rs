@@ -1,6 +1,7 @@
 use crate::order::*;
 use std::any::TypeId;
 use std::cell::RefCell;
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 use std::sync::atomic::{fence, AtomicI64, AtomicU32, AtomicUsize};
@@ -319,6 +320,11 @@ unsafe fn make(
         .as_ptr() as usize
     });
     let m = c + 40;
+    let cxx = if sup == 0 {
+        vec![]
+    } else {
+        runtime_of(sup).cxx.clone()
+    };
     let headless = [
         "__NSCFConstantString",
         "__NSStackBlock__",
@@ -338,7 +344,7 @@ unsafe fn make(
             system: true,
             methods: Mutex::new(methods),
             parts: if meta { vec![] } else { parts.clone() },
-            cxx: vec![],
+            cxx: if meta { vec![] } else { cxx.clone() },
             protocols: Default::default(),
             state: Mutex::new((0, 0)),
             wake: Condvar::new(),
@@ -1257,6 +1263,35 @@ crate::apis_c! {
 
     fn objc_lookUpClass(n: *const u8) -> Class {
         class_named(&astr(n)).unwrap_or(0)
+    }
+
+    fn objc_allocateClassPair(parent: Class, name: *const u8, extra: usize) -> Class {
+        let name = astr(name);
+        if class_named(&name).is_some() {
+            return 0;
+        }
+        let (size, parts) = if parent == 0 {
+            (8, vec![])
+        } else {
+            (runtime_of(parent).size, runtime_of(parent).parts.clone())
+        };
+        make(&name, parent, size, parts, vec![], vec![], false)
+    }
+
+    fn objc_registerClassPair(class: Class) {}
+
+    fn class_addMethod(class: Class, name: Sel, code: Imp, kinds: usize) -> bool {
+        if class == 0 || code == 0 {
+            return false;
+        }
+        let kinds = CString::new(astr(kinds as *const u8)).unwrap().into_raw();
+        match runtime_of(class).methods.lock().unwrap().entry(name) {
+            Entry::Occupied(_) => return false,
+            Entry::Vacant(place) => place.insert((code, kinds as usize)),
+        };
+        set_custom(class);
+        forget_caches();
+        true
     }
 
     fn object_getClass(o: Id) -> Class {

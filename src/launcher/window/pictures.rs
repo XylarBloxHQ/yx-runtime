@@ -1,3 +1,4 @@
+use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -84,7 +85,11 @@ fn pictures_for_the_readme() {
         |mood| {
             window.mood = *mood;
             window.dirty = false;
-            window.paint(wide as i32, high as i32, 2.0);
+            window.paint(Size {
+                wide: wide as i32,
+                high: high as i32,
+                scale: 2.0,
+            });
             window.pixels.clone()
         },
         |i, pixels| save(&folder, &format!("launcher-{i:03}"), (wide, high), pixels),

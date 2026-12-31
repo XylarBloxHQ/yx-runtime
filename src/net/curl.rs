@@ -6,7 +6,6 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use crate::mac::system;
 use crate::util::*;
 
 pub enum Body {
@@ -65,7 +64,7 @@ pub trait Watch: Send {
     fn done(self: Box<Self>, r: Result<(), Failure>);
 }
 
-crate::dynlib! { Lib "curl_" ["libcurl.so.4", "libcurl.so"] {
+crate::dynlib! { Lib "curl_" ["libcurl.so.4", "libcurl.so", "/usr/lib/libcurl.4.dylib"] {
     easy_init: fn() -> usize,
     easy_cleanup: fn(usize),
     easy_setopt: fn(usize, u32, ...) -> i32,
@@ -280,7 +279,7 @@ fn order(order: Order) {
         .name("net".into())
         .stack_size(512 << 10)
         .spawn(|| unsafe {
-            system::thread_start();
+            crate::prepare_thread();
             work()
         })
         .expect("no thread for the network");
@@ -666,7 +665,7 @@ unsafe extern "C" fn on_seek(transfer: &mut Transfer, off: i64, from: i32) -> i3
 }
 
 #[cfg(test)]
-#[path = "../../../tests/mac/net_server.rs"]
+#[path = "../../tests/mac/net_server.rs"]
 pub mod server;
 
 #[cfg(test)]

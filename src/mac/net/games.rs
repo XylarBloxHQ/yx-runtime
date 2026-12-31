@@ -1,9 +1,7 @@
 use super::cookies::{self, Cookie};
-use super::curl::{self, Failure};
 use crate::json::Json;
+use crate::net::game::{self, site};
 
-const SITE: &str = "https://games.roblox.com";
-const PATIENCE: f64 = 12.0;
 const MOST_PAGES: usize = 4;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -11,12 +9,6 @@ pub enum Kind {
     Private,
     Friends,
     Public,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Game {
-    pub place: u64,
-    pub name: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
@@ -37,12 +29,6 @@ pub struct Server {
     pub room: u32,
     pub ping: f64,
     pub signal: Option<Signal>,
-}
-
-impl Game {
-    pub fn link(&self) -> String {
-        format!("roblox://placeId={}", self.place)
-    }
 }
 
 impl Server {
@@ -89,10 +75,6 @@ impl Server {
     }
 }
 
-fn site() -> String {
-    std::env::var("YX_GAMES").unwrap_or_else(|_| SITE.into())
-}
-
 fn ask(path: &str, more: &[Cookie]) -> Result<Json, String> {
     let url = site() + path;
     let known = unsafe { cookies::jar(cookies::shared()) }.matching(&url);
@@ -105,38 +87,11 @@ fn ask_with(url: &str, mut known: Vec<Cookie>, more: &[Cookie]) -> Result<Json, 
             known.push(cookie.clone());
         }
     }
-    let mut headers = vec![(
-        "User-Agent".to_string(),
-        concat!("yx/", env!("CARGO_PKG_VERSION")).to_string(),
-    )];
+    let mut headers = vec![];
     if !known.is_empty() {
         headers.push(("Cookie".into(), cookies::header(&known)));
     }
-    let (head, body) = curl::get(url, headers, PATIENCE).map_err(|failure| match failure {
-        Failure::Timeout => "Roblox did not answer in time.".to_string(),
-        _ => "Roblox cannot be reached.".to_string(),
-    })?;
-    match head.status {
-        200 => String::from_utf8(body)
-            .ok()
-            .and_then(|text| Json::read(&text))
-            .ok_or_else(|| "Roblox gave an answer that makes no sense.".into()),
-        401 => Err("Roblox shows this only when you are signed in.".into()),
-        429 => Err("Roblox wants a short break before the next look.".into()),
-        status => Err(format!("Roblox answered with error {status}.")),
-    }
-}
-
-pub fn game(universe: u64) -> Result<Game, String> {
-    let url = format!("{}/v1/games?universeIds={universe}", site());
-    let answer = ask_with(&url, vec![], &[])?;
-    match answer.get("data").list().first() {
-        Some(game) if game.get("rootPlaceId").number() > 0.0 => Ok(Game {
-            place: game.get("rootPlaceId").number() as u64,
-            name: game.get("name").text().trim().into(),
-        }),
-        _ => Err("Roblox does not know this game.".into()),
-    }
+    game::ask(url, headers)
 }
 
 pub fn best_first(mut servers: Vec<Server>) -> Vec<Server> {

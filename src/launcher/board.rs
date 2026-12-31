@@ -1,55 +1,24 @@
 use crate::order::*;
-use std::fs::{self, DirBuilder, File};
-use std::io::{PipeReader, PipeWriter, Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::DirBuilderExt;
-use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
-use std::process::{exit, Command, Stdio};
+use std::io::{PipeReader, PipeWriter, Write};
+use std::process::exit;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use super::hardware::{cores_with_most_cache, Hardware};
+use super::hardware::Hardware;
 use super::last::{self, Session};
 use super::renew::{self, News};
-use super::roblox::{id_of, latest, megabytes, Place, Server, Step};
+use super::roblox::{latest, megabytes, Place, Server, Step};
 use super::settings::{roblox_files, Rate, Settings, Start};
-use super::tune::{lift_frame_limit, Mode, Places, Tuning};
-use super::window::{poll, PollFd, POLLIN};
-use super::{desk, Fallible};
-use crate::mac::appkit::door::{self, State};
-use crate::mac::net::data_dir;
-use crate::mac::net::games::Game;
-use crate::sys::file_for_the_end_of;
+use super::system::{self, desk, player};
+use super::tune::{Mode, Places, Tuning};
+use super::{Fallible, Running};
+use crate::files::data_dir;
+use crate::net::game::Game;
 
 pub const LOOKING: &str = "Looking for updates";
 pub const STARTING: &str = "Starting Roblox";
 const CLOSING: &str = "Closing the last Roblox";
-
-const F_SETFD: i32 = 2;
-const SIGKILL: i32 = 9;
-const SIGTERM: i32 = 15;
-
-extern "C" {
-    fn fcntl(fd: i32, op: i32, ...) -> i32;
-    fn kill(pid: i32, signal: i32) -> i32;
-    fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32;
-}
-
-fn wait_for_the_end_of(pid: i32) {
-    let Ok(file) = file_for_the_end_of(pid) else {
-        return std::thread::sleep(Duration::from_secs(1));
-    };
-    let mut event = PollFd {
-        fd: file.as_raw_fd(),
-        want: POLLIN,
-        got: 0,
-    };
-    unsafe {
-        poll(&mut event, 1, -1);
-    }
-}
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum View {
@@ -175,7 +144,7 @@ impl Board {
     }
 
     pub fn read_hardware(&self) -> &Hardware {
-        let hardware = self.hardware.get_or_init(Hardware::read);
+        let hardware = self.hardware.get_or_init(system::hardware::read);
         self.ring();
         hardware
     }
@@ -195,7 +164,7 @@ impl Board {
     }
 
     pub fn running(&self) -> bool {
-        id_of(&self.place.app()).is_some_and(|id| door::runs(&id))
+        player::runs(&self.place.app())
     }
 
     pub fn stuck(&self) -> bool {
@@ -273,17 +242,20 @@ impl Board {
         if self.beside.swap(true, AcqRel) {
             return;
         }
-        if let Some(id) = id_of(&self.place.app()) {
-            while let Some(pid) = door::pid(&id) {
-                wait_for_the_end_of(pid);
-                std::thread::sleep(Duration::from_millis(300));
-            }
-        }
+        player::wait_for_the_end(&self.place.app());
         self.beside.store(false, Release);
         if self.look().0 == View::Playing {
             self.show(View::Ready);
         }
         self.look_back();
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn follow(&'static self, link: String) {
+        if !matches!(self.look().0, View::Busy(..)) {
+            *self.link.lock().unwrap() = Some(link);
+            self.begin();
+        }
     }
 
     pub fn act(&'static self, act: Act) {
@@ -363,7 +335,7 @@ impl Board {
             *self.checked.lock().unwrap() = Some(Instant::now());
             return self.note(format!("Roblox {version} is up to date."));
         }
-        let _lock = start_lock();
+        let _lock = player::start_lock();
         if self.running() {
             return self.note("An update is ready. It comes with the next start.".into());
         }
@@ -429,10 +401,7 @@ impl Board {
 
     fn play(&self) -> Fallible<()> {
         if self.stuck.swap(false, AcqRel) {
-            if let Some(id) = id_of(&self.place.app()) {
-                self.show_busy(CLOSING);
-                self.end(&id)?;
-            }
+            self.end()?;
         }
         if self.hand_over()? {
             return Ok(());
@@ -459,79 +428,39 @@ impl Board {
     }
 
     fn hand_over(&self) -> Fallible<bool> {
-        let Some(id) = id_of(&self.place.app()) else {
-            return Ok(false);
-        };
         let stuck = |reason: &str| {
             self.stuck.store(true, Release);
             Err(reason.to_string())
         };
-
         let link = self.link.lock().unwrap().clone();
-        let mut state = door::knock(&id, link.as_deref().unwrap_or(""));
-        let begun = Instant::now();
-        while state == State::Hidden && begun.elapsed().as_secs() < 3 {
-            std::thread::sleep(Duration::from_millis(100));
-            state = door::look(&id);
-        }
-        match state {
-            State::Gone => Ok(false),
-            State::Open => {
+        match player::ask(&self.place.app(), link.as_deref()) {
+            Running::No => Ok(false),
+            Running::Open => {
                 if link.is_none() && !self.stays() {
                     self.show_busy("Roblox is already open");
                     std::thread::sleep(Duration::from_millis(1500));
                 }
                 Ok(true)
             }
-            State::Hidden | State::Ending => {
-                self.show_busy(CLOSING);
-                self.end(&id)?;
+            Running::Closing => {
+                self.end()?;
                 Ok(false)
             }
-            State::Silent => stuck("Roblox is running, but does not answer."),
-            State::Old => stuck(
+            Running::Silent => stuck("Roblox is running, but does not answer."),
+            Running::Old => stuck(
                 "Roblox still runs from before the last update of yx. If you do not see its \
                  window, restart it.",
             ),
         }
     }
 
-    fn end(&self, id: &str) -> Fallible<()> {
-        let Some(pid) = door::pid(id) else {
-            return Ok(());
-        };
-        let ends_within = |seconds| {
-            let begun = Instant::now();
-            while begun.elapsed().as_secs() < seconds {
-                if door::pid(id) != Some(pid) {
-                    return true;
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            false
-        };
-
-        door::dismiss(id);
-        if ends_within(6) {
-            return Ok(());
-        }
-        for signal in [SIGTERM, SIGKILL] {
-            if door::pid(id) == Some(pid) {
-                eprintln!("yx: the running Roblox did not end by itself (signal {signal})");
-                unsafe {
-                    kill(pid, signal);
-                }
-            }
-            if ends_within(2) {
-                return Ok(());
-            }
-        }
-        self.stuck.store(true, Release);
-        Err("The running Roblox cannot be ended.".into())
+    fn end(&self) -> Fallible<()> {
+        self.show_busy(CLOSING);
+        player::end(&self.place.app()).inspect_err(|_| self.stuck.store(true, Release))
     }
 
     fn start(&self) -> Fallible<()> {
-        let _lock = start_lock();
+        let _lock = player::start_lock();
         if self.hand_over()? {
             return Ok(());
         }
@@ -552,38 +481,17 @@ impl Board {
     }
 
     fn launch(&self) -> Fallible<()> {
-        let explain = |error: std::io::Error| error.to_string();
-        let log = last::log_file();
-        fs::create_dir_all(log.parent().unwrap()).map_err(explain)?;
-        fs::rename(&log, log.with_file_name("roblox.old.log")).ok();
-        let errors = File::create(&log).map_err(explain)?;
-
         let settings = self.settings();
         if let Err(error) = self.tune(&settings) {
-            eprintln!("yx: Roblox's graphics settings could not be changed: {error}");
+            let reason = system::explain(&error).unwrap_or(error.to_string());
+            eprintln!("yx: Roblox's graphics settings could not be changed: {reason}");
+            self.note(reason);
         }
-
-        let (ready, signal) = std::io::pipe().map_err(explain)?;
-        let mut child = self
-            .command(&settings, &signal)
-            .stderr(errors)
-            .spawn()
-            .map_err(explain)?;
-        drop(signal);
-        if self.window_opens(ready) {
+        let link = self.link.lock().unwrap().clone();
+        if player::launch(&self.place.app(), link.as_deref(), &settings)? {
             self.place.opened();
-            std::thread::spawn(move || child.wait());
-            return Ok(());
         }
-
-        let status = child.wait().map_err(explain)?;
-        if status.success() && self.restarts(child.id()) {
-            return Ok(());
-        }
-        Err(format!(
-            "Roblox ended before its window came up ({status}). See {}",
-            with_tilde(&log)
-        ))
+        Ok(())
     }
 
     fn tune(&self, settings: &Settings) -> std::io::Result<()> {
@@ -592,116 +500,10 @@ impl Board {
             app: self.place.app(),
             notes: data_dir().join("tuning"),
         };
-        if matches!(settings.rate, Rate::Unlimited | Rate::Most(241..)) {
-            lift_frame_limit(&places.settings)?;
-        }
+        player::limit_frames(settings.rate, &places.settings)?;
         if settings.mode.is_some() {
             self.read_hardware();
         }
         places.apply(self.tuning().as_ref())
-    }
-
-    fn command(&self, settings: &Settings, signal: &PipeWriter) -> Command {
-        let this = std::env::current_exe()
-            .ok()
-            .filter(|path| path.exists())
-            .unwrap_or("/proc/self/exe".into());
-        let fd = signal.as_raw_fd();
-        let mut command = Command::new(this);
-        command
-            .arg(self.place.app())
-            .args(&*self.link.lock().unwrap())
-            .env("YX_READY", fd.to_string())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .process_group(0);
-
-        let metal = if settings.opengl { "0" } else { "1" };
-        let rate = settings.rate.to_string();
-        let servers = if settings.near_servers { "near" } else { "any" };
-        let fast = settings.mode == Some(Mode::Fps);
-        for (name, value) in [
-            ("YX_METAL", metal),
-            ("YX_FPS", &rate),
-            ("YX_SERVERS", servers),
-            ("YX_BOOST", if fast { "1" } else { "0" }),
-        ] {
-            if std::env::var_os(name).is_none() {
-                command.env(name, value);
-            }
-        }
-
-        let cores = fast.then(|| cores_with_most_cache(Path::new("/sys/devices/system/cpu")));
-        let mut mask = [0u64; 16];
-        for core in cores.flatten().unwrap_or_default() {
-            if let Some(word) = mask.get_mut(core / 64) {
-                *word |= 1 << (core % 64);
-            }
-        }
-        unsafe {
-            command.pre_exec(move || {
-                if mask != [0; 16] {
-                    sched_setaffinity(0, size_of_val(&mask), mask.as_ptr());
-                }
-                match fcntl(fd, F_SETFD, 0) {
-                    0 => Ok(()),
-                    _ => Err(std::io::Error::last_os_error()),
-                }
-            });
-        }
-        command
-    }
-
-    fn window_opens(&self, mut ready: PipeReader) -> bool {
-        let id = id_of(&self.place.app());
-        loop {
-            let mut event = PollFd {
-                fd: ready.as_raw_fd(),
-                want: POLLIN,
-                got: 0,
-            };
-            if unsafe { poll(&mut event, 1, 1000) } > 0 {
-                return matches!(ready.read(&mut [0]), Ok(1));
-            }
-            let state = id.as_deref().map(door::look);
-            if state == Some(State::Open) {
-                return true;
-            }
-        }
-    }
-
-    fn restarts(&self, child: u32) -> bool {
-        let Some(id) = id_of(&self.place.app()) else {
-            return false;
-        };
-        let group = -(child as i32);
-        let begun = Instant::now();
-        while begun.elapsed().as_secs() < 180 && unsafe { kill(group, 0) } == 0 {
-            if door::runs(&id) {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        false
-    }
-}
-
-fn start_lock() -> Option<File> {
-    let folder = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("yx");
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&folder)
-        .ok();
-    let lock = File::create(folder.join("start.lock")).ok()?;
-    lock.lock().ok()?;
-    Some(lock)
-}
-
-fn with_tilde(path: &Path) -> String {
-    let home = std::env::var("HOME").unwrap_or_default();
-    match path.strip_prefix(&home) {
-        Ok(rest) if home.len() > 1 => format!("~/{}", rest.display()),
-        _ => path.display().to_string(),
     }
 }

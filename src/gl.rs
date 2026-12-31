@@ -1,46 +1,7 @@
-use std::ffi::{c_char, c_int, c_void, CString};
-use std::path::PathBuf;
+use std::ffi::{c_char, CString};
 use std::sync::OnceLock;
 
-use crate::mac::net::data_dir;
-
-extern "C" {
-    fn dlopen(n: *const c_char, f: c_int) -> *mut c_void;
-    fn dlsym(h: *mut c_void, n: *const c_char) -> *mut c_void;
-}
-
-fn open_library(file: &str) -> usize {
-    let file = CString::new(file).unwrap();
-    unsafe { dlopen(file.as_ptr(), 2) as usize }
-}
-
-pub fn own_libraries() -> PathBuf {
-    data_dir().join("lib")
-}
-
-pub fn library(name: &str) -> usize {
-    match open_library(name) {
-        0 => open_library(&own_libraries().join(name).to_string_lossy()),
-        found => found,
-    }
-}
-
-pub fn symbol(l: usize, name: &str) -> usize {
-    let n = CString::new(name).unwrap();
-    if l == 0 {
-        0
-    } else {
-        unsafe { dlsym(l as *mut c_void, n.as_ptr()) as usize }
-    }
-}
-
-macro_rules! c {
-    ($f:expr, ($($t:ty),*) -> $r:ty, $($a:expr),*) => {
-        std::mem::transmute::<usize, extern "C" fn($($t),*) -> $r>($f)($($a),*)
-    };
-}
-
-pub(crate) use c;
+use crate::library::{c, library, symbol};
 
 pub const ON_WAYLAND: u32 = 0x31D8;
 pub const ON_X11: u32 = 0x31D5;

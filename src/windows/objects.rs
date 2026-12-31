@@ -158,7 +158,7 @@ pub fn put(at: usize, object: Arc<Obj>) {
 
 pub fn get(h: usize) -> Option<Arc<Obj>> {
     if h == !1 {
-        return crate::thread::current();
+        return crate::windows::thread::current();
     }
     HANDLES.lock().unwrap().as_ref()?.1.get(&h).cloned()
 }

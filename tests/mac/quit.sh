@@ -132,10 +132,10 @@ expect() {
 }
 
 compile_objc quit.m "$work/quit"
-for name in close0 close1 close2 close3 close5 hidden stuck old open ended; do
+for name in close0 close1 close2 close3 close5 close6 hidden stuck old open ended; do
     prepare_home $name
 done
-for way in 0 1 2 3 5; do
+for way in 0 1 2 3 5 6; do
     in_own_home "close$way" close_the_program $way > "$work/close$way.errors" 2>&1 &
 done
 in_own_home hidden play_with_the_launcher kn play > "$work/hidden.errors" 2>&1 &
@@ -152,6 +152,7 @@ expect close1 "up|close?|closed|last|quit? later|ready|ends|exit 0 after 0"
 expect close2 "up|quit? later|ready|ends|exit 0 after 0"
 expect close3 "up|close?|closed|last|quit? later|$too_slow|ends|exit 0 after 15"
 expect close5 "up|signal|quit? yes|ends|exit 0 after 0"
+expect close6 "goes on|exit 0 after 0"
 expect hidden "kn launcher 0, then kw new"
 expect stuck "ke launcher 0, then kw new"
 expect old "k launcher 0, then kw new"

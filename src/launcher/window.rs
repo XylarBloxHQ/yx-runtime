@@ -1,23 +1,17 @@
 use std::f64::consts::TAU;
-use std::fs::{File, OpenOptions};
-use std::io::Read;
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
 
 use super::board::{Act, Board, View};
 use super::settings::{Rate, Settings, Start};
+use super::system::pane;
 use super::tune::Mode;
 use super::wall::{Mood, Wall, STEP};
-use crate::mac::appkit::ui::{self, Cursor, Raw, Wish};
-use crate::mac::appkit::{event, wl};
-use crate::mac::graphics::draw::{Canvas, Path};
-use crate::mac::graphics::pen::{mix, Pen, BACK, DARK, FULL, LINE, SOFT, TEXT};
-use crate::mac::graphics::{Point, Rect};
+use crate::graphics::draw::{Canvas, Path};
+use crate::graphics::pen::{mix, Pen, BACK, DARK, FULL, LINE, SOFT, TEXT};
+use crate::graphics::{Point, Rect};
 
 #[cfg(test)]
 mod pictures;
 
-const WINDOW: usize = 1;
 const WIDTH: f64 = 720.0;
 const HEIGHT: f64 = 660.0;
 const PANEL_X: f64 = 410.0;
@@ -29,11 +23,7 @@ const BLOCKS: (f64, f64) = (40.0, 54.0);
 const TEXT_BELOW_THE_BLOCKS: f64 = 514.0;
 
 const SECONDS_UNTIL_REST: f64 = 20.0;
-const FRAME_TIME: f64 = 0.0075;
-
-const HAND: u32 = 4;
-const O_NONBLOCK: i32 = 0o4000;
-pub const POLLIN: i16 = 1;
+const ON_MACOS: bool = cfg!(target_os = "macos");
 
 mod key {
     pub const RETURN: u16 = 0x24;
@@ -45,18 +35,30 @@ mod key {
     pub const RIGHT: u16 = 0x7c;
     pub const DOWN: u16 = 0x7d;
     pub const UP: u16 = 0x7e;
-    pub const SHIFT: usize = 0x20000;
 }
 
-#[repr(C)]
-pub struct PollFd {
-    pub fd: i32,
-    pub want: i16,
-    pub got: i16,
+pub enum Input {
+    Close,
+    Redraw,
+    Leave,
+    Move(f64, f64),
+    Button(bool, f64, f64),
+    Key(u16, bool),
+    #[cfg(target_os = "macos")]
+    Link(String),
 }
 
-extern "C" {
-    pub fn poll(events: *mut PollFd, count: u64, ms: i32) -> i32;
+#[derive(Clone, Copy)]
+pub struct Size {
+    pub wide: i32,
+    pub high: i32,
+    pub scale: f64,
+}
+
+impl Size {
+    fn in_points(self) -> (f64, f64) {
+        (self.wide as f64 / self.scale, self.high as f64 / self.scale)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -84,23 +86,17 @@ enum Spot {
 const MODES: [Spot; 3] = [Spot::Quality, Spot::Balanced, Spot::Fps];
 const VIEWS: [Spot; 2] = [Spot::FarView, Spot::ShortView];
 const OPENS: [Spot; 3] = [Spot::OpensLauncher, Spot::OpensRoblox, Spot::OpensBoth];
-const ROWS: [(&str, &[Spot]); 4] = [
-    ("Graphics", &[Spot::Metal, Spot::OpenGl]),
-    ("Frame rate", &[Spot::Unlimited, Spot::Limited]),
-    ("Servers", &[Spot::AnyServer, Spot::NearServer]),
-    ("yx opens", &OPENS),
-];
-const GROUPS: [&[Spot]; 9] = [
-    &[Spot::Play],
-    &[Spot::LastGame],
-    &MODES,
-    &VIEWS,
-    ROWS[0].1,
-    ROWS[1].1,
-    ROWS[2].1,
-    ROWS[3].1,
-    &[Spot::Links],
-];
+type Row = (&'static str, &'static [Spot]);
+const GRAPHICS: Row = ("Graphics", &[Spot::Metal, Spot::OpenGl]);
+const FRAME_RATE: Row = ("Frame rate", &[Spot::Unlimited, Spot::Limited]);
+const SERVERS: Row = ("Servers", &[Spot::AnyServer, Spot::NearServer]);
+const YX_OPENS: Row = ("yx opens", &OPENS);
+const ROWS: &[Row] = if ON_MACOS {
+    &[FRAME_RATE, YX_OPENS]
+} else {
+    &[GRAPHICS, FRAME_RATE, SERVERS, YX_OPENS]
+};
+const GROUPS_ABOVE: [&[Spot]; 4] = [&[Spot::Play], &[Spot::LastGame], &MODES, &VIEWS];
 const LIMITS: [Rate; 8] = [
     Rate::Screen,
     Rate::Most(60),
@@ -151,6 +147,16 @@ fn chosen(spot: Spot, settings: &Settings) -> bool {
         Spot::Links => settings.links,
         Spot::Play | Spot::LastGame | Spot::Close => false,
     }
+}
+
+fn groups() -> Vec<&'static [Spot]> {
+    let rows = ROWS.iter().map(|(_, options)| *options);
+    let links: &[Spot] = &[Spot::Links];
+    GROUPS_ABOVE
+        .into_iter()
+        .chain(rows)
+        .chain([links])
+        .collect()
 }
 
 fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
@@ -246,6 +252,7 @@ impl Layout {
             Spot::Play => rect(x, self.y + 170.0, PANEL_WIDTH, 52.0),
             Spot::LastGame if self.last_game < 0.9 => rect(x, self.y, 0.0, 0.0),
             Spot::LastGame => rect(x, self.y + 233.0, PANEL_WIDTH, 36.0),
+            Spot::Close if ON_MACOS => rect(x, self.y, 0.0, 0.0),
             Spot::Close => rect(self.right - 44.0, 12.0, 32.0, 32.0),
             _ => rect(x, self.row(ROWS.len()), PANEL_WIDTH, ROW),
         }
@@ -257,7 +264,7 @@ impl Layout {
     }
 
     fn spot(&self, x: f64, y: f64) -> Option<Spot> {
-        GROUPS
+        groups()
             .into_iter()
             .flatten()
             .chain(&[Spot::Close])
@@ -325,7 +332,7 @@ struct Window {
 
 impl Window {
     fn new(board: &'static Board) -> Window {
-        let now = ui::now();
+        let now = pane::now();
         let bars = Bars::goal(board, &Bars::default());
         Window {
             board,
@@ -358,13 +365,13 @@ impl Window {
     }
 
     fn awake(&self) -> bool {
-        let quiet = ui::now() - self.last_input;
+        let quiet = pane::now() - self.last_input;
         let playing = self.board.look().0 == View::Playing;
         self.busy() || !playing && quiet < SECONDS_UNTIL_REST
     }
 
     fn moves(&self) -> bool {
-        let quiet = ui::now() - self.last_input;
+        let quiet = pane::now() - self.last_input;
         !self.still && (self.awake() || self.pace > 0.004 || quiet < 2.0)
     }
 
@@ -389,7 +396,7 @@ impl Window {
     }
 
     fn animate(&mut self, width: f64, height: f64) {
-        let now = ui::now();
+        let now = pane::now();
         let passed = (now - self.last_frame).clamp(0.0, 0.05);
         self.last_frame = now;
         let sliding = self.sliding;
@@ -415,7 +422,7 @@ impl Window {
         approach(&mut mood.y, y, 5.0);
 
         let play = Some(Spot::Play);
-        let focused = self.focused.map(|group| GROUPS[group][0]);
+        let focused = self.focused.map(|group| groups()[group][0]);
         let open = if busy {
             0.75
         } else if self.pressed == play {
@@ -437,24 +444,18 @@ impl Window {
     }
 
     fn draw(&mut self) -> bool {
-        let area = ui::with(|ui| {
-            ui.win(WINDOW).map(|window| {
-                let (wide, high) = window.area.size();
-                (wide as i32, high as i32, window.area.scale())
-            })
-        });
-        let Some((wide, high, scale)) = area.filter(|(wide, high, _)| *wide > 0 && *high > 0)
-        else {
+        let Some(size) = pane::size().filter(|size| size.wide > 0 && size.high > 0) else {
             return true;
         };
-
-        self.animate(wide as f64 / scale, high as f64 / scale);
-        self.paint(wide, high, scale);
-        ui::show(WINDOW, &self.pixels, wide, high)
+        let (width, height) = size.in_points();
+        self.animate(width, height);
+        self.paint(size);
+        pane::show(&self.pixels, size)
     }
 
-    fn paint(&mut self, wide: i32, high: i32, scale: f64) {
-        let (width, height) = (wide as f64 / scale, high as f64 / scale);
+    fn paint(&mut self, size: Size) {
+        let (width, height) = size.in_points();
+        let (wide, high) = (size.wide, size.high);
         let layout = self.layout(width, height);
         let columns = (width / STEP).ceil() as usize;
         let rows = (height / STEP).ceil() as usize;
@@ -470,9 +471,11 @@ impl Window {
             pixels.resize(count, grey(BACK[0]));
             self.lit.clear();
             self.lit.resize(columns * rows, 255);
-            self.draw_panel(&Canvas::on_pixels(&mut pixels, wide, high), scale, &layout);
+            let canvas = Canvas::on_pixels(&mut pixels, wide, high);
+            self.draw_panel(&canvas, size.scale, &layout);
         }
-        self.draw_wall(&mut pixels, (wide as usize, high as usize), scale, &layout);
+        let whole = (wide as usize, high as usize);
+        self.draw_wall(&mut pixels, whole, size.scale, &layout);
         self.pixels = pixels;
     }
 
@@ -536,7 +539,9 @@ impl Window {
         self.draw_modes(&mut pen, layout);
         self.draw_options(&mut pen, layout);
         self.draw_hardware(&mut pen, layout);
-        self.draw_close(&mut pen, layout.place(Spot::Close));
+        if !ON_MACOS {
+            self.draw_close(&mut pen, layout.place(Spot::Close));
+        }
         self.draw_focus(&mut pen, layout);
     }
 
@@ -777,7 +782,7 @@ impl Window {
     }
 
     fn draw_focus(&self, pen: &mut Pen, layout: &Layout) {
-        let Some(group) = self.focused.map(|group| GROUPS[group]) else {
+        let Some(group) = self.focused.map(|group| groups()[group]) else {
             return;
         };
         let place = match group {
@@ -790,52 +795,34 @@ impl Window {
         pen.ring(grown(place, 4.0), place.h / 2.0 + 4.0, 1.5, FULL);
     }
 
-    fn handle(&mut self, input: Raw) {
+    fn handle(&mut self, input: Input) {
         match input {
-            Raw::Close { .. } => std::process::exit(0),
-            Raw::Draw { .. } | Raw::Resized { .. } | Raw::Scale { .. } => self.dirty = true,
-            Raw::Leave { .. } => {
+            Input::Close => std::process::exit(0),
+            Input::Redraw => self.dirty = true,
+            Input::Leave => {
                 self.hover(None);
             }
-            Raw::Enter { x, y, .. } | Raw::Motion { x, y, .. } => {
+            Input::Move(x, y) => {
                 self.hover(Some((x, y)));
             }
-            Raw::Button {
-                n: 0, down, x, y, ..
-            } => self.click(down, x, y),
-            Raw::Key {
-                code,
-                down: true,
-                again: false,
-                flags,
-                ..
-            } => self.press(code, flags & key::SHIFT != 0),
-            _ => {}
+            Input::Button(down, x, y) => self.click(down, x, y),
+            Input::Key(code, shift) => self.press(code, shift),
+            #[cfg(target_os = "macos")]
+            Input::Link(link) => self.board.follow(link),
         }
     }
 
     fn hover(&mut self, mouse: Option<(f64, f64)>) -> Option<Spot> {
         self.mouse = mouse;
-        self.last_input = ui::now();
+        self.last_input = pane::now();
         let spot = mouse.and_then(|(x, y)| {
-            let (width, height) = ui::with(|ui| {
-                let window = ui.win(WINDOW)?;
-                Some((window.w as f64, window.h as f64))
-            })?;
+            let (width, height) = pane::size()?.in_points();
             self.layout(width, height).spot(x, y)
         });
         if spot != self.hovered {
             self.hovered = spot;
             self.dirty = true;
-            let hand = spot.is_some_and(|spot| self.usable(spot));
-            ui::with(|ui| {
-                ui.cursor = if hand {
-                    Cursor::Shape(HAND)
-                } else {
-                    Cursor::Arrow
-                };
-                ui.update_cursor();
-            });
+            pane::show_hand(spot.is_some_and(|spot| self.usable(spot)));
         }
         spot
     }
@@ -847,7 +834,7 @@ impl Window {
             self.pressed = spot;
             self.focused = None;
             if spot.is_none() {
-                ui::with(|ui| ui.start_move(WINDOW));
+                pane::start_move();
             }
         } else if let Some(pressed) = self.pressed.take() {
             if spot == Some(pressed) {
@@ -857,7 +844,7 @@ impl Window {
     }
 
     fn press(&mut self, code: u16, shift: bool) {
-        self.last_input = ui::now();
+        self.last_input = pane::now();
         match code {
             key::RETURN | key::ENTER | key::SPACE => self.activate(self.after_the_chosen()),
             key::ESCAPE => std::process::exit(0),
@@ -871,7 +858,7 @@ impl Window {
     }
 
     fn group(&self) -> &'static [Spot] {
-        GROUPS[self.focused.unwrap_or(0)]
+        groups()[self.focused.unwrap_or(0)]
     }
 
     fn chosen_in(&self, group: &[Spot]) -> Option<usize> {
@@ -903,7 +890,8 @@ impl Window {
     }
 
     fn move_focus(&mut self, back: bool) {
-        let count = GROUPS.len();
+        let groups = groups();
+        let count = groups.len();
         let mut next = self.focused;
         loop {
             next = Some(match next {
@@ -912,7 +900,7 @@ impl Window {
                 Some(i) if back => (i + count - 1) % count,
                 Some(i) => (i + 1) % count,
             });
-            let there = match next.map(|group| GROUPS[group][0]) {
+            let there = match next.map(|group| groups[group][0]) {
                 Some(Spot::FarView) => self.board.settings().mode == Some(Mode::Fps),
                 Some(Spot::LastGame) => self.board.past().game.is_some(),
                 _ => true,
@@ -979,49 +967,16 @@ fn draw_lamp(
     }
 }
 
-fn test_input() -> Option<File> {
-    let path = std::env::var_os("YX_TEST_INPUT")?;
-    OpenOptions::new()
-        .read(true)
-        .write(true)
-        .custom_flags(O_NONBLOCK)
-        .open(path)
-        .ok()
-}
-
-fn obey(commands: &mut File) {
-    let mut buffer = [0; 4096];
-    let count = commands.read(&mut buffer).unwrap_or(0);
-    for line in String::from_utf8_lossy(&buffer[..count]).lines() {
-        if line == "quit" {
-            std::process::exit(0);
-        }
-        event::act(line);
-    }
-}
+const FOREVER: i32 = -1;
+const UNTIL_THE_NEXT_LOOK: i32 = 250;
 
 pub fn run(board: &'static Board) -> bool {
-    let size = (WIDTH as i32, HEIGHT as i32);
-    let opened = ui::open(Wish {
-        key: WINDOW,
-        title: "yx",
-        w: size.0,
-        h: size.1,
-        min: size,
-        max: size,
-        parent: 0,
-        full: false,
-        borderless: true,
-    });
-    if !opened {
+    if !pane::open("yx", WIDTH as i32, HEIGHT as i32) {
         return false;
     }
-    ui::with(|ui| ui.set_icon(WINDOW, "yx"));
-
-    let mut commands = test_input();
     let mut window = Window::new(board);
     loop {
-        for input in ui::with(|ui| std::mem::take(&mut ui.out)) {
+        for input in pane::inputs() {
             window.handle(input);
         }
         if board.changed() {
@@ -1029,37 +984,19 @@ pub fn run(board: &'static Board) -> bool {
         }
 
         let moves = window.moves();
-        let due = window.dirty || moves && ui::now() - window.last_frame >= FRAME_TIME;
-        if due && ui::with(|ui| ui.win(WINDOW).is_some_and(|window| window.ready)) {
+        let next_frame = window.last_frame + pane::FRAME_TIME;
+        let due = window.dirty || moves && pane::now() >= next_frame;
+        if due && pane::ready() {
             window.dirty = !window.draw();
         }
-        let wait = if moves {
-            let left = window.last_frame + FRAME_TIME - ui::now();
-            (left * 1000.0).ceil().max(1.0) as i32
+        let wait = if !moves && !window.dirty {
+            FOREVER
+        } else if !pane::ready() {
+            UNTIL_THE_NEXT_LOOK
         } else {
-            -1
+            let left = window.last_frame + pane::FRAME_TIME - pane::now();
+            (left * 1000.0).ceil().max(1.0) as i32
         };
-        if !wl::before_sleep() {
-            continue;
-        }
-
-        let input = commands.as_ref().map_or(-1, |file| file.as_raw_fd());
-        let mut events = [wl::connection_fd(), board.bell.as_raw_fd(), input].map(|fd| PollFd {
-            fd,
-            want: POLLIN,
-            got: 0,
-        });
-        unsafe {
-            poll(events.as_mut_ptr(), events.len() as u64, wait);
-        }
-        wl::after_sleep(events[0].got != 0);
-        if events[1].got != 0 {
-            (&board.bell).read(&mut [0; 64]).ok();
-        }
-        if events[2].got != 0 {
-            if let Some(commands) = &mut commands {
-                obey(commands);
-            }
-        }
+        pane::wait(&board.bell, wait);
     }
 }

@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Sender};
 
 use super::zip;
-use crate::mac::net::curl::{self, Body, Failure, Flow, Request, Response, Watch};
-use crate::mac::net::data_dir;
+use crate::files::data_dir;
+use crate::net::curl::{self, Body, Failure, Flow, Request, Response, Watch};
 
 type Fallible<T> = Result<T, String>;
 
@@ -369,11 +369,7 @@ impl Place {
             return Err("The downloaded app is not the one that was announced.".into());
         }
 
-        if let Ok(folder) = File::open(new) {
-            unsafe {
-                syncfs(std::os::fd::AsRawFd::as_raw_fd(&folder));
-            }
-        }
+        super::system::write_to_the_disk(new);
         let replaces = self.app().exists();
         if replaces {
             fs::rename(self.app(), old).map_err(explain)?;
@@ -386,10 +382,6 @@ impl Place {
         }
         Ok(())
     }
-}
-
-extern "C" {
-    fn syncfs(fd: i32) -> i32;
 }
 
 fn version_of(app: &Path) -> Option<String> {

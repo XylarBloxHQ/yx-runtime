@@ -4,7 +4,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::OnceLock;
 
 use super::ui::x11;
-use crate::gl::{c, library, symbol};
+use crate::library::{c, library, symbol};
 use crate::util::*;
 
 #[repr(C)]

@@ -335,6 +335,10 @@ mod c {
     use super::*;
 
     crate::apis_c! {
+        fn CGWindowListCopyWindowInfo(which: u32, beside: u32) -> Id {
+            objc_retain(foundation::array(&[]))
+        }
+
         fn CGMainDisplayID() -> u32 {
             outputs().first().map_or(0, |o| o.name)
         }

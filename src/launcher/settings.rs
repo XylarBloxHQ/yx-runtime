@@ -2,9 +2,8 @@ use std::fmt;
 use std::fs;
 use std::path::PathBuf;
 
-use super::desk;
 use super::tune::Mode;
-use crate::mac::foundation::home;
+use crate::files::{config_dir, home};
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub enum Rate {
@@ -83,7 +82,7 @@ impl Default for Settings {
 
 impl Settings {
     pub fn file() -> PathBuf {
-        desk::config().join("yx/settings")
+        config_dir().join("yx/settings")
     }
 
     pub fn load() -> Settings {
@@ -157,7 +156,7 @@ impl Settings {
 
 pub fn roblox_files() -> PathBuf {
     let new = PathBuf::from(home()).join("Library/Roblox");
-    if std::env::var_os("YX_HOME").is_some() {
+    if cfg!(target_os = "macos") || std::env::var_os("YX_HOME").is_some() {
         return new;
     }
     let Some(old) = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library")) else {

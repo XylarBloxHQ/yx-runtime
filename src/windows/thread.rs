@@ -3,10 +3,10 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::*;
 use std::sync::{Arc, Mutex};
 
-use crate::objects::{Kind, Obj};
-use crate::pe;
 use crate::sys::*;
 use crate::util::*;
+use crate::windows::objects::{Kind, Obj};
+use crate::windows::pe;
 
 pub const TEB_SIZE: usize = 0x4000;
 const TLS_ARRAY: usize = 0x3000;
@@ -141,7 +141,7 @@ pub unsafe fn run_main(module: &'static pe::Module) -> ! {
             }
             let r =
                 std::mem::transmute::<usize, extern "win64" fn(usize) -> u32>(module.entry)(peb());
-            crate::crt::exit_process(r)
+            crate::windows::crt::exit_process(r)
         })
         .unwrap();
     loop {
@@ -201,7 +201,7 @@ unsafe fn cleanup(code: u32) {
     for m in pe::modules() {
         notify(m, 3);
     }
-    crate::gui::thread_gone(gettid());
+    crate::windows::gui::thread_gone(gettid());
     if let Some(object) = SELF.with(|s| s.borrow_mut().take()) {
         if let Kind::Thread { exit, .. } = &object.kind {
             exit.store(code as usize, SeqCst);

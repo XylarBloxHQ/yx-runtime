@@ -1344,13 +1344,21 @@ classes! {
             o
         }
 
+        + "setCurrentContext:" "v@:@"
+        fn(me: Id, s: Sel, o: Id) {
+            let context = if o == 0 { 0 } else { ivars::<Graphics>(o).0.get() };
+            view::choose_target(Some(context));
+        }
+
         + "saveGraphicsState" "v@:"
         fn(me: Id, s: Sel) {
+            view::keep_target();
             cg::CGContextSaveGState(view::target())
         }
 
         + "restoreGraphicsState" "v@:"
         fn(me: Id, s: Sel) {
+            view::kept_target();
             cg::CGContextRestoreGState(view::target())
         }
 

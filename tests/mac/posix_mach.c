@@ -72,6 +72,7 @@ int vm_read_overwrite(u32, size_t, size_t, size_t, size_t *);
 int mach_vm_read(u32, u64, u64, size_t *, u32 *);
 int proc_pidinfo(int, int, u64, void *, int);
 int proc_pidpath(int, void *, u32);
+int proc_listallpids(int *, int);
 int gethostuuid(u8 *, const Time *);
 int uname(void *);
 int getrusage(int, void *);
@@ -237,6 +238,14 @@ static void machine(void) {
     OK(proc_pidinfo(getpid(), 4, 0, ti, 96) == 96 && ti[1] > 1 << 20);
     char path[4096];
     OK(proc_pidpath(getpid(), path, 4096) > 0 && strstr(path, "posix_mach"));
+
+    static int all[1 << 16];
+    int count = proc_listallpids(all, sizeof all);
+    int found = 0;
+    for (int i = 0; i < count; i++)
+        found += all[i] == getpid();
+    OK(found == 1 && proc_listallpids(0, 0) >= count);
+    OK(proc_listallpids(all, 8) == 2);
 
     struct {
         char f[5][256];

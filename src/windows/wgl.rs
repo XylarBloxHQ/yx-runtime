@@ -3,10 +3,12 @@ use std::sync::atomic::Ordering::*;
 use std::sync::atomic::{AtomicI32, AtomicUsize};
 use std::sync::Mutex;
 
-use crate::gl::{c, egl, egl_symbol, Egl};
-use crate::thread::set_error;
+use super::gui;
+use crate::apis;
+use crate::gl::{egl, egl_symbol, Egl};
+use crate::library::c;
 use crate::util::*;
-use crate::{apis, gui};
+use crate::windows::thread::set_error;
 
 pub fn driver(name: &str) -> usize {
     if egl().is_none() {
@@ -18,7 +20,7 @@ pub fn driver(name: &str) -> usize {
 fn driver_or_die(name: &str) -> usize {
     let p = driver(name);
     if p == 0 {
-        crate::crt::flush_all();
+        crate::windows::crt::flush_all();
         eprintln!("yx: the graphics driver has no {name}");
         unsafe { crate::sys::_exit(127) }
     }
@@ -56,7 +58,7 @@ macro_rules! glfns {
         }
     };
 }
-include!("gl_list.rs");
+include!("../gl_list.rs");
 pub use fns::*;
 
 static SURFACES: Mutex<Vec<(Handle, usize, i32, i32)>> = Mutex::new(Vec::new());
@@ -347,7 +349,7 @@ mod plain {
 
         fn wglGetProcAddress(n: *const u8) -> usize {
             let text = astr(n);
-            let own = crate::pe::api(&text).unwrap_or(0);
+            let own = crate::windows::pe::api(&text).unwrap_or(0);
             if own == 0 || (text.starts_with("gl") && driver(&text) == 0) {
                 set_error(127);
                 0

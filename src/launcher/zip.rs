@@ -1,13 +1,12 @@
 use crate::order::*;
-use std::fs::File;
 use std::io::Write;
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Component, Path};
 use std::sync::atomic::AtomicUsize;
 use std::sync::Mutex;
 
-use crate::mac::graphics::codec::{crc32, inflate_to};
+use crate::files::Mapped;
+use crate::graphics::codec::{crc32, inflate_to};
 
 type Fallible<T> = Result<T, String>;
 
@@ -141,28 +140,8 @@ impl Entry {
 }
 
 pub fn unpack(zip: &Path, to: &Path, step: &(dyn Fn(u64, u64) + Sync)) -> Fallible<()> {
-    let file = File::open(zip).map_err(|error| error.to_string())?;
-    let len = file.metadata().map_err(|error| error.to_string())?.len() as usize;
-    if len == 0 {
-        return Err(bad());
-    }
-
-    struct Map(usize, usize);
-
-    impl Drop for Map {
-        fn drop(&mut self) {
-            unsafe {
-                crate::sys::munmap(self.0 as *mut _, self.1);
-            }
-        }
-    }
-    let map = unsafe { crate::sys::mmap(std::ptr::null_mut(), len, 1, 2, file.as_raw_fd(), 0) };
-    if map == crate::sys::MAP_FAILED {
-        return Err(std::io::Error::last_os_error().to_string());
-    }
-    let map = Map(map as usize, len);
-    let bytes = unsafe { std::slice::from_raw_parts(map.0 as *const u8, map.1) };
-    let mut entries = list(bytes).ok_or_else(bad)?;
+    let bytes = Mapped::open(zip).map_err(|error| error.to_string())?;
+    let mut entries = list(&bytes).ok_or_else(bad)?;
     let make_folder = |path: &Path| {
         std::fs::DirBuilder::new()
             .recursive(true)
@@ -210,7 +189,7 @@ pub fn unpack(zip: &Path, to: &Path, step: &(dyn Fn(u64, u64) + Sync)) -> Fallib
             })
             .open(&path)
             .map_err(|error| format!("{}: {error}", path.display()))?;
-        let whole = entry.read(bytes, &mut |data| {
+        let whole = entry.read(&bytes, &mut |data| {
             if failure.lock().unwrap().is_some() {
                 return None;
             }
@@ -254,7 +233,7 @@ pub fn unpack(zip: &Path, to: &Path, step: &(dyn Fn(u64, u64) + Sync)) -> Fallib
     for entry in entries.iter().filter(|entry| entry.link()) {
         let mut target = vec![];
         entry
-            .read(bytes, &mut |data| {
+            .read(&bytes, &mut |data| {
                 target.extend_from_slice(data);
                 (target.len() < 4096).then_some(())
             })

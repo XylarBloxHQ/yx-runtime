@@ -19,6 +19,7 @@ static void swallow(int number) {
 @interface NSApplication (Later)
 - (void)replyToApplicationShouldTerminate:(BOOL)y;
 - (void)terminate:(id)s;
+- (void)stop:(id)s;
 @end
 
 @interface NSWindow (Close)
@@ -31,6 +32,10 @@ static void swallow(int number) {
 @implementation D
 
 - (void)applicationDidFinishLaunching:(id)n {
+    if (way == 6) {
+        [[NSApplication sharedApplication] stop:nil];
+        return;
+    }
     w = [[NSWindow alloc] initWithContentRect:R(0, 0, 300, 200) styleMask:15 backing:2 defer:NO];
     [w setDelegate:(id)self];
     [w makeKeyAndOrderFront:nil];
@@ -99,6 +104,7 @@ int main(void) {
         D *d = [D new];
         [a setDelegate:(id)d];
         [a run];
+        printf("goes on\n");
     }
 
     return 0;

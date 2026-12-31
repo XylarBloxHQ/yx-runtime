@@ -1,9 +1,11 @@
 mod art;
 mod board;
-mod check;
-mod desk;
 mod hardware;
 mod last;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 mod renew;
 mod report;
 mod roblox;
@@ -19,13 +21,27 @@ use std::process::exit;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
 pub use art::logo;
 use board::{Act, Board, View, LOOKING, STARTING};
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
 use renew::News;
 use roblox::Step;
 use settings::Start;
+use system::{check, hardware::print_card};
 
 type Fallible<T> = Result<T, String>;
+
+pub enum Running {
+    No,
+    Open,
+    Closing,
+    Silent,
+    Old,
+}
 
 const CLEAR_LINE: &str = "\r\x1b[K";
 const WORDS: [&str; 7] = [
@@ -46,10 +62,16 @@ fn is_link(text: &str) -> bool {
 }
 
 pub fn run(args: &[String]) -> ! {
+    #[cfg(target_os = "macos")]
+    if args.is_empty() {
+        if let Some(link) = system::pane::link_from_outside() {
+            run(&[link]);
+        }
+    }
     match args.first().map(|arg| arg.as_str()) {
         Some("check") => check::run(args.get(1).is_some_and(|arg| arg == "all")),
         Some("card") => {
-            hardware::print_card();
+            print_card();
             exit(0)
         }
         Some("update") if args.get(2).is_some_and(|arg| arg == "quietly") => renew::look_quietly(),
@@ -185,12 +207,16 @@ fn show_window(board: &'static Board) -> ! {
     if let View::Failed(_) = board.look().0 {
         exit(1);
     }
-    crate::mac::misc::tell(
-        "yx cannot open its window",
-        "It needs a Wayland or X11 desktop. \"yx check\" in a terminal says what is missing.",
-    );
+    system::tell("yx cannot open its window", system::WHAT_A_WINDOW_NEEDS);
     std::thread::sleep(Duration::from_millis(500));
     exit(1)
+}
+
+#[cfg(target_os = "macos")]
+pub fn write_bundle(folder: &std::path::Path) {
+    if let Err(error) = system::bundle::write(folder) {
+        fail(&error.to_string());
+    }
 }
 
 fn fail(error: &str) -> ! {

@@ -1,27 +1,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::art;
+use crate::files::{chosen_folder, config_dir};
+use crate::launcher::art;
 
 const ENTRY: &str = "yx.desktop";
 const ICON_SIZES: [i32; 4] = [32, 48, 128, 256];
 const KINDS: [&str; 2] = ["x-scheme-handler/roblox-player", "x-scheme-handler/roblox"];
 
-fn folder(var: &str, usual: &str) -> PathBuf {
-    std::env::var_os(var)
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/tmp".into())).join(usual)
-        })
-}
-
-pub fn config() -> PathBuf {
-    folder("XDG_CONFIG_HOME", ".config")
-}
-
 fn data() -> PathBuf {
-    folder("XDG_DATA_HOME", ".local/share")
+    chosen_folder("XDG_DATA_HOME", ".local/share")
 }
 
 fn put(path: &Path, content: &[u8]) -> std::io::Result<bool> {
@@ -39,7 +27,7 @@ fn program() -> String {
     let this = std::env::current_exe().unwrap_or_else(|_| "yx".into());
     let found = std::env::var_os("PATH").and_then(|list| {
         std::env::split_paths(&list)
-            .chain([folder("XDG_BIN_HOME", ".local/bin")])
+            .chain([chosen_folder("XDG_BIN_HOME", ".local/bin")])
             .map(|folder| folder.join("yx"))
             .find(|file| {
                 file.is_absolute() && fs::canonicalize(file).is_ok_and(|file| file == this)
@@ -185,7 +173,7 @@ pub fn links_go_to() -> Option<String> {
         .map(|folder| folder.join("applications"))
         .collect();
     let read = |path: PathBuf| fs::read_to_string(path).unwrap_or_default();
-    if let Some(value) = [config()]
+    if let Some(value) = [config_dir()]
         .iter()
         .chain(&apps)
         .find_map(|folder| chosen(&read(folder.join("mimeapps.list")), KINDS[0]))
@@ -210,7 +198,7 @@ pub fn links_are_ours() -> bool {
 
 pub fn take_links(on: bool, before: Option<&str>) -> std::io::Result<()> {
     menu(on)?;
-    let path = config().join("mimeapps.list");
+    let path = config_dir().join("mimeapps.list");
     let mut text = fs::read_to_string(&path).unwrap_or_default();
     for kind in KINDS {
         text = choose(&text, kind, if on { Some(ENTRY) } else { before });

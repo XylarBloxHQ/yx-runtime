@@ -996,7 +996,28 @@ classes! {
     }
 }
 
+mod c {
+    use super::*;
+
+    const NOT_THERE: i32 = -10810;
+
+    crate::apis_c! {
+        fn LSRegisterURL(place: Id, again: u8) -> i32 {
+            NOT_THERE
+        }
+
+        fn LSCopyDefaultHandlerForURLScheme(kind: Id) -> Id {
+            0
+        }
+
+        fn LSSetDefaultHandlerForURLScheme(kind: Id, program: Id) -> i32 {
+            NOT_THERE
+        }
+    }
+}
+
 pub fn list(map: &mut std::collections::HashMap<&'static str, usize>) {
+    c::list(map);
     for (name, text) in [
         ("UTTypeAudio", "public.audio"),
         ("UTTypeImage", "public.image"),

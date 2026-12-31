@@ -4,10 +4,10 @@ use std::time::{Duration, Instant};
 
 use crate::apis;
 use crate::sys::gettid;
-use crate::thread::set_error;
 use crate::util::*;
-use crate::wayland::Arg::*;
-use crate::wayland::{self, Globals, Reader, Surface, Wire};
+use crate::windows::thread::set_error;
+use crate::windows::wayland::Arg::*;
+use crate::windows::wayland::{self, Globals, Reader, Surface, Wire};
 
 type Proc = extern "win64" fn(Handle, u32, usize, isize) -> isize;
 
@@ -113,7 +113,7 @@ fn with<T>(f: impl FnOnce(&mut Gui) -> T) -> T {
 }
 
 fn ticks() -> u32 {
-    unsafe { crate::kernel::GetTickCount() }
+    unsafe { crate::windows::kernel::GetTickCount() }
 }
 
 pub fn thread_gone(tid: u32) {
@@ -237,7 +237,7 @@ impl Gui {
                 with(|g| g.event(o, op, &a));
             }
             eprintln!("yx: the screen connection ended");
-            crate::crt::flush_all();
+            crate::windows::crt::flush_all();
             unsafe { crate::sys::_exit(1) }
         });
     }
@@ -2177,7 +2177,7 @@ apis! {
                 return n;
             }
             if n > 0 {
-                let r = crate::kernel::WaitForMultipleObjects(n, h, all, 0);
+                let r = crate::windows::kernel::WaitForMultipleObjects(n, h, all, 0);
                 if r != 258 {
                     return r;
                 }

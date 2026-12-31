@@ -663,8 +663,8 @@ classes! {
         fn(me: Id, s: Sel) {
             let app = ivars::<App>(me);
             app.running.set(true);
-            msg!(me, "finishLaunching", () -> ());
             app.stop.set(false);
+            msg!(me, "finishLaunching", () -> ());
             while !app.stop.replace(false) {
                 step(f64::INFINITY, 0, true);
             }

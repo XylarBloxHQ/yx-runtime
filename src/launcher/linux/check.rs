@@ -1,6 +1,6 @@
 use std::process::exit;
 
-use crate::gl::library;
+use crate::library::library;
 use crate::mac::appkit::ui::x11;
 use crate::mac::appkit::wl;
 use crate::mac::media::decode;

@@ -17,6 +17,7 @@ int isatty(int);
 ssize_t read(int, void *, size_t);
 ssize_t write(int, const void *, size_t);
 i64 lseek(int, i64, int);
+ssize_t pread(int, void *, size_t, i64);
 
 struct addr4 {
     u8 len, family;
@@ -77,6 +78,11 @@ struct chead {
 ssize_t sendmsg(int, const struct msg *, int);
 ssize_t recvmsg(int, struct msg *, int);
 int sendfile(int, int, i64, i64 *, void *, int);
+int fclonefileat(int, int, const char *, u32);
+int fcopyfile(int, int, void *, u32);
+void *copyfile_state_alloc(void);
+int copyfile_state_free(void *);
+int copyfile_state_get(void *, u32, void *);
 
 struct info {
     int flags, family, type, proto;
@@ -449,6 +455,19 @@ static void sockets(void) {
     OK(sendfile(f, c, 8, &len, 0, 0) == 0 && len == 2);
     usleep(1000);
     OK(recv(s, x, 64, 0) == 6 && !memcmp(x, "345689", 6));
+    char copy[310];
+    snprintf(copy, 310, "%s.copy", fn);
+    OK(fclonefileat(f, -2, copy, 0) == -1 && errno == 45);
+    int g = open(copy, 0x202, 0644);
+    void *state = copyfile_state_alloc();
+    i64 copied = 0;
+    lseek(f, 0, 0);
+    OK(fcopyfile(f, g, state, 0xf) == 0);
+    OK(copyfile_state_get(state, 8, &copied) == 0 && copied == 10);
+    copyfile_state_free(state);
+    OK(pread(g, x, 64, 0) == 10 && !memcmp(x, "0123456789", 10));
+    close(g);
+    unlink(copy);
     close(f);
     unlink(fn);
     close(s);

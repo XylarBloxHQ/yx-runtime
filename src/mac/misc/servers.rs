@@ -5,8 +5,9 @@ use crate::mac::appkit::{app, desk};
 use crate::mac::dispatch::on_main;
 use crate::mac::graphics::pen::{mix, Pen, BACK, DARK, FULL, LINE, SOFT, TEXT};
 use crate::mac::graphics::{cg, Point, Rect};
-use crate::mac::net::games::{self, Game, Kind, Server};
+use crate::mac::net::games::{self, Kind, Server};
 use crate::msg;
+use crate::net::game::{self, Game};
 
 const WIDEST: f64 = 860.0;
 const MARGIN: f64 = 24.0;
@@ -295,7 +296,7 @@ unsafe fn look(me: Id) {
     objc_retain(me);
     let cookies = super::web::cookies_around(me);
     std::thread::spawn(move || {
-        let game = match games::game(universe) {
+        let game = match game::game(universe) {
             Ok(game) => game,
             Err(reason) => {
                 return later(me, round, move |page| {

@@ -32,7 +32,7 @@ use std::sync::{Mutex, OnceLock};
 
 use cpu::{crash, Code, MAC_PROCESSOR, NOT_FOR_US};
 
-use crate::gl::{library, symbol};
+use crate::library::{library, symbol};
 use crate::sys::*;
 use crate::util::*;
 

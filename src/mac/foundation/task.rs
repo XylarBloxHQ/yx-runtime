@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64};
 use std::sync::Condvar;
 
 use super::*;
-use crate::gl::c;
+use crate::library::c;
 use crate::mac::api;
 use crate::mac::graphics::{Point, Rect};
 

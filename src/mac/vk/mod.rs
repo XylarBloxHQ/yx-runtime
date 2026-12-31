@@ -2,7 +2,7 @@
 
 use std::ffi::{c_char, CString};
 
-use crate::gl::{library, symbol};
+use crate::library::{library, symbol};
 
 pub type Handle = u64;
 

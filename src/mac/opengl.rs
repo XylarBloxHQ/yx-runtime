@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use super::appkit::{self, ui::x11};
 use super::objc::{self, ivars, Id, Sel};
 use super::system::uptime;
-use crate::gl::{self, c, library, Egl};
+use crate::gl::{self, Egl};
+use crate::library::{self, c, library};
 use crate::msg;
 use crate::util::*;
 
@@ -23,7 +24,7 @@ pub fn symbol(name: &str) -> Option<usize> {
     }
 
     static L: OnceLock<usize> = OnceLock::new();
-    Some(gl::symbol(
+    Some(library::symbol(
         *L.get_or_init(|| library("libOpenGL.so.0")),
         name,
     ))
@@ -100,7 +101,7 @@ unsafe extern "C" fn compile(shader: u32) {
 
 fn driver(name: &str) -> usize {
     static L: OnceLock<usize> = OnceLock::new();
-    let symbol = gl::symbol(*L.get_or_init(|| library("libOpenGL.so.0")), name);
+    let symbol = library::symbol(*L.get_or_init(|| library("libOpenGL.so.0")), name);
     if symbol != 0 {
         symbol
     } else {
@@ -300,11 +301,11 @@ fn drawable(view: Id) -> Shared {
 }
 
 fn wayland_function(name: &str) -> usize {
-    let symbol = gl::symbol(library("libwayland-client.so.0"), name);
+    let symbol = library::symbol(library("libwayland-client.so.0"), name);
     if symbol != 0 {
         symbol
     } else {
-        gl::symbol(library("libwayland-egl.so.1"), name)
+        library::symbol(library("libwayland-egl.so.1"), name)
     }
 }
 

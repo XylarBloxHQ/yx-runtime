@@ -1,9 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::mac::foundation::home;
-use crate::mac::net::games::{self, Game};
-use crate::mac::net::{data_dir, write_private};
+use crate::files::{data_dir, home, write_private};
+use crate::net::game::{self, Game};
 
 const NEWEST_LOGS: usize = 8;
 const LEAST_MINUTES: f64 = 1.0;
@@ -56,7 +55,7 @@ pub fn game() -> Option<Game> {
     if let Some((_, game)) = known.filter(|(known, _)| *known == universe) {
         return Some(game);
     }
-    let game = games::game(universe).ok()?;
+    let game = game::game(universe).ok()?;
     let text = format!("{universe}\n{}\n{}\n", game.place, game.name);
     if let Err(error) = write_private(&note(), text.as_bytes(), false) {
         eprintln!("yx: {}: {error}", note().display());

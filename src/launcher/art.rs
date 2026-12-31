@@ -1,8 +1,8 @@
 use super::wall::HEAP;
-use crate::mac::graphics::codec::{self, Pic};
-use crate::mac::graphics::draw::{Canvas, Path, Step};
-use crate::mac::graphics::pen::{mix, Pen, BACK, FULL};
-use crate::mac::graphics::{Point, Rect};
+use crate::graphics::codec::{self, Pic};
+use crate::graphics::draw::{Canvas, Path, State, Step};
+use crate::graphics::pen::{mix, Pen, BACK, FULL};
+use crate::graphics::{Point, Rect};
 
 pub fn ease(left: f64) -> f64 {
     let left = 1.0 - left.clamp(0.0, 1.0);
@@ -107,17 +107,44 @@ fn faces() -> Vec<Face> {
 }
 
 pub fn icon(size: i32) -> Vec<u8> {
-    codec::to_png(&drawn_icon(size))
+    codec::to_png(&drawn_icon(size, 0.0))
 }
 
 pub fn logo(size: i32) -> Vec<u32> {
-    drawn_icon(size).pixels
+    drawn_icon(size, 0.0).pixels
 }
 
-fn drawn_icon(size: i32) -> Pic {
+#[cfg(any(test, target_os = "macos"))]
+pub fn mac_icon() -> Vec<u8> {
+    const MARGIN: f64 = 100.0 / 1024.0;
+    const SIZES: [(&[u8; 4], i32); 7] = [
+        (b"ic11", 32),
+        (b"ic12", 64),
+        (b"ic07", 128),
+        (b"ic13", 256),
+        (b"ic08", 256),
+        (b"ic14", 512),
+        (b"ic10", 1024),
+    ];
+    let mut icons = vec![];
+    for (kind, size) in SIZES {
+        let picture = codec::to_png(&drawn_icon(size, MARGIN));
+        icons.extend(kind);
+        icons.extend((picture.len() as u32 + 8).to_be_bytes());
+        icons.extend(picture);
+    }
+    let mut file = b"icns".to_vec();
+    file.extend((icons.len() as u32 + 8).to_be_bytes());
+    file.extend(icons);
+    file
+}
+
+fn drawn_icon(size: i32, margin: f64) -> Pic {
     let mut picture = Pic::new(size, size);
     let canvas = Canvas::on_pixels(&mut picture.pixels, size, size);
-    let mut pen = Pen::new(&canvas, size as f64 / ICON);
+    let edge = size as f64 * margin;
+    let scale = (size as f64 - 2.0 * edge) / ICON;
+    let mut pen = Pen::inside(&canvas, State::default(), scale, Point { x: edge, y: edge });
     let whole = Rect {
         x: 0.0,
         y: 0.0,
@@ -176,6 +203,20 @@ mod tests {
             for size in [16, 32, 48, 256] {
                 std::fs::write(format!("{folder}/logo-{size}.png"), icon(size)).unwrap();
             }
+            std::fs::write(format!("{folder}/yx.icns"), mac_icon()).unwrap();
         }
+    }
+
+    #[test]
+    fn the_icon_for_a_mac() {
+        let file = mac_icon();
+        let number = |at: usize| u32::from_be_bytes(file[at..at + 4].try_into().unwrap()) as usize;
+        assert!(file.starts_with(b"icns") && number(4) == file.len());
+        let mut at = 8;
+        while at < file.len() {
+            assert_eq!(&file[at + 8..at + 16], b"\x89PNG\r\n\x1a\n");
+            at += number(at + 4);
+        }
+        assert_eq!(at, file.len());
     }
 }

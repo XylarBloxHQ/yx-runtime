@@ -1,6 +1,4 @@
-use std::fs::{self, OpenOptions};
-use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
+use std::fs;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -8,10 +6,11 @@ use std::time::Duration;
 
 use super::roblox::numbers;
 use super::sha256::sha256;
+use super::system::program;
 use super::Fallible;
-use crate::mac::graphics::codec::inflate;
-use crate::mac::net::curl::{self, Response};
-use crate::mac::net::data_dir;
+use crate::files::data_dir;
+use crate::graphics::codec::inflate;
+use crate::net::curl::{self, Response};
 
 const RELEASES: &str = "https://github.com/usbstarzz-ux/yx/releases";
 const THIS: &str = env!("CARGO_PKG_VERSION");
@@ -65,19 +64,19 @@ fn is_newer(version: &str) -> bool {
     numbers(version) > numbers(THIS)
 }
 
-fn own_file() -> Option<PathBuf> {
+fn own_place() -> Option<PathBuf> {
     if !READY_MADE && std::env::var_os("YX_FROM").is_none() {
         return None;
     }
-    let file = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
-    let probe = beside(&file);
-    let writable = OpenOptions::new().write(true).create_new(true).open(&probe);
-    fs::remove_file(&probe).ok();
-    writable.is_ok().then_some(file)
+    let place = program::own_place()?;
+    let probe = beside(&place, "new");
+    let writable = fs::create_dir(&probe).is_ok();
+    fs::remove_dir(&probe).ok();
+    writable.then_some(place)
 }
 
-fn beside(file: &Path) -> PathBuf {
-    file.with_file_name(format!(".yx-new-{}", std::process::id()))
+pub fn beside(place: &Path, kind: &str) -> PathBuf {
+    place.with_file_name(format!(".yx-{kind}-{}", std::process::id()))
 }
 
 fn unzipped(archive: &[u8]) -> Option<Vec<u8>> {
@@ -93,38 +92,47 @@ fn unzipped(archive: &[u8]) -> Option<Vec<u8>> {
     inflate(rest, MOST_BYTES)
 }
 
-fn file_in(tape: &[u8], wanted: &str) -> Option<Vec<u8>> {
+pub struct Packed<'a> {
+    pub name: String,
+    pub rights: u32,
+    pub content: &'a [u8],
+}
+
+pub fn files_in(tape: &[u8]) -> Option<Vec<Packed<'_>>> {
     const BLOCK: usize = 512;
     let text = |bytes: &[u8]| {
         let end = bytes.iter().position(|byte| *byte == 0);
         String::from_utf8_lossy(&bytes[..end.unwrap_or(bytes.len())]).into_owned()
     };
+    let number = |bytes: &[u8]| usize::from_str_radix(text(bytes).trim(), 8).ok();
+    let mut files = vec![];
     let mut rest = tape;
     while let Some((head, after)) = rest.split_at_checked(BLOCK) {
-        let name = text(&head[..100]);
-        let size = usize::from_str_radix(text(&head[124..136]).trim(), 8).ok()?;
-        if name == wanted {
-            return after.get(..size).map(<[u8]>::to_vec);
+        if head[0] == 0 {
+            return Some(files);
         }
+        let size = number(&head[124..136])?;
+        files.push(Packed {
+            name: text(&head[..100]).trim_start_matches("./").into(),
+            rights: number(&head[100..108])? as u32,
+            content: after.get(..size)?,
+        });
         rest = after.get(size.next_multiple_of(BLOCK)..)?;
     }
     None
 }
 
 fn bring(version: &str) -> Fallible<Vec<u8>> {
-    let archive = format!("yx-linux-{}.tar.gz", std::env::consts::ARCH);
-    let place = format!("{}/download/v{version}/{archive}", releases());
+    let place = format!("{}/download/v{version}/{}", releases(), program::ARCHIVE);
     let sum = String::from_utf8(fetch(&format!("{place}.sha256"))?).unwrap_or_default();
     let packed = fetch(&place)?;
     if sum.split_whitespace().next() != Some(&sha256(&packed)) {
         return Err("The new yx was damaged on the way.".into());
     }
-    unzipped(&packed)
-        .and_then(|tape| file_in(&tape, "yx"))
-        .ok_or_else(|| "The new yx cannot be unpacked.".into())
+    unzipped(&packed).ok_or_else(|| "The new yx cannot be unpacked.".into())
 }
 
-fn starts(file: &Path, version: &str) -> bool {
+pub fn starts(file: &Path, version: &str) -> bool {
     let output = Command::new(file)
         .arg("--version")
         .stdin(Stdio::null())
@@ -132,25 +140,6 @@ fn starts(file: &Path, version: &str) -> bool {
         .output();
     let expected = format!("yx {version} ");
     output.is_ok_and(|output| output.stdout.starts_with(expected.as_bytes()))
-}
-
-fn replace(file: &Path, program: &[u8], version: &str) -> Fallible<()> {
-    let new = beside(file);
-    let written = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o755)
-        .open(&new)
-        .and_then(|mut out| out.write_all(program).and_then(|_| out.sync_data()));
-    let result = match written {
-        Err(error) => Err(error.to_string()),
-        Ok(()) if !starts(&new, version) => Err("The new yx does not start here.".into()),
-        Ok(()) => fs::rename(&new, file).map_err(|error| error.to_string()),
-    };
-    if result.is_err() {
-        fs::remove_file(&new).ok();
-    }
-    result
 }
 
 fn note() -> PathBuf {
@@ -165,7 +154,7 @@ fn known_newest() -> Option<String> {
 
 pub fn look(now: bool) -> Fallible<Option<News>> {
     if let Some(version) = known_newest().filter(|_| !now) {
-        let elsewhere = is_newer(&version) && own_file().is_none();
+        let elsewhere = is_newer(&version) && own_place().is_none();
         return Ok(elsewhere.then_some(News::Elsewhere(version)));
     }
     let version = newest()?;
@@ -174,11 +163,12 @@ pub fn look(now: bool) -> Fallible<Option<News>> {
     if !is_newer(&version) {
         return Ok(None);
     }
-    let Some(file) = own_file() else {
+    let Some(place) = own_place() else {
         return Ok(Some(News::Elsewhere(version)));
     };
-    let program = bring(&version)?;
-    replace(&file, &program, &version)?;
+    let tape = bring(&version)?;
+    let files = files_in(&tape).ok_or("The new yx cannot be unpacked.")?;
+    program::replace(&place, &files, &version)?;
     Ok(Some(News::Renewed(version)))
 }
 
@@ -230,6 +220,7 @@ mod tests {
         for (name, content) in files {
             let mut head = [0u8; 512];
             head[..name.len()].copy_from_slice(name.as_bytes());
+            head[100..107].copy_from_slice(b"0000755");
             head[124..135].copy_from_slice(format!("{:011o}", content.len()).as_bytes());
             tape.extend(head);
             tape.extend(*content);
@@ -241,11 +232,15 @@ mod tests {
 
     #[test]
     fn files_in_a_tape() {
-        let tape = tape(&[("a", &[1; 700]), ("yx", b"program"), ("z", b"")]);
-        assert_eq!(file_in(&tape, "yx").as_deref(), Some(&b"program"[..]));
-        assert_eq!(file_in(&tape, "a"), Some(vec![1; 700]));
-        assert_eq!(file_in(&tape, "nothing"), None);
-        assert_eq!(file_in(&tape[..1300], "yx"), None);
+        let tape = tape(&[("a", &[1; 700]), ("./yx", b"program"), ("z/", b"")]);
+        let files = files_in(&tape).unwrap();
+        let names: Vec<_> = files.iter().map(|file| file.name.as_str()).collect();
+        assert_eq!(names, ["a", "yx", "z/"]);
+        assert_eq!(files[0].content, [1; 700]);
+        assert_eq!(files[1].content, b"program");
+        assert_eq!(files[1].rights, 0o755);
+        assert!(files_in(&tape[..1300]).is_none());
+        assert!(files_in(&tape[..1900]).is_none());
     }
 
     #[test]

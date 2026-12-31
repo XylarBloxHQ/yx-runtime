@@ -3,9 +3,9 @@ use std::io::Write;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use crate::gl::{c, library, symbol};
-use crate::objects::{self, Obj};
+use crate::library::{c, library, symbol};
 use crate::util::*;
+use crate::windows::objects::{self, Obj};
 use crate::{apis, sys};
 
 const NOT_FOUND: u32 = 0x8007_0490;
