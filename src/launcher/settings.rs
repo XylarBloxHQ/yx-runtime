@@ -3,8 +3,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use super::desk;
+use super::tune::Mode;
 use crate::mac::foundation::home;
-use crate::mac::net::write_private;
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub enum Rate {
@@ -38,8 +38,11 @@ impl fmt::Display for Rate {
 
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Settings {
+    pub mode: Option<Mode>,
+    pub far_view: bool,
     pub opengl: bool,
     pub rate: Rate,
+    pub near_servers: bool,
     pub links: bool,
     pub links_before: Option<String>,
 }
@@ -60,22 +63,36 @@ impl Settings {
                 .find(|(name, _)| name.trim() == key)
                 .map(|(_, value)| value.trim().to_string())
         };
+        let is = |key: &str, word: &str| get(key).is_some_and(|v| v.eq_ignore_ascii_case(word));
         Settings {
-            opengl: get("graphics").is_some_and(|value| value.eq_ignore_ascii_case("opengl")),
+            mode: get("mode").and_then(|word| Mode::read(&word)),
+            far_view: is("view", "far"),
+            near_servers: is("servers", "near"),
+            opengl: is("graphics", "opengl"),
             rate: get("fps").map_or(Rate::Unlimited, |value| Rate::read(&value)),
-            links: get("links").as_deref() == Some("on"),
+            links: is("links", "on"),
             links_before: get("links-before").filter(|value| !value.is_empty()),
         }
     }
 
     fn text(&self) -> String {
+        let mode = self.mode.map_or("own", Mode::word);
+        let view = if self.far_view { "far" } else { "short" };
         let graphics = if self.opengl { "opengl" } else { "metal" };
+        let servers = if self.near_servers { "near" } else { "any" };
         let links = if self.links { "on" } else { "off" };
         [
+            "# quality, balanced, fps, or own: what you set in Roblox's menu".into(),
+            format!("mode = {mode}"),
+            "# far or short: how far you see with mode = fps".into(),
+            format!("view = {view}"),
             "# metal or opengl".into(),
             format!("graphics = {graphics}"),
             "# unlimited, screen (as many pictures as it shows) or a number".into(),
             format!("fps = {}", self.rate),
+            "# near: when Roblox picks a server far away, yx asks it for closer ones; or any"
+                .into(),
+            format!("servers = {servers}"),
             "# on: yx opens the Play links of Roblox's website".into(),
             format!("links = {links}"),
             format!(
@@ -120,21 +137,6 @@ pub fn roblox_files() -> PathBuf {
     new
 }
 
-pub fn lift_frame_limit(file: PathBuf) {
-    let Ok(text) = fs::read_to_string(&file) else {
-        return;
-    };
-    let changed = text.replace(
-        r#"<int name="FramerateCap">240</int>"#,
-        r#"<int name="FramerateCap">9999</int>"#,
-    );
-    if changed != text {
-        if let Err(error) = write_private(&file, changed.as_bytes(), false) {
-            eprintln!("yx: {}: {error}", file.display());
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,6 +144,9 @@ mod tests {
     #[test]
     fn settings_survive_the_file() {
         let settings = Settings {
+            mode: Some(Mode::Fps),
+            far_view: true,
+            near_servers: true,
             opengl: true,
             rate: Rate::Most(144),
             links: true,
@@ -171,22 +176,5 @@ mod tests {
         ] {
             assert_eq!(Settings::read(&format!("fps = {text}")).rate, rate);
         }
-    }
-
-    #[test]
-    fn only_the_highest_limit_is_lifted() {
-        let folder = std::env::temp_dir().join(format!("yx-cap-{}", std::process::id()));
-        let file = folder.join("x.xml");
-        let line = |fps: u32| format!("<a>\n\t<int name=\"FramerateCap\">{fps}</int>\n</a>");
-        lift_frame_limit(file.clone());
-        assert!(!file.exists());
-
-        fs::create_dir(&folder).unwrap();
-        for (before, after) in [(240, 9999), (120, 120), (9999, 9999)] {
-            fs::write(&file, line(before)).unwrap();
-            lift_frame_limit(file.clone());
-            assert_eq!(fs::read_to_string(&file).unwrap(), line(after));
-        }
-        fs::remove_dir_all(folder).unwrap();
     }
 }

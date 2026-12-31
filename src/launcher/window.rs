@@ -5,7 +5,8 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 
 use super::board::{Act, Board, View};
-use super::settings::Rate;
+use super::settings::{Rate, Settings};
+use super::tune::Mode;
 use super::wall::{Mood, Wall, STEP};
 use crate::mac::appkit::ui::{self, Cursor, Raw, Wish};
 use crate::mac::appkit::{event, wl};
@@ -15,9 +16,11 @@ use crate::mac::graphics::{Point, Rect};
 
 const WINDOW: usize = 1;
 const WIDTH: f64 = 720.0;
-const HEIGHT: f64 = 430.0;
+const HEIGHT: f64 = 580.0;
 const PANEL_X: f64 = 410.0;
 const PANEL_WIDTH: f64 = 270.0;
+const SECOND_BAR: f64 = 44.0;
+const TEXT_BELOW_THE_BLOCKS: f64 = 484.0;
 
 const SECONDS_UNTIL_REST: f64 = 20.0;
 const FRAME_TIME: f64 = 0.0075;
@@ -53,25 +56,62 @@ extern "C" {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Spot {
     Play,
+    Quality,
+    Balanced,
+    Fps,
+    FarView,
+    ShortView,
     Metal,
     OpenGl,
     Unlimited,
     Limited,
+    AnyServer,
+    NearServer,
     Links,
     Close,
 }
 
-const SPOTS: [Spot; 7] = [
-    Spot::Play,
-    Spot::Metal,
-    Spot::OpenGl,
-    Spot::Unlimited,
-    Spot::Limited,
-    Spot::Links,
-    Spot::Close,
+const MODES: [Spot; 3] = [Spot::Quality, Spot::Balanced, Spot::Fps];
+const VIEWS: [Spot; 2] = [Spot::FarView, Spot::ShortView];
+const ROWS: [(&str, [Spot; 2]); 3] = [
+    ("Graphics", [Spot::Metal, Spot::OpenGl]),
+    ("Frame rate", [Spot::Unlimited, Spot::Limited]),
+    ("Servers", [Spot::AnyServer, Spot::NearServer]),
+];
+const GROUPS: [&[Spot]; 7] = [
+    &[Spot::Play],
+    &MODES,
+    &VIEWS,
+    &ROWS[0].1,
+    &ROWS[1].1,
+    &ROWS[2].1,
+    &[Spot::Links],
 ];
 
-const TAB_ORDER: [Spot; 4] = [Spot::Play, Spot::Metal, Spot::Unlimited, Spot::Links];
+fn mode_of(spot: Spot) -> Option<Mode> {
+    match spot {
+        Spot::Quality => Some(Mode::Quality),
+        Spot::Balanced => Some(Mode::Balanced),
+        Spot::Fps => Some(Mode::Fps),
+        _ => None,
+    }
+}
+
+fn chosen(spot: Spot, settings: &Settings) -> bool {
+    match spot {
+        Spot::Quality | Spot::Balanced | Spot::Fps => settings.mode == mode_of(spot),
+        Spot::FarView => settings.far_view,
+        Spot::ShortView => !settings.far_view,
+        Spot::Metal => !settings.opengl,
+        Spot::OpenGl => settings.opengl,
+        Spot::Unlimited => settings.rate == Rate::Unlimited,
+        Spot::Limited => settings.rate != Rate::Unlimited,
+        Spot::AnyServer => !settings.near_servers,
+        Spot::NearServer => settings.near_servers,
+        Spot::Links => settings.links,
+        Spot::Play | Spot::Close => false,
+    }
+}
 
 fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
     Rect { x, y, w, h }
@@ -93,10 +133,11 @@ struct Layout {
     x: f64,
     y: f64,
     right: f64,
+    open: f64,
 }
 
 impl Layout {
-    fn new(width: f64, height: f64) -> Layout {
+    fn new(width: f64, height: f64, open: f64) -> Layout {
         let on_grid = |v: f64| (v / STEP).floor() * STEP;
         let x = if width < WIDTH {
             width - WIDTH
@@ -108,6 +149,7 @@ impl Layout {
             x: on_grid(x),
             y: on_grid(y),
             right: width,
+            open,
         }
     }
 
@@ -115,24 +157,48 @@ impl Layout {
         self.x + PANEL_X
     }
 
+    fn below_the_bars(&self, y: f64) -> f64 {
+        self.y + y + SECOND_BAR * self.open
+    }
+
     fn row(&self, index: usize) -> f64 {
-        self.y + 250.0 + 42.0 * index as f64
+        self.below_the_bars(326.0 + 42.0 * index as f64)
+    }
+
+    fn bar(&self, spots: &[Spot]) -> Rect {
+        let y = if spots == VIEWS { 284.0 } else { 240.0 };
+        rect(self.panel(), self.y + y, PANEL_WIDTH, 36.0)
+    }
+
+    fn part(&self, spots: &[Spot], index: f64) -> Rect {
+        let bar = self.bar(spots);
+        let wide = bar.w / spots.len() as f64;
+        rect(bar.x + index * wide, bar.y, wide, bar.h)
     }
 
     fn place(&self, spot: Spot) -> Rect {
         let x = self.panel();
-        let option = |row, column: f64| {
-            let left = x + PANEL_WIDTH - 80.0 * (2.0 - column);
-            rect(left, self.row(row) + 6.0, 80.0, 30.0)
-        };
+        let index = |spots: &[Spot]| spots.iter().position(|other| *other == spot);
+        if let Some(index) = index(&MODES) {
+            return self.part(&MODES, index as f64);
+        }
+        if let Some(index) = index(&VIEWS) {
+            return if self.open > 0.9 {
+                self.part(&VIEWS, index as f64)
+            } else {
+                rect(x, self.y, 0.0, 0.0)
+            };
+        }
+        for (row, (_, options)) in ROWS.iter().enumerate() {
+            if let Some(column) = index(options) {
+                let left = x + PANEL_WIDTH - 80.0 * (2 - column) as f64;
+                return rect(left, self.row(row) + 6.0, 80.0, 30.0);
+            }
+        }
         match spot {
-            Spot::Play => rect(x, self.y + 174.0, PANEL_WIDTH, 52.0),
-            Spot::Metal => option(0, 0.0),
-            Spot::OpenGl => option(0, 1.0),
-            Spot::Unlimited => option(1, 0.0),
-            Spot::Limited => option(1, 1.0),
-            Spot::Links => rect(x, self.row(2), PANEL_WIDTH, 42.0),
+            Spot::Play => rect(x, self.y + 170.0, PANEL_WIDTH, 52.0),
             Spot::Close => rect(self.right - 44.0, 12.0, 32.0, 32.0),
+            _ => rect(x, self.row(ROWS.len()), PANEL_WIDTH, 42.0),
         }
     }
 
@@ -140,13 +206,52 @@ impl Layout {
         let row = self.place(Spot::Links);
         rect(row.x + row.w - 44.0, row.y + 9.0, 44.0, 24.0)
     }
+
+    fn spot(&self, x: f64, y: f64) -> Option<Spot> {
+        GROUPS
+            .into_iter()
+            .flatten()
+            .chain(&[Spot::Close])
+            .copied()
+            .find(|spot| contains(self.place(*spot), x, y))
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Bars {
+    lit: f64,
+    mode: f64,
+    open: f64,
+    view: f64,
+}
+
+impl Bars {
+    fn goal(settings: &Settings, now: &Bars) -> Bars {
+        let index = |spots: &[Spot]| spots.iter().position(|spot| chosen(*spot, settings));
+        let mode = index(&MODES).map(|index| index as f64);
+        Bars {
+            lit: mode.is_some() as u32 as f64,
+            mode: mode.unwrap_or(now.mode),
+            open: (settings.mode == Some(Mode::Fps)) as u32 as f64,
+            view: index(&VIEWS).unwrap_or(0) as f64,
+        }
+    }
+
+    fn values(&mut self) -> [&mut f64; 4] {
+        [
+            &mut self.lit,
+            &mut self.mode,
+            &mut self.open,
+            &mut self.view,
+        ]
+    }
 }
 
 struct Window {
     board: &'static Board,
     hovered: Option<Spot>,
     pressed: Option<Spot>,
-    focused: Option<Spot>,
+    focused: Option<usize>,
     mouse: Option<(f64, f64)>,
     last_input: f64,
 
@@ -155,6 +260,8 @@ struct Window {
     pace: f64,
     push: f64,
     turn: f64,
+    bars: Bars,
+    sliding: bool,
     last_frame: f64,
 
     dirty: bool,
@@ -166,6 +273,7 @@ struct Window {
 impl Window {
     fn new(board: &'static Board) -> Window {
         let now = ui::now();
+        let bars = Bars::goal(&board.settings(), &Bars::default());
         Window {
             board,
             hovered: None,
@@ -178,6 +286,8 @@ impl Window {
             pace: 1.0,
             push: 0.0,
             turn: 0.0,
+            bars,
+            sliding: false,
             last_frame: now,
             dirty: true,
             pixels: vec![],
@@ -199,10 +309,33 @@ impl Window {
         !self.still && (quiet < SECONDS_UNTIL_REST + 2.0 || self.busy())
     }
 
+    fn layout(&self, width: f64, height: f64) -> Layout {
+        Layout::new(width, height, self.bars.open)
+    }
+
+    fn slide(&mut self, passed: f64) {
+        let mut goal = Bars::goal(&self.board.settings(), &self.bars);
+        if self.bars.lit < 0.01 {
+            self.bars.mode = goal.mode;
+        }
+        self.sliding = false;
+        for (value, goal) in self.bars.values().into_iter().zip(goal.values()) {
+            *value += (*goal - *value) * (1.0 - (-passed * 14.0).exp());
+            if self.still || (*goal - *value).abs() < 0.004 {
+                *value = *goal;
+            } else {
+                self.sliding = true;
+            }
+        }
+    }
+
     fn animate(&mut self, width: f64, height: f64) {
         let now = ui::now();
         let passed = (now - self.last_frame).clamp(0.0, 0.05);
         self.last_frame = now;
+        let sliding = self.sliding;
+        self.slide(passed);
+        self.dirty |= sliding || self.sliding;
         if self.still {
             self.mood.time = 9.0;
             return;
@@ -224,11 +357,12 @@ impl Window {
         approach(&mut mood.y, y, 5.0);
 
         let play = Some(Spot::Play);
+        let focused = self.focused.map(|group| GROUPS[group][0]);
         let open = if busy {
             0.75
         } else if self.pressed == play {
             -0.08
-        } else if self.hovered == play || self.focused == play {
+        } else if self.hovered == play || focused == play {
             0.5
         } else {
             0.0
@@ -257,7 +391,8 @@ impl Window {
         };
 
         let (width, height) = (wide as f64 / scale, high as f64 / scale);
-        let layout = Layout::new(width, height);
+        self.animate(width, height);
+        let layout = self.layout(width, height);
         let columns = (width / STEP).ceil() as usize;
         let rows = (height / STEP).ceil() as usize;
         if (self.wall.width, self.wall.height) != (columns, rows) {
@@ -267,7 +402,6 @@ impl Window {
         let mut pixels = std::mem::take(&mut self.pixels);
         let count = (wide * high) as usize;
         let redraw = self.dirty || pixels.len() != count;
-        self.animate(width, height);
         if redraw {
             pixels.clear();
             pixels.resize(count, grey(BACK[0]));
@@ -284,14 +418,14 @@ impl Window {
     fn draw_wall(&mut self, pixels: &mut [u32], size: (usize, usize), scale: f64, layout: &Layout) {
         let (left, top) = ((layout.x / STEP) as i32, (layout.y / STEP) as i32);
         let columns = self.wall.width;
-        let heap = (left as f64 + 40.0, top as f64 + 45.0);
+        let heap = (left as f64 + 40.0, top as f64 + 48.0);
         self.wall.draw(&self.mood, heap, 13.0);
 
         let share: Vec<f64> = (0..columns)
             .map(|column| ((layout.panel() / STEP - 2.0 - column as f64) / 12.0).clamp(0.0, 1.0))
             .collect();
         for (i, lamp) in self.wall.lamps.iter_mut().enumerate() {
-            let share = share[i % columns];
+            let share = share[i % columns] * above_the_text(i / columns, top);
             if share == 0.0 {
                 *lamp = 0.0;
                 continue;
@@ -309,7 +443,7 @@ impl Window {
             .name(left as f64 + 83.5, top as f64 + 5.5, 11.0, written);
         if let View::Busy(_, Some(part)) = self.board.look().0 {
             let percent = format!("{}%", (part * 100.0) as u32);
-            self.wall.write(left + 6, top + 73, &percent);
+            self.wall.write(left + 6, top + 84, &percent);
         }
 
         let step = STEP * scale;
@@ -319,13 +453,14 @@ impl Window {
                 continue;
             }
             let (column, row) = (i % columns, i / columns);
+            let share = share[column] * above_the_text(row, top);
             let first = *lit == 255;
             *lit = level;
-            if first && level == 0 && share[column] == 0.0 {
+            if first && level == 0 && share == 0.0 {
                 continue;
             }
             let power = level as f64 / 200.0;
-            let light = 0.13 * share[column] + 0.87 * power.powf(0.58);
+            let light = 0.13 * share + 0.87 * power.powf(0.58);
             let radius = (0.15 + 0.34 * power.sqrt()) * step;
             draw_lamp(pixels, size, (column, row), step, radius, light);
         }
@@ -336,7 +471,9 @@ impl Window {
         let (view, note) = self.board.look();
         self.draw_note(&mut pen, layout, &view, &note);
         self.draw_button(&mut pen, layout.place(Spot::Play), &view);
+        self.draw_modes(&mut pen, layout);
         self.draw_options(&mut pen, layout);
+        self.draw_hardware(&mut pen, layout);
         self.draw_close(&mut pen, layout.place(Spot::Close));
         self.draw_focus(&mut pen, layout);
     }
@@ -393,46 +530,112 @@ impl Window {
         pen.text(x, y, 0.5, 17.0, true, label, BACK);
     }
 
+    fn draw_bar(&self, pen: &mut Pen, layout: &Layout, spots: &[Spot], at: f64, lit: f64) {
+        let settings = self.board.settings();
+        pen.fill(layout.bar(spots), 18.0, DARK);
+        let pill = grown(layout.part(spots, at), -3.0);
+        pen.fill(pill, 15.0, mix(DARK, FULL, 0.2 * lit));
+        for (index, spot) in spots.iter().enumerate() {
+            let label = match spot {
+                Spot::Quality => "Quality",
+                Spot::Balanced => "Balanced",
+                Spot::Fps => "Max FPS",
+                Spot::FarView => "Keep max distance",
+                _ => "Scale it down",
+            };
+            let chosen = chosen(*spot, &settings);
+            let bright = chosen || self.hovered == Some(*spot);
+            let place = layout.part(spots, index as f64);
+            let color = if bright { FULL } else { SOFT };
+            let middle = place.x + place.w / 2.0;
+            pen.text(middle, place.y + 23.0, 0.5, 13.0, chosen, label, color);
+        }
+    }
+
+    fn draw_modes(&self, pen: &mut Pen, layout: &Layout) {
+        let bars = &self.bars;
+        self.draw_bar(pen, layout, &MODES, bars.mode, bars.lit);
+        if bars.open > 0.0 {
+            let state = pen.state.clone();
+            let bar = layout.bar(&VIEWS);
+            pen.clip(&Path::rect(rect(bar.x, bar.y, bar.w, bar.h * bars.open)));
+            self.draw_bar(pen, layout, &VIEWS, bars.view, 1.0);
+            pen.state = state;
+        }
+
+        let mode = self.board.settings().mode;
+        let about = match (mode, self.board.tuning(), self.board.hardware()) {
+            (Some(mode), Some(tuning), Some(hardware)) => tuning.about(mode, hardware),
+            (Some(_), _, _) => ["Reading your hardware".into(), String::new()],
+            _ => [
+                "Your settings from Roblox's own menu count".into(),
+                "until you pick one of these".into(),
+            ],
+        };
+        for (line, y) in about.iter().zip([297.0, 314.0]) {
+            let y = layout.below_the_bars(y);
+            pen.text(layout.panel() + 4.0, y, 0.0, 12.0, false, line, SOFT);
+        }
+    }
+
     fn draw_options(&self, pen: &mut Pen, layout: &Layout) {
         let settings = self.board.settings();
         let x = layout.panel();
-        let labels = ["Graphics", "Frame rate", "Open Play links from the website"];
-        for (i, label) in labels.iter().enumerate() {
-            let y = layout.row(i);
-            if i > 0 {
-                pen.fill(rect(x, y, PANEL_WIDTH, 1.0), 0.0, LINE);
-            }
-            pen.text(x, y + 26.0, 0.0, 14.0, false, label, TEXT);
-        }
-
-        let unlimited = settings.rate == Rate::Unlimited;
         let limit = match settings.rate {
             Rate::Most(fps) => fps.to_string(),
             _ => "Screen".into(),
         };
-        for (spot, chosen, label) in [
-            (Spot::Metal, !settings.opengl, "Metal"),
-            (Spot::OpenGl, settings.opengl, "OpenGL"),
-            (Spot::Unlimited, unlimited, "Unlimited"),
-            (Spot::Limited, !unlimited, &limit),
-        ] {
+        let labels = ROWS.iter().map(|(label, _)| *label);
+        for (i, label) in labels
+            .chain(["Open Play links from the website"])
+            .enumerate()
+        {
+            let y = layout.row(i);
+            pen.fill(rect(x, y, PANEL_WIDTH, 1.0), 0.0, LINE);
+            pen.text(x, y + 26.0, 0.0, 14.0, false, label, TEXT);
+        }
+        for spot in ROWS.iter().flat_map(|(_, options)| *options) {
+            let label = match spot {
+                Spot::Metal => "Metal",
+                Spot::OpenGl => "OpenGL",
+                Spot::Unlimited => "Unlimited",
+                Spot::Limited => &limit,
+                Spot::AnyServer => "Any",
+                _ => "Near",
+            };
             let place = layout.place(spot);
+            let chosen = chosen(spot, &settings);
             if chosen {
                 pen.fill(place, 15.0, LINE);
             }
-            let color = if chosen || self.hovered == Some(spot) {
-                FULL
-            } else {
-                SOFT
-            };
+            let bright = chosen || self.hovered == Some(spot);
+            let color = if bright { FULL } else { SOFT };
             let middle = place.x + place.w / 2.0;
             pen.text(middle, place.y + 20.0, 0.5, 13.0, chosen, label, color);
         }
         self.draw_switch(pen, layout.switch(), settings.links);
 
-        let notice = "Independent. Not made or endorsed by Roblox.";
         let color = mix(SOFT, BACK, 0.3);
-        pen.text(x, layout.y + 402.0, 0.0, 11.0, false, notice, color);
+        let notices = [
+            "Independent. Not made or endorsed by Roblox.",
+            "Made by yx and no one else",
+        ];
+        for (notice, y) in notices.into_iter().zip([553.0, 568.0]) {
+            pen.text(x, layout.y + y, 0.0, 11.0, false, notice, color);
+        }
+    }
+
+    fn draw_hardware(&self, pen: &mut Pen, layout: &Layout) {
+        let Some(hardware) = self.board.hardware() else {
+            return;
+        };
+        let x = layout.x + 200.0;
+        for (i, line) in hardware.lines().iter().enumerate() {
+            let y = layout.y + TEXT_BELOW_THE_BLOCKS + 24.0 + 19.0 * i as f64;
+            let first = i == 0;
+            let color = if first { TEXT } else { SOFT };
+            pen.text(x, y, 0.5, 13.0, first, line, color);
+        }
     }
 
     fn draw_switch(&self, pen: &mut Pen, place: Rect, on: bool) {
@@ -469,16 +672,15 @@ impl Window {
     }
 
     fn draw_focus(&self, pen: &mut Pen, layout: &Layout) {
-        let Some(spot) = self.focused else { return };
-        let pair = |first| {
-            let place = layout.place(first);
-            rect(place.x, place.y, 2.0 * place.w, place.h)
+        let Some(group) = self.focused.map(|group| GROUPS[group]) else {
+            return;
         };
-        let place = match spot {
-            Spot::Metal | Spot::OpenGl => pair(Spot::Metal),
-            Spot::Unlimited | Spot::Limited => pair(Spot::Unlimited),
-            Spot::Links => layout.switch(),
-            Spot::Play | Spot::Close => layout.place(spot),
+        let place = match group {
+            [Spot::Links] => layout.switch(),
+            _ => {
+                let first = layout.place(group[0]);
+                rect(first.x, first.y, first.w * group.len() as f64, first.h)
+            }
         };
         pen.ring(grown(place, 4.0), place.h / 2.0 + 4.0, 1.5, FULL);
     }
@@ -515,10 +717,7 @@ impl Window {
                 let window = ui.win(WINDOW)?;
                 Some((window.w as f64, window.h as f64))
             })?;
-            let layout = Layout::new(width, height);
-            SPOTS
-                .into_iter()
-                .find(|spot| contains(layout.place(*spot), x, y))
+            self.layout(width, height).spot(x, y)
         });
         if spot != self.hovered {
             self.hovered = spot;
@@ -555,47 +754,65 @@ impl Window {
     fn press(&mut self, code: u16, shift: bool) {
         self.last_input = ui::now();
         match code {
-            key::RETURN | key::ENTER | key::SPACE => self.activate(self.other_choice()),
+            key::RETURN | key::ENTER | key::SPACE => self.activate(self.after_the_chosen()),
             key::ESCAPE => std::process::exit(0),
             key::TAB => self.move_focus(shift),
             key::UP => self.move_focus(true),
             key::DOWN => self.move_focus(false),
-            key::LEFT => match self.focused {
-                Some(spot @ (Spot::Metal | Spot::Unlimited)) => self.activate(spot),
-                _ => {}
-            },
-            key::RIGHT => match self.focused {
-                Some(Spot::Metal) => self.activate(Spot::OpenGl),
-                Some(Spot::Unlimited) => self.activate(Spot::Limited),
-                _ => {}
-            },
+            key::LEFT => self.step(-1),
+            key::RIGHT => self.step(1),
             _ => {}
         }
     }
 
-    fn other_choice(&self) -> Spot {
+    fn group(&self) -> &'static [Spot] {
+        GROUPS[self.focused.unwrap_or(0)]
+    }
+
+    fn chosen_in(&self, group: &[Spot]) -> Option<usize> {
         let settings = self.board.settings();
-        match self.focused.unwrap_or(Spot::Play) {
-            Spot::Metal | Spot::OpenGl if settings.opengl => Spot::Metal,
-            Spot::Metal | Spot::OpenGl => Spot::OpenGl,
-            Spot::Unlimited | Spot::Limited if settings.rate == Rate::Unlimited => Spot::Limited,
-            Spot::Unlimited | Spot::Limited => Spot::Unlimited,
-            spot => spot,
+        group.iter().position(|spot| chosen(*spot, &settings))
+    }
+
+    fn after_the_chosen(&self) -> Spot {
+        let group = self.group();
+        match self.chosen_in(group) {
+            Some(index) if group == MODES && index + 1 == group.len() => group[index],
+            Some(index) => group[(index + 1) % group.len()],
+            None => group[0],
+        }
+    }
+
+    fn step(&mut self, by: isize) {
+        let group = self.group();
+        if group.len() < 2 {
+            return;
+        }
+        let next = match self.chosen_in(group) {
+            Some(index) => index.checked_add_signed(by),
+            None => Some(0),
+        };
+        if let Some(spot) = next.and_then(|index| group.get(index)) {
+            self.activate(*spot);
         }
     }
 
     fn move_focus(&mut self, back: bool) {
-        let count = TAB_ORDER.len();
-        let now = TAB_ORDER
-            .iter()
-            .position(|spot| Some(*spot) == self.focused);
-        let next = match now {
-            None if back => count - 1,
-            None => 0,
-            Some(i) if back => (i + count - 1) % count,
-            Some(i) => (i + 1) % count,
-        };
-        self.focused = Some(TAB_ORDER[next]);
+        let count = GROUPS.len();
+        let mut next = self.focused;
+        loop {
+            next = Some(match next {
+                None if back => count - 1,
+                None => 0,
+                Some(i) if back => (i + count - 1) % count,
+                Some(i) => (i + 1) % count,
+            });
+            let hidden = self.board.settings().mode != Some(Mode::Fps);
+            if !(hidden && next.is_some_and(|group| GROUPS[group] == VIEWS)) {
+                break;
+            }
+        }
+        self.focused = next;
         self.dirty = true;
     }
 
@@ -604,21 +821,32 @@ impl Window {
             return;
         }
         let settings = self.board.settings();
-        match spot {
-            Spot::Play => self.board.act(Act::Play),
-            Spot::Metal => self.board.act(Act::OpenGl(false)),
-            Spot::OpenGl => self.board.act(Act::OpenGl(true)),
-            Spot::Unlimited => self.board.act(Act::Rate(Rate::Unlimited)),
-            Spot::Limited => {
-                if settings.rate == Rate::Unlimited {
-                    self.board.act(Act::Rate(Rate::Screen));
-                }
+        let act = match spot {
+            Spot::Play => Act::Play,
+            Spot::Quality | Spot::Balanced | Spot::Fps => {
+                let mode = mode_of(spot);
+                Act::Mode(mode.filter(|_| settings.mode != mode))
             }
-            Spot::Links => self.board.act(Act::Links(!settings.links)),
+            Spot::FarView => Act::FarView(true),
+            Spot::ShortView => Act::FarView(false),
+            Spot::Metal => Act::OpenGl(false),
+            Spot::OpenGl => Act::OpenGl(true),
+            Spot::Unlimited => Act::Rate(Rate::Unlimited),
+            Spot::Limited if settings.rate == Rate::Unlimited => Act::Rate(Rate::Screen),
+            Spot::Limited => return,
+            Spot::AnyServer => Act::NearServers(false),
+            Spot::NearServer => Act::NearServers(true),
+            Spot::Links => Act::Links(!settings.links),
             Spot::Close => std::process::exit(0),
-        }
+        };
+        self.board.act(act);
         self.dirty = true;
     }
+}
+
+fn above_the_text(row: usize, top: i32) -> f64 {
+    let y = (row as i32 - top) as f64 * STEP;
+    ((TEXT_BELOW_THE_BLOCKS - y) / 60.0).clamp(0.0, 1.0)
 }
 
 fn draw_lamp(

@@ -55,21 +55,21 @@ unsafe extern "C" fn report(_: u32, _: u32, d: usize, _: usize) -> u32 {
     0
 }
 
-unsafe fn open() -> Option<Gpu> {
-    let no = |why: &str| {
-        eprintln!("yx: Metal: {why}");
-        None::<Gpu>
-    };
+const SHARED: u32 = 1;
+const OWN: u32 = 2;
+
+fn there(list: &[vk::ExtensionProperties], name: &str) -> bool {
+    unsafe { list.iter().any(|e| astr(e.name.as_ptr()) == name) }
+}
+
+unsafe fn instance(check: bool) -> Result<usize, String> {
     if !vk::load() {
-        return no("no Vulkan driver");
+        return Err("no Vulkan driver".into());
     }
-    let check = std::env::var_os("YX_VK_CHECK").is_some_and(|v| v != "0");
     let mut number = 0;
     vk::EnumerateInstanceExtensionProperties(0, &mut number, std::ptr::null_mut());
     let mut extension_properties = vec![vk::ExtensionProperties::default(); number as usize];
     vk::EnumerateInstanceExtensionProperties(0, &mut number, extension_properties.as_mut_ptr());
-    let there =
-        |l: &[vk::ExtensionProperties], n: &str| l.iter().any(|e| astr(e.name.as_ptr()) == n);
     let mut names = vec![];
     let newer = there(&extension_properties, "VK_KHR_surface_maintenance1");
     for e in [
@@ -105,7 +105,7 @@ unsafe fn open() -> Option<Gpu> {
     };
     let result = vk::CreateInstance(&i, 0, &mut inst);
     if result != 0 {
-        return no(&format!("Vulkan does not start ({result})"));
+        return Err(format!("Vulkan does not start ({result})"));
     }
     vk::load_instance(inst);
     if check {
@@ -122,6 +122,10 @@ unsafe fn open() -> Option<Gpu> {
             &mut h,
         );
     }
+    Ok(inst)
+}
+
+unsafe fn usable_cards(inst: usize) -> Vec<(usize, vk::PhysicalDeviceProperties)> {
     let mut n = 0;
     vk::EnumeratePhysicalDevices(inst, &mut n, std::ptr::null_mut());
     let mut cards = vec![0; n as usize];
@@ -130,21 +134,38 @@ unsafe fn open() -> Option<Gpu> {
     let soft = std::env::var_os("YX_VK_SOFT").is_some();
     let mut good: Vec<_> = cards
         .into_iter()
-        .filter_map(|p| {
-            let mut physical_device_properties2 = vk::PhysicalDeviceProperties2::default();
-            vk::GetPhysicalDeviceProperties2(p, &mut physical_device_properties2);
-            let physical_device_properties = physical_device_properties2.p;
-            (physical_device_properties.api >= 3 << 12 | 1 << 22
-                && (matches!(physical_device_properties.kind, 1 | 2) || soft))
-                .then_some((
-                    physical_device_properties.kind != 2,
-                    p,
-                    physical_device_properties,
-                ))
+        .map(|card| {
+            let mut properties = vk::PhysicalDeviceProperties2::default();
+            vk::GetPhysicalDeviceProperties2(card, &mut properties);
+            (card, properties.p)
         })
+        .filter(|(_, card)| card.api >= 3 << 12 | 1 << 22)
+        .filter(|(_, card)| matches!(card.kind, SHARED | OWN) || soft)
         .collect();
-    good.sort_by_key(|g| g.0);
-    'card: for (_, phys, physical_device_properties) in good {
+    good.sort_by_key(|(_, card)| card.kind != OWN);
+    good
+}
+
+fn own_memory(memory: &vk::PhysicalDeviceMemoryProperties) -> u64 {
+    memory.heaps[..memory.heap_count as usize]
+        .iter()
+        .filter(|heap| heap.flags & 1 != 0)
+        .map(|heap| heap.size)
+        .max()
+        .unwrap_or(0)
+}
+
+unsafe fn open() -> Option<Gpu> {
+    let no = |why: &str| {
+        eprintln!("yx: Metal: {why}");
+        None::<Gpu>
+    };
+    let check = std::env::var_os("YX_VK_CHECK").is_some_and(|v| v != "0");
+    let inst = match instance(check) {
+        Ok(inst) => inst,
+        Err(why) => return no(&why),
+    };
+    'card: for (phys, physical_device_properties) in usable_cards(inst) {
         let mut n = 0;
         vk::EnumerateDeviceExtensionProperties(phys, 0, &mut n, std::ptr::null_mut());
         let mut list = vec![vk::ExtensionProperties::default(); n as usize];
@@ -294,12 +315,7 @@ unsafe fn open() -> Option<Gpu> {
         let mut m = vk::PhysicalDeviceMemoryProperties2::default();
         vk::GetPhysicalDeviceMemoryProperties2(phys, &mut m);
         let m = m.p;
-        let vram = m.heaps[..m.heap_count as usize]
-            .iter()
-            .filter(|h| h.flags & 1 != 0)
-            .map(|h| h.size)
-            .max()
-            .unwrap_or(0);
+        let vram = own_memory(&m);
 
         let types = |sets: &[(u32, u32, u64)]| {
             let mut v: Vec<u32> = vec![];
@@ -447,6 +463,27 @@ fn c_string(s: &str) -> usize {
 
 pub fn card_name() -> Option<String> {
     unsafe { open().map(|gpu| gpu.name) }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Card {
+    pub name: String,
+    pub shares_memory: bool,
+    pub memory: u64,
+}
+
+pub fn card() -> Option<Card> {
+    unsafe {
+        let inst = instance(false).ok()?;
+        let (card, properties) = usable_cards(inst).into_iter().next()?;
+        let mut memory = vk::PhysicalDeviceMemoryProperties2::default();
+        vk::GetPhysicalDeviceMemoryProperties2(card, &mut memory);
+        Some(Card {
+            name: astr(properties.name.as_ptr()),
+            shares_memory: properties.kind != OWN,
+            memory: own_memory(&memory.p),
+        })
+    }
 }
 
 static OBJECT: AtomicUsize = AtomicUsize::new(0);

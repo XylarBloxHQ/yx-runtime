@@ -1,6 +1,7 @@
 pub mod air;
 pub mod appkit;
 pub mod audio;
+mod boost;
 pub mod cxx;
 pub mod dispatch;
 mod ext;
@@ -1148,6 +1149,7 @@ fn run_here(args: &[String]) -> ! {
     let path = program(Path::new(&args[0])).unwrap_or_else(|e| fail(e));
     unsafe {
         appkit::door::prepare();
+        boost::start();
         system::thread_start();
         boot();
         posix::write_whole_lines();

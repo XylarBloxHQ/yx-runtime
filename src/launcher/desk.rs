@@ -1,7 +1,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::art;
+
 const ENTRY: &str = "yx.desktop";
+const ICON_SIZES: [i32; 4] = [32, 48, 128, 256];
 const KINDS: [&str; 2] = ["x-scheme-handler/roblox-player", "x-scheme-handler/roblox"];
 
 fn folder(var: &str, usual: &str) -> PathBuf {
@@ -75,20 +78,40 @@ pub fn in_menu() -> bool {
     data().join("applications").join(ENTRY).exists()
 }
 
-pub fn menu(links: bool, icon: &[u8]) -> std::io::Result<()> {
+fn icons(data: &Path) -> std::io::Result<()> {
+    let icons = data.join("icons/hicolor");
+    let mut new = put(
+        &icons.join("scalable/apps/yx.svg"),
+        art::vector_icon().as_bytes(),
+    )?;
+    for size in ICON_SIZES {
+        let file = icons.join(format!("{size}x{size}/apps/yx.png"));
+        new |= put(&file, &art::icon(size))?;
+    }
+    if new && icons.join("icon-theme.cache").exists() {
+        run("gtk-update-icon-cache", &["-qtf".as_ref(), &icons]);
+    }
+    Ok(())
+}
+
+fn run(program: &str, arguments: &[&Path]) {
+    std::process::Command::new(program)
+        .args(arguments)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .ok();
+}
+
+pub fn menu(links: bool) -> std::io::Result<()> {
     let data = data();
-    put(&data.join("icons/hicolor/256x256/apps/yx.png"), icon)?;
+    icons(&data)?;
     if put(
         &data.join("applications").join(ENTRY),
         entry(&program(), links).as_bytes(),
     )? {
-        std::process::Command::new("update-desktop-database")
-            .arg(data.join("applications"))
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .ok();
+        run("update-desktop-database", &[&data.join("applications")]);
     }
     Ok(())
 }
@@ -178,8 +201,8 @@ pub fn links_are_ours() -> bool {
     links_go_to().as_deref() == Some(ENTRY)
 }
 
-pub fn take_links(on: bool, before: Option<&str>, icon: &[u8]) -> std::io::Result<()> {
-    menu(on, icon)?;
+pub fn take_links(on: bool, before: Option<&str>) -> std::io::Result<()> {
+    menu(on)?;
     let path = config().join("mimeapps.list");
     let mut text = fs::read_to_string(&path).unwrap_or_default();
     for kind in KINDS {

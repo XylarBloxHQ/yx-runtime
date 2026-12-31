@@ -24,7 +24,7 @@ mod shader;
 mod stats;
 mod sync;
 
-pub use device::card_name;
+pub use device::{card, card_name, Card};
 
 pub fn list(v: &mut HashMap<&'static str, usize>) {
     device::list(v);

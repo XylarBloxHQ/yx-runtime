@@ -26,25 +26,7 @@ static SHOWN: Mutex<Vec<(String, u32)>> = Mutex::new(vec![]);
 
 fn here() -> bool {
     static H: OnceLock<bool> = OnceLock::new();
-    *H.get_or_init(|| {
-        Bus::session().is_ok_and(|mut bus| {
-            bus.running(AT.0)
-                || bus
-                    .call(
-                        (
-                            "org.freedesktop.DBus",
-                            "/org/freedesktop/DBus",
-                            "org.freedesktop.DBus",
-                        ),
-                        "ListActivatableNames",
-                        &[],
-                    )
-                    .is_ok_and(|r| {
-                        r.first()
-                            .is_some_and(|l| l.list().iter().any(|n| n.text() == AT.0))
-                    })
-        })
-    })
+    *H.get_or_init(|| Bus::session().is_ok_and(|mut bus| bus.offers(AT.0)))
 }
 
 struct Note {

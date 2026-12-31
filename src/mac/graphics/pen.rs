@@ -49,6 +49,11 @@ impl<'a> Pen<'a> {
         self.state.fill(self.canvas, &Path::rounded(rect, round));
     }
 
+    pub fn shape(&mut self, path: &Path, color: Rgba) {
+        self.state.fill = color;
+        self.state.fill(self.canvas, path);
+    }
+
     pub fn ring(&mut self, rect: Rect, round: f64, width: f64, color: Rgba) {
         self.state.stroke = color;
         self.state.width = width;

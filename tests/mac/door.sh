@@ -80,6 +80,19 @@ start_with_the_launcher() {
     quit
 }
 
+go_back_to_the_last_one() {
+    place=${roblox%/*}
+    cp -r "$roblox" "$place/.last"
+    : > "$roblox/Contents/MacOS/door"
+    sed -i 's/999\.0/999.1/' "$roblox/Contents/Info.plist"
+    HOME=$home XDG_DATA_HOME= XDG_CONFIG_HOME= XDG_CACHE_HOME= \
+        timeout 30 "$yx" roblox:x > "$work/back" 2>&1 || echo "going back ended with $?"
+    running || echo "the last Roblox does not run"
+    grep -q "Roblox 999.1 " "$place/.bad" || echo "the new Roblox is not marked"
+    [ ! -e "$place/.failed" ] || echo "the new Roblox is still there"
+    quit
+}
+
 fail() {
     bad=1
     echo "FAIL: $1"
@@ -94,6 +107,7 @@ start_screen
     open_links
     restart_from_another_program
     start_with_the_launcher
+    go_back_to_the_last_one
 } > "$work/problems" 2>&1
 
 cat > "$work/links-wanted" <<END

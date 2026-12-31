@@ -373,17 +373,25 @@ fn unescape(text: &str) -> Vec<u8> {
 
 impl Bus {
     pub fn session() -> Fallible<Bus> {
-        let a = std::env::var("DBUS_SESSION_BUS_ADDRESS")
+        let folder = std::env::var("XDG_RUNTIME_DIR").ok();
+        Bus::open(
+            "DBUS_SESSION_BUS_ADDRESS",
+            folder.map(|folder| format!("unix:path={folder}/bus")),
+        )
+    }
+
+    pub fn system() -> Fallible<Bus> {
+        let usual = "unix:path=/run/dbus/system_bus_socket";
+        Bus::open("DBUS_SYSTEM_BUS_ADDRESS", Some(usual.into()))
+    }
+
+    fn open(variable: &str, usual: Option<String>) -> Fallible<Bus> {
+        let a = std::env::var(variable)
             .ok()
             .filter(|a| !a.is_empty())
-            .or_else(|| {
-                Some(format!(
-                    "unix:path={}/bus",
-                    std::env::var("XDG_RUNTIME_DIR").ok()?
-                ))
-            })
-            .ok_or_else(|| lost("no session bus"))?;
-        let mut err = lost("no usable session bus");
+            .or(usual)
+            .ok_or_else(|| lost("no message bus"))?;
+        let mut err = lost("no usable message bus");
         for a in a.split(';').filter_map(|a| a.strip_prefix("unix:")) {
             for kv in a.split(',') {
                 let at = match kv.split_once('=') {
@@ -569,6 +577,16 @@ impl Bus {
     pub fn running(&mut self, name: &str) -> bool {
         self.call(BUS, "NameHasOwner", &[text_value(name)])
             .is_ok_and(|r| r.first().is_some_and(Val::flag))
+    }
+
+    pub fn offers(&mut self, name: &str) -> bool {
+        self.running(name)
+            || self
+                .call(BUS, "ListActivatableNames", &[])
+                .is_ok_and(|answer| {
+                    let names = answer.first().map_or(&[][..], Val::list);
+                    names.iter().any(|other| other.text() == name)
+                })
     }
 
     pub fn dark() -> Option<bool> {

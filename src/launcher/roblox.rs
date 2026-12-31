@@ -157,6 +157,14 @@ pub struct Place(pub PathBuf);
 
 const PACKED: &str = "RobloxPlayer.app";
 const APP: &str = "Roblox.app";
+const LAST: &str = ".last";
+const FAILED: &str = ".failed";
+const OPENED: &str = ".opened";
+const BAD: &str = ".bad";
+
+fn marked_bad(version: &str) -> String {
+    format!("Roblox {version} with yx {}", env!("CARGO_PKG_VERSION"))
+}
 
 impl Place {
     pub fn usual() -> Place {
@@ -174,6 +182,57 @@ impl Place {
     pub fn has(&self, latest: &Latest) -> bool {
         self.version()
             .is_some_and(|version| numbers(&version) >= numbers(&latest.version))
+            || self.read(BAD) == Some(marked_bad(&latest.version))
+    }
+
+    fn read(&self, name: &str) -> Option<String> {
+        fs::read_to_string(self.0.join(name)).ok()
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        if self.read(name).as_deref() != Some(text) {
+            if let Err(error) = fs::write(self.0.join(name), text) {
+                eprintln!("yx: {}: {error}", self.0.join(name).display());
+            }
+        }
+    }
+
+    pub fn opened(&self) {
+        let (last, failed) = (self.0.join(LAST), self.0.join(FAILED));
+        if let Some(bad) = version_of(&failed) {
+            eprintln!("yx: Roblox {bad} does not open with this yx, so the one before it stays");
+            self.write(BAD, &marked_bad(&bad));
+        }
+        self.write(OPENED, &self.version().unwrap_or_default());
+        fs::remove_dir_all(failed).ok();
+        fs::remove_dir_all(last).ok();
+    }
+
+    pub fn go_back(&self) -> Option<String> {
+        let (last, failed) = (self.0.join(LAST), self.0.join(FAILED));
+        let before = version_of(&last)?;
+        if self.read(OPENED) == self.version() {
+            return None;
+        }
+        fs::remove_dir_all(&failed).ok();
+        fs::rename(self.app(), &failed).ok()?;
+        fs::rename(&last, self.app()).ok()?;
+        Some(before)
+    }
+
+    pub fn undo_going_back(&self) {
+        let (last, failed) = (self.0.join(LAST), self.0.join(FAILED));
+        if failed.exists() && fs::rename(self.app(), last).is_ok() {
+            fs::rename(failed, self.app()).ok();
+        }
+    }
+
+    fn keep(&self, old: &Path) {
+        if version_of(old).is_some() && version_of(old) == self.read(OPENED) {
+            let last = self.0.join(LAST);
+            fs::remove_dir_all(&last).ok();
+            fs::rename(old, last).ok();
+        }
     }
 
     fn list(&self, start: &str) -> Vec<PathBuf> {
@@ -225,6 +284,9 @@ impl Place {
         fs::remove_file(&download).ok();
         fs::remove_dir_all(&new).ok();
         if self.app().exists() {
+            if result.is_ok() {
+                self.keep(&old);
+            }
             fs::remove_dir_all(&old).ok();
         }
         result
@@ -411,6 +473,47 @@ with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
             .unwrap();
         assert!(made.success());
         fs::read(file).unwrap()
+    }
+
+    #[test]
+    fn goes_back_when_the_new_one_does_not_open() {
+        let folder = std::env::temp_dir().join(format!("yx-back-{}", std::process::id()));
+        fs::remove_dir_all(&folder).ok();
+        fs::create_dir_all(&folder).unwrap();
+        let place = Place(folder.join("official"));
+        let (server, content) = server();
+        let bring = |version: &str| {
+            let answer =
+                format!("{{\"version\":\"{version}\",\"clientVersionUpload\":\"version-abc\"}}");
+            *content.lock().unwrap() = (answer.into_bytes(), archive(&folder, version), 0);
+            let newest = latest(&server, 5.0).unwrap();
+            let there = place.has(&newest);
+            place.install(&newest, &|_| ()).unwrap();
+            there
+        };
+        let version = || place.version().unwrap();
+
+        assert!(!bring("0.1.0"));
+        assert_eq!(place.go_back(), None);
+        place.opened();
+        assert!(!bring("0.2.0"));
+        assert_eq!(place.go_back().as_deref(), Some("0.1.0"));
+        assert_eq!(version(), "0.1.0");
+        place.undo_going_back();
+        assert_eq!(version(), "0.2.0");
+        assert_eq!(place.go_back().as_deref(), Some("0.1.0"));
+        place.opened();
+        assert!(bring("0.2.0"));
+        assert_eq!(version(), "0.1.0");
+
+        assert!(!bring("0.3.0"));
+        assert!(!bring("0.4.0"));
+        assert_eq!(place.go_back().as_deref(), Some("0.1.0"));
+        place.undo_going_back();
+        place.opened();
+        assert_eq!((version().as_str(), place.go_back()), ("0.4.0", None));
+        assert!(!place.0.join(LAST).exists() && !place.0.join(FAILED).exists());
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

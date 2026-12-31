@@ -7,13 +7,15 @@ use std::path::{Path, PathBuf};
 use std::process::{exit, Command, Stdio};
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::*;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use super::hardware::{cores_with_most_cache, Hardware};
 use super::roblox::{id_of, latest, megabytes, Place, Server, Step};
-use super::settings::{lift_frame_limit, roblox_files, Rate, Settings};
+use super::settings::{roblox_files, Rate, Settings};
+use super::tune::{lift_frame_limit, Mode, Places, Tuning};
 use super::window::{poll, PollFd, POLLIN};
-use super::{art, desk, Fallible};
+use super::{desk, Fallible};
 use crate::mac::appkit::door::{self, State};
 use crate::mac::net::data_dir;
 
@@ -28,6 +30,7 @@ const SIGTERM: i32 = 15;
 extern "C" {
     fn fcntl(fd: i32, op: i32, ...) -> i32;
     fn kill(pid: i32, signal: i32) -> i32;
+    fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32;
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -40,16 +43,22 @@ pub enum View {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
     Play,
+    Mode(Option<Mode>),
+    FarView(bool),
     OpenGl(bool),
     Rate(Rate),
+    NearServers(bool),
     Links(bool),
 }
 
 pub struct Board {
     state: Mutex<(View, String)>,
     settings: Mutex<Settings>,
+    hardware: OnceLock<Hardware>,
     changed: AtomicBool,
     stuck: AtomicBool,
+    pressed: AtomicBool,
+    checked: Mutex<Option<Instant>>,
     ring: PipeWriter,
     pub bell: PipeReader,
     link: Option<String>,
@@ -67,8 +76,11 @@ impl Board {
         Box::leak(Box::new(Board {
             state: Mutex::new((View::Ready, note)),
             settings: Mutex::new(Settings::load()),
+            hardware: OnceLock::new(),
             changed: AtomicBool::new(false),
             stuck: AtomicBool::new(false),
+            pressed: AtomicBool::new(false),
+            checked: Mutex::new(None),
             ring,
             bell,
             link,
@@ -82,6 +94,22 @@ impl Board {
 
     pub fn settings(&self) -> Settings {
         self.settings.lock().unwrap().clone()
+    }
+
+    pub fn hardware(&self) -> Option<&Hardware> {
+        self.hardware.get()
+    }
+
+    pub fn read_hardware(&self) -> &Hardware {
+        let hardware = self.hardware.get_or_init(Hardware::read);
+        self.ring();
+        hardware
+    }
+
+    pub fn tuning(&self) -> Option<Tuning> {
+        let settings = self.settings();
+        let hardware = self.hardware()?;
+        Some(Tuning::new(settings.mode?, settings.far_view, hardware))
     }
 
     pub fn installed(&self) -> bool {
@@ -124,8 +152,12 @@ impl Board {
     }
 
     fn note(&self, text: String) {
-        self.state.lock().unwrap().1 = text;
-        self.ring();
+        let mut state = self.state.lock().unwrap();
+        if state.1 != text {
+            state.1 = text;
+            drop(state);
+            self.ring();
+        }
     }
 
     fn change(&self, change: impl FnOnce(&mut Settings)) {
@@ -141,15 +173,28 @@ impl Board {
     pub fn act(&'static self, act: Act) {
         match act {
             Act::Play => {
+                self.pressed.store(true, Release);
                 self.show_busy(LOOKING);
+                if self.settings().mode.is_some() {
+                    std::thread::spawn(|| self.read_hardware());
+                }
                 std::thread::spawn(|| match self.play() {
                     Ok(()) => exit(0),
                     Err(reason) => {
                         eprintln!("yx: {reason}");
+                        self.pressed.store(false, Release);
                         self.show(View::Failed(reason));
                     }
                 });
             }
+            Act::Mode(mode) => self.change(|settings| {
+                settings.mode = mode;
+                if mode == Some(Mode::Fps) {
+                    settings.rate = Rate::Unlimited;
+                }
+            }),
+            Act::FarView(on) => self.change(|settings| settings.far_view = on),
+            Act::NearServers(on) => self.change(|settings| settings.near_servers = on),
             Act::OpenGl(on) => self.change(|settings| settings.opengl = on),
             Act::Rate(rate) => self.change(|settings| settings.rate = rate),
             Act::Links(on) => self.take_links(on),
@@ -158,7 +203,7 @@ impl Board {
 
     pub fn settle_in(&self) {
         let write_entry = |links| {
-            if let Err(error) = desk::menu(links, &art::icon(256)) {
+            if let Err(error) = desk::menu(links) {
                 eprintln!("yx: the menu entry could not be written: {error}");
             }
         };
@@ -177,7 +222,7 @@ impl Board {
     pub fn setup(&self) -> Fallible<bool> {
         let settings = self.settings();
         let links = settings.links || desk::links_go_to().is_none();
-        desk::take_links(links, settings.links_before.as_deref(), &art::icon(256))
+        desk::take_links(links, settings.links_before.as_deref())
             .map_err(|error| error.to_string())?;
         self.change(|settings| settings.links = links);
         Ok(links)
@@ -189,7 +234,7 @@ impl Board {
         if on && !desk::links_are_ours() {
             before = now;
         }
-        match desk::take_links(on, before.as_deref(), &art::icon(256)) {
+        match desk::take_links(on, before.as_deref()) {
             Ok(()) => self.change(|settings| {
                 settings.links = on;
                 settings.links_before = before.filter(|_| on);
@@ -198,17 +243,57 @@ impl Board {
         }
     }
 
-    pub fn look_for_update(&self) {
+    pub fn keep_up_to_date(&self) {
         let Some(version) = self.version() else {
             return;
         };
-        if let Ok(newest) = latest(&Server::official(), 15.0) {
-            self.note(if self.place.has(&newest) {
-                format!("Roblox {version} is up to date.")
-            } else {
-                "An update is ready. Play installs it first.".into()
-            });
+        let Ok(newest) = latest(&Server::official(), 15.0) else {
+            return;
+        };
+        if self.place.has(&newest) {
+            *self.checked.lock().unwrap() = Some(Instant::now());
+            return self.note(format!("Roblox {version} is up to date."));
         }
+        let _lock = start_lock();
+        if self.running() {
+            return self.note("An update is ready. It comes with the next start.".into());
+        }
+        match self.place.install(&newest, &|step| self.step_behind(step)) {
+            Ok(()) => {
+                *self.checked.lock().unwrap() = Some(Instant::now());
+                self.note(format!("Updated to Roblox {}.", newest.version));
+            }
+            Err(error) => {
+                eprintln!("yx: the update did not work: {error}");
+                self.note("The update did not work. Play tries it again.".into());
+            }
+        }
+    }
+
+    fn just_checked(&self) -> bool {
+        const FRESH: Duration = Duration::from_secs(600);
+        let checked = self.checked.lock().unwrap();
+        checked.is_some_and(|checked| checked.elapsed() < FRESH)
+    }
+
+    fn step_behind(&self, step: Step) {
+        if self.pressed.load(Acquire) {
+            return self.step(step);
+        }
+        self.note(match step {
+            Step::Loading(_, 0) => "Updating Roblox".into(),
+            Step::Loading(done, total) => format!(
+                "Updating Roblox: {} of {} MB",
+                megabytes(done),
+                megabytes(total)
+            ),
+            Step::Unpacking(done, total) => {
+                format!(
+                    "Updating Roblox: unpacking, {} %",
+                    done * 100 / total.max(1)
+                )
+            }
+        });
     }
 
     pub fn update(&self, tell: &(dyn Fn(Step) + Sync)) -> Fallible<()> {
@@ -245,6 +330,10 @@ impl Board {
         }
 
         let installed = self.installed();
+        if installed && self.just_checked() {
+            self.show_busy(STARTING);
+            return self.start();
+        }
         self.show_busy(LOOKING);
         match latest(&Server::official(), if installed { 4.0 } else { 15.0 }) {
             Ok(newest) => {
@@ -332,12 +421,28 @@ impl Board {
     }
 
     fn start(&self) -> Fallible<()> {
-        let explain = |error: std::io::Error| error.to_string();
         let _lock = start_lock();
         if self.hand_over()? {
             return Ok(());
         }
+        let Err(error) = self.launch() else {
+            return Ok(());
+        };
+        let Some(before) = self.place.go_back() else {
+            return Err(error);
+        };
+        eprintln!("yx: {error}");
+        self.note("The new Roblox did not open.".into());
+        self.show_busy(&format!("Trying Roblox {before}"));
+        let result = self.launch();
+        if result.is_err() {
+            self.place.undo_going_back();
+        }
+        result
+    }
 
+    fn launch(&self) -> Fallible<()> {
+        let explain = |error: std::io::Error| error.to_string();
         let logs = data_dir().join("logs");
         fs::create_dir_all(&logs).map_err(explain)?;
         let log = logs.join("roblox.log");
@@ -345,9 +450,8 @@ impl Board {
         let errors = File::create(&log).map_err(explain)?;
 
         let settings = self.settings();
-        let files = roblox_files();
-        if matches!(settings.rate, Rate::Unlimited | Rate::Most(241..)) {
-            lift_frame_limit(files.join("GlobalBasicSettings_13.xml"));
+        if let Err(error) = self.tune(&settings) {
+            eprintln!("yx: Roblox's graphics settings could not be changed: {error}");
         }
 
         let (ready, signal) = std::io::pipe().map_err(explain)?;
@@ -358,6 +462,7 @@ impl Board {
             .map_err(explain)?;
         drop(signal);
         if self.window_opens(ready) {
+            self.place.opened();
             return Ok(());
         }
 
@@ -369,6 +474,21 @@ impl Board {
             "Roblox ended before its window came up ({status}). See {}",
             with_tilde(&log)
         ))
+    }
+
+    fn tune(&self, settings: &Settings) -> std::io::Result<()> {
+        let places = Places {
+            settings: roblox_files().join("GlobalBasicSettings_13.xml"),
+            app: self.place.app(),
+            notes: data_dir().join("tuning"),
+        };
+        if matches!(settings.rate, Rate::Unlimited | Rate::Most(241..)) {
+            lift_frame_limit(&places.settings)?;
+        }
+        if settings.mode.is_some() {
+            self.read_hardware();
+        }
+        places.apply(self.tuning().as_ref())
     }
 
     fn command(&self, settings: &Settings, signal: &PipeWriter) -> Command {
@@ -388,15 +508,35 @@ impl Board {
 
         let metal = if settings.opengl { "0" } else { "1" };
         let rate = settings.rate.to_string();
-        for (name, value) in [("YX_METAL", metal), ("YX_FPS", &rate)] {
+        let servers = if settings.near_servers { "near" } else { "any" };
+        let fast = settings.mode == Some(Mode::Fps);
+        for (name, value) in [
+            ("YX_METAL", metal),
+            ("YX_FPS", &rate),
+            ("YX_SERVERS", servers),
+            ("YX_BOOST", if fast { "1" } else { "0" }),
+        ] {
             if std::env::var_os(name).is_none() {
                 command.env(name, value);
             }
         }
+
+        let cores = fast.then(|| cores_with_most_cache(Path::new("/sys/devices/system/cpu")));
+        let mut mask = [0u64; 16];
+        for core in cores.flatten().unwrap_or_default() {
+            if let Some(word) = mask.get_mut(core / 64) {
+                *word |= 1 << (core % 64);
+            }
+        }
         unsafe {
-            command.pre_exec(move || match fcntl(fd, F_SETFD, 0) {
-                0 => Ok(()),
-                _ => Err(std::io::Error::last_os_error()),
+            command.pre_exec(move || {
+                if mask != [0; 16] {
+                    sched_setaffinity(0, size_of_val(&mask), mask.as_ptr());
+                }
+                match fcntl(fd, F_SETFD, 0) {
+                    0 => Ok(()),
+                    _ => Err(std::io::Error::last_os_error()),
+                }
             });
         }
         command

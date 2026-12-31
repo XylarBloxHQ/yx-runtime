@@ -2,8 +2,10 @@ mod art;
 mod board;
 mod check;
 mod desk;
+mod hardware;
 mod roblox;
 mod settings;
+mod tune;
 mod wall;
 mod window;
 mod zip;
@@ -22,7 +24,7 @@ const CLEAR_LINE: &str = "\r\x1b[K";
 
 pub fn wanted(args: &[String]) -> bool {
     match args.first().map(|arg| arg.as_str()) {
-        None | Some("play" | "update" | "setup" | "check") => true,
+        None | Some("play" | "update" | "setup" | "check" | "card") => true,
         Some(arg) => is_link(arg),
     }
 }
@@ -34,8 +36,13 @@ fn is_link(text: &str) -> bool {
 }
 
 pub fn run(args: &[String]) -> ! {
-    if args.first().is_some_and(|arg| arg == "check") {
-        check::run();
+    match args.first().map(|arg| arg.as_str()) {
+        Some("check") => check::run(),
+        Some("card") => {
+            hardware::print_card();
+            exit(0)
+        }
+        _ => {}
     }
     let link = args.iter().find(|arg| is_link(arg)).cloned();
     let board = Board::new(link);
@@ -50,7 +57,7 @@ pub fn run(args: &[String]) -> ! {
 fn open(board: &'static Board) -> ! {
     std::thread::spawn(|| {
         board.settle_in();
-        board.look_for_update();
+        board.keep_up_to_date();
     });
     show_window(board)
 }
@@ -119,6 +126,7 @@ fn update(board: &Board) -> ! {
 }
 
 fn show_window(board: &'static Board) -> ! {
+    std::thread::spawn(|| board.read_hardware());
     window::run(board);
     if let View::Failed(_) = board.look().0 {
         exit(1);
