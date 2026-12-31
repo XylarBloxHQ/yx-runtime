@@ -272,3 +272,4 @@ Pocos efectos, distancia {} de 10
 Ahora: gráficos {} de 10, nitidez {} %, para {} fps.
 La tarjeta gráfica se detuvo
 Su controlador dejó de responder y la imagen se quedó quieta. Cierra Roblox y ábrelo de nuevo.
+Ahora: gráficos {} de 10, para {} fps.

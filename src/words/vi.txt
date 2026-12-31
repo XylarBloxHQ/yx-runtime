@@ -272,3 +272,4 @@ Card đồ họa là phần chậm khi bạn chơi. Tự động chọn đồ h�
 Hiện tại: đồ họa {} trên 10, độ nét {} %, cho {} fps.
 Card đồ họa đã dừng
 Driver của nó đã bỏ cuộc nên hình đứng yên. Hãy đóng Roblox rồi mở lại.
+Hiện tại: đồ họa {} trên 10, cho {} fps.

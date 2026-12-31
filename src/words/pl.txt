@@ -272,3 +272,4 @@ Mało efektów, widok {} z 10
 Teraz: grafika {} z 10, ostrość {} %, dla {} fps.
 Karta graficzna się zatrzymała
 Jej sterownik się poddał i obraz stoi. Zamknij Roblox i uruchom go ponownie.
+Teraz: grafika {} z 10, dla {} fps.

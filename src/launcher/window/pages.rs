@@ -254,11 +254,15 @@ fn graphics(painter: &mut Painter, shown: &Shown) {
     let picked = shown.picked.as_ref().filter(|_| auto.chosen);
     let level = picked.map_or(0, |picked| picked.level());
     let now = picked.map_or(String::new(), |picked| {
+        let goal = format!("{:.0}", picked.goal());
+        if ON_MACOS {
+            return say!("Now: graphics {} of 10, for {} fps.", picked.level(), goal);
+        }
         say!(
             "Now: graphics {} of 10, sharpness {} %, for {} fps.",
             picked.level(),
             picked.percent(settings),
-            format!("{:.0}", picked.goal())
+            goal
         )
     });
     painter.wide_card(&auto, if level > 0 { &now } else { "" }, level);

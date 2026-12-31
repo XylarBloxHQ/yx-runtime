@@ -272,3 +272,4 @@ Az efekt, görüş {} / 10
 Şimdi: grafik {} / 10, netlik % {}, hedef {} fps.
 Ekran kartı durdu
 Sürücüsü pes etti, görüntü dondu. Lütfen Roblox'u kapatıp yeniden aç.
+Şimdi: grafik {} / 10, hedef {} fps.

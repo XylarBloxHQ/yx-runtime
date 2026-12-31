@@ -272,3 +272,4 @@ Sedikit efek, jarak pandang {} dari 10
 Sekarang: grafis {} dari 10, ketajaman {} %, untuk {} fps.
 Kartu grafis berhenti
 Driver-nya menyerah, jadi gambarnya diam. Tutup Roblox lalu buka lagi.
+Sekarang: grafis {} dari 10, untuk {} fps.

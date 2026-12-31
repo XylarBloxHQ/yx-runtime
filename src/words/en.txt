@@ -272,3 +272,4 @@ Few effects, view {} of 10
 Now: graphics {} of 10, sharpness {} %, for {} fps.
 The graphics card stopped
 Its driver gave up, so the picture stands still. Please close Roblox and start it again.
+Now: graphics {} of 10, for {} fps.

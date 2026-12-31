@@ -272,3 +272,4 @@ Weinig effecten, zicht {} van 10
 Nu: graphics {} van 10, scherpte {} %, voor {} fps.
 De videokaart is gestopt
 De driver gaf het op, dus het beeld staat stil. Sluit Roblox en start het opnieuw.
+Nu: graphics {} van 10, voor {} fps.
