@@ -300,10 +300,9 @@ impl Window {
             return true;
         };
         let (width, height) = size.in_points();
+        let changed = std::mem::take(&mut self.dirty);
         self.animate(width, height);
-        let whole = self.dirty;
-        self.dirty = false;
-        self.paint(size, whole);
+        self.paint(size, changed || self.dirty);
         let shown = pane::show(&self.pixels, size);
         self.dirty |= !shown;
         shown
