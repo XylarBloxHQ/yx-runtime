@@ -23,6 +23,18 @@ mod unwind;
 pub mod vk;
 pub mod vr;
 
+fn video_memory_budget(detected: u64) -> u64 {
+    static LIMIT: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    let limit = LIMIT.get_or_init(|| {
+        std::env::var("YX_VIDEO_MEMORY_LIMIT_MIB")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|value| *value > 0)
+            .and_then(|value| value.checked_mul(1024 * 1024))
+    });
+    limit.map_or(detected, |limit| detected.min(limit))
+}
+
 use crate::order::*;
 use crate::sys;
 use std::collections::HashMap;

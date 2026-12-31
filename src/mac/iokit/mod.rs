@@ -212,7 +212,7 @@ fn video_memory() -> Option<u64> {
         })
         .max();
     if f.is_some() {
-        return f;
+        return f.map(crate::mac::video_memory_budget);
     }
     let mut kb = 0i32;
     unsafe {
@@ -221,7 +221,7 @@ fn video_memory() -> Option<u64> {
             sys!("glGetError", () -> u32);
         }
     }
-    (kb > 0).then_some(kb as u64 * 1024)
+    (kb > 0).then(|| crate::mac::video_memory_budget(kb as u64 * 1024))
 }
 
 #[derive(Clone, Copy)]

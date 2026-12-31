@@ -603,6 +603,17 @@ unsafe fn egl_error(s: &Screen) -> i32 {
     std::mem::transmute::<usize, extern "C" fn() -> i32>(s.egl.function("eglGetError"))()
 }
 
+fn sync_interval(requested: i32) -> i32 {
+    static FORCE: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
+    FORCE
+        .get_or_init(|| match std::env::var("YX_SYNC").as_deref() {
+            Ok("off") => Some(0),
+            Ok("on") => Some(1),
+            _ => None,
+        })
+        .unwrap_or(requested)
+}
+
 pub struct Ctx {
     egl: usize,
     format: Format,
@@ -658,7 +669,7 @@ impl Ctx {
             format: format.clone(),
             target: Mutex::new(None),
             view: Default::default(),
-            interval: 0.into(),
+            interval: sync_interval(0).into(),
             opaque: true.into(),
             moved: false.into(),
             bare: true.into(),
@@ -822,7 +833,7 @@ impl Ctx {
     fn set(&self, k: i32, value: i32) -> i32 {
         match k {
             222 => {
-                self.interval.store(value, Relaxed);
+                self.interval.store(sync_interval(value), Relaxed);
                 if x11::on().is_some() {
                     unsafe {
                         self.update();

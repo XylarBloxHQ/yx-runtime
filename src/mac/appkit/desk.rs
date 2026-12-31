@@ -450,6 +450,10 @@ classes! {
         - "clearContents" "q@:"
         fn(me: Id, s: Sel) -> isize {
             let board = refresh(me);
+            if shared(me) {
+                ui::clear_local_clipboard();
+                board.seen.set(ui::clipboard_count());
+            }
             board.items.borrow_mut().clear();
             board.count.set(board.count.get() + 1);
             board.count.get()

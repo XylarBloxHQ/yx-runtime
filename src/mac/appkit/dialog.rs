@@ -1,6 +1,6 @@
 use super::base::*;
 use super::control::text_size;
-use super::{app, desk, look, window};
+use super::{app, desk, look, ui, window};
 use crate::mac::foundation;
 use crate::mac::net::dbus::{self, Bus, Val};
 use crate::props;
@@ -202,7 +202,7 @@ fn unescape(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn ask(save: bool, title: &str, options: Vec<Val>) -> Result<Vec<String>, String> {
+fn ask(save: bool, parent: &str, title: &str, options: Vec<Val>) -> Result<Vec<String>, String> {
     let e = |e| format!("{e:?}");
     let mut session = Bus::session().map_err(e)?;
     const TO: (&str, &str, &str) = (
@@ -218,7 +218,7 @@ fn ask(save: bool, title: &str, options: Vec<Val>) -> Result<Vec<String>, String
             TO,
             if save { "SaveFile" } else { "OpenFile" },
             &[
-                dbus::text_value(""),
+                dbus::text_value(parent),
                 dbus::text_value(title),
                 Val::List("{sv}".into(), options),
             ],
@@ -233,7 +233,10 @@ fn ask(save: bool, title: &str, options: Vec<Val>) -> Result<Vec<String>, String
         if signal.body.first().is_none_or(|v| v.number() != 0) {
             return Ok(vec![]);
         }
-        return Ok(signal.body[1]
+        let Some(results) = signal.body.get(1) else {
+            return Err("FileChooser returned no results".into());
+        };
+        return Ok(results
             .list()
             .iter()
             .filter_map(|x| match x {
@@ -250,7 +253,16 @@ fn ask(save: bool, title: &str, options: Vec<Val>) -> Result<Vec<String>, String
     }
 }
 
-unsafe fn choose(object: Id, then: impl FnOnce(isize) + 'static) {
+fn portal_parent(preferred: Id) -> (String, usize) {
+    let key = if window::exists(preferred) {
+        preferred
+    } else {
+        app::key()
+    };
+    ui::portal_parent(key)
+}
+
+unsafe fn choose(object: Id, preferred: Id, then: impl FnOnce(isize) + 'static) {
     let panel = panel_of(object);
     let save = !is_kind(object, "NSOpenPanel");
     let opt = |k: &str, v: Val| dbus::pair(k, dbus::var(v));
@@ -331,11 +343,13 @@ unsafe fn choose(object: Id, then: impl FnOnce(isize) + 'static) {
     panel.found.borrow_mut().clear();
     *panel.then.borrow_mut() = Some(Box::new(then));
     objc_retain(object);
+    let (parent, exported) = portal_parent(preferred);
     std::thread::spawn(move || {
-        let lines = ask(save, &t, values).unwrap_or_else(|e| {
+        let lines = ask(save, &parent, &t, values).unwrap_or_else(|e| {
             eprintln!("yx: the desktop's file dialog did not work: {e}");
             vec![]
         });
+        ui::release_portal_parent(exported);
         pooled(|| {
             let list: Vec<Id> = lines.iter().map(|f| string(f)).collect();
 
@@ -511,7 +525,7 @@ classes! {
 
         - "runModal" "q@:"
         fn(me: Id, s: Sel) -> isize {
-            choose(me, |c| {
+            choose(me, 0, |c| {
                 app::stop_modal(c);
             });
             app::modal(0)
@@ -520,7 +534,7 @@ classes! {
         - "beginWithCompletionHandler:" "v@:@?"
         fn(me: Id, s: Sel, b: Id) {
             let object = msg!(b, "copy", () -> Id);
-            choose(me, move |c| {
+            choose(me, 0, move |c| {
                 crate::call_block!(object, (isize) -> (), c);
                 objc_autorelease(object);
             })
@@ -528,7 +542,11 @@ classes! {
 
         - "beginSheetModalForWindow:completionHandler:" "v@:@@?"
         fn(me: Id, s: Sel, w: Id, b: Id) {
-            msg!(me, "beginWithCompletionHandler:", (Id) -> (), b)
+            let object = msg!(b, "copy", () -> Id);
+            choose(me, w, move |c| {
+                crate::call_block!(object, (isize) -> (), c);
+                objc_autorelease(object);
+            })
         }
 
         - "yxChosen:" "v@:@"

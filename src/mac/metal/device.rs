@@ -365,7 +365,7 @@ unsafe fn open() -> Option<Gpu> {
         let mut m = vk::PhysicalDeviceMemoryProperties2::default();
         vk::GetPhysicalDeviceMemoryProperties2(phys, &mut m);
         let m = m.p;
-        let vram = own_memory(&m);
+        let vram = crate::mac::video_memory_budget(own_memory(&m));
 
         let types = |sets: &[(u32, u32, u64)]| {
             let mut v: Vec<u32> = vec![];

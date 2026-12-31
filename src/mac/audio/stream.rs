@@ -266,6 +266,9 @@ impl Stream {
     }
 
     pub fn start(self: &Arc<Self>, target: Option<u32>) {
+        if self.spec.input && !super::microphone_allowed() {
+            return;
+        }
         if self.on.swap(true, SeqCst) {
             return;
         }

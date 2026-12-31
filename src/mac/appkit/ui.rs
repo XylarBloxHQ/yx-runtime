@@ -294,6 +294,7 @@ struct Globals {
     icon: usize,
     xdg_out: usize,
     activation: usize,
+    foreign_exporter: usize,
     data: usize,
     seat: usize,
 }
@@ -367,6 +368,70 @@ pub struct Ui {
 }
 
 static UI: Mutex<Option<Ui>> = Mutex::new(None);
+static PORTAL_EXPORTS: Mutex<Option<HashMap<usize, String>>> = Mutex::new(None);
+
+unsafe fn on_export_handle(_: usize, proxy: usize, op: u32, args: &[u64; 20]) {
+    if op == zxdg_exported_v2::Event::handle as u32 {
+        let mut exports = PORTAL_EXPORTS.lock().unwrap();
+        if let Some(handle) = exports.as_mut().and_then(|map| map.get_mut(&proxy)) {
+            *handle = crate::util::astr(args[0] as *const u8);
+        }
+    }
+}
+
+pub fn portal_parent(key: usize) -> (String, usize) {
+    let export = with(|ui| {
+        let exporter = ui.globals.foreign_exporter;
+        let Some(window) = ui.win(key).filter(|w| w.ready && w.area.surface != 0) else {
+            return (String::new(), 0);
+        };
+        if x11::on().is_some() {
+            return (format!("x11:{:x}", window.area.surface), 0);
+        }
+        if exporter == 0 {
+            return (String::new(), 0);
+        }
+        let proxy = wl::make(
+            exporter,
+            zxdg_exporter_v2::Request::export_toplevel as u32,
+            &zxdg_exported_v2::I as *const _ as usize,
+            &[0u32.into(), window.area.surface.into()],
+        );
+        if proxy != 0 {
+            PORTAL_EXPORTS
+                .lock()
+                .unwrap()
+                .get_or_insert_default()
+                .insert(proxy, String::new());
+            wl::listen(proxy, on_export_handle, 0);
+        }
+        (String::new(), proxy)
+    });
+    let (parent, proxy) = export;
+    if proxy == 0 {
+        return (parent, 0);
+    }
+    wl::roundtrip();
+    let handle = PORTAL_EXPORTS
+        .lock()
+        .unwrap()
+        .as_mut()
+        .and_then(|map| map.remove(&proxy));
+    match handle.filter(|handle| !handle.is_empty()) {
+        Some(handle) => (format!("wayland:{handle}"), proxy),
+        None => {
+            release_portal_parent(proxy);
+            (String::new(), 0)
+        }
+    }
+}
+
+pub fn release_portal_parent(proxy: usize) {
+    if proxy != 0 {
+        wl::destroy(proxy, zxdg_exported_v2::Request::destroy as u32);
+        wl::flush();
+    }
+}
 
 pub fn with<T>(f: impl FnOnce(&mut Ui) -> T) -> T {
     let mut g = UI.lock().unwrap();
@@ -477,6 +542,7 @@ unsafe fn on_registry(_: usize, reg: usize, op: u32, a: &[u64; 20]) {
             "wp_content_type_manager_v1" => globals.content = ext!(wp_content_type_manager_v1, 1),
             "xdg_toplevel_icon_manager_v1" => globals.icon = ext!(xdg_toplevel_icon_manager_v1, 1),
             "xdg_activation_v1" => globals.activation = ext!(xdg_activation_v1, 1),
+            "zxdg_exporter_v2" => globals.foreign_exporter = ext!(zxdg_exporter_v2, 1),
             "zxdg_output_manager_v1" => {
                 globals.xdg_out = ext!(zxdg_output_manager_v1, 3);
                 let xdg_out = globals.xdg_out;
@@ -1747,6 +1813,7 @@ impl Ui {
         if mouse.free
             || mouse.lock != 0
             || mouse.over == 0
+            || mouse.over != self.focus
             || mouse.proxy == 0
             || self.globals.constraints == 0
             || self.globals.relative == 0
@@ -2007,6 +2074,8 @@ impl Ui {
     pub fn enter_keyboard(&mut self, k: usize, held: &[u32]) {
         self.focus = k;
         self.keys.held(held);
+        self.update_lock();
+        wl::flush();
         if k != 0 {
             self.out.push(Raw::Focus { win: k, on: true });
         }
@@ -2016,6 +2085,8 @@ impl Ui {
     pub fn leave_keyboard(&mut self) {
         let (win, time) = (self.focus, now());
         self.focus = 0;
+        self.unlock();
+        wl::flush();
         let up = self.keys.release_all();
         if win != 0 {
             for (code, flag) in up {
@@ -2197,7 +2268,20 @@ unsafe fn on_source(_: usize, p: usize, op: u32, a: &[u64; 20]) {
     }
 }
 
+// When host access is disabled, keep copy/paste local to this process.
+static LOCAL_CLIPBOARD: Mutex<(String, usize)> = Mutex::new((String::new(), 0));
+
+fn host_clipboard_allowed() -> bool {
+    std::env::var_os("YX_ALLOW_CLIPBOARD").as_deref() != Some(std::ffi::OsStr::new("0"))
+}
+
 pub fn set_clipboard(text: String) {
+    if !host_clipboard_allowed() {
+        let mut local = LOCAL_CLIPBOARD.lock().unwrap();
+        local.0 = text;
+        local.1 = local.1.wrapping_add(1);
+        return;
+    }
     if !start() {
         return;
     }
@@ -2227,7 +2311,16 @@ pub fn set_clipboard(text: String) {
     wl::flush();
 }
 
+pub fn clear_local_clipboard() {
+    if !host_clipboard_allowed() {
+        set_clipboard(String::new());
+    }
+}
+
 pub fn has_text() -> bool {
+    if !host_clipboard_allowed() {
+        return !LOCAL_CLIPBOARD.lock().unwrap().0.is_empty();
+    }
     with(|ui| {
         ui.clip.mine != 0
             || x11::on().is_some_and(|desk| desk.has_text())
@@ -2240,10 +2333,16 @@ pub fn has_text() -> bool {
 }
 
 pub fn clipboard_count() -> usize {
+    if !host_clipboard_allowed() {
+        return LOCAL_CLIPBOARD.lock().unwrap().1;
+    }
     with(|u| u.clip.count)
 }
 
 pub fn clipboard() -> Option<String> {
+    if !host_clipboard_allowed() {
+        return Some(LOCAL_CLIPBOARD.lock().unwrap().0.clone());
+    }
     if !start() {
         return None;
     }

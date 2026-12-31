@@ -198,6 +198,8 @@ extra! {
     } {
         logical_position "ii", logical_size "ii", done "", name "2s", description "2s",
     }
+    zxdg_exporter_v2 1 { destroy "", export_toplevel "no", } {}
+    zxdg_exported_v2 1 { destroy "", } { handle "s", }
     xdg_activation_v1 1 { destroy "", get_activation_token "n", activate "so", } {}
     xdg_activation_token_v1 1 {
         set_serial "uo", set_app_id "s", set_surface "o", commit "", destroy "",

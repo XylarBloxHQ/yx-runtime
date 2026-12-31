@@ -143,10 +143,14 @@ fn model() -> Model {
         };
     };
     let (list, out, inp, rate) = pipewire.devices();
-    let list: Vec<_> = list.into_iter().map(|d| (number(&d.name), d)).collect();
+    let list: Vec<_> = list
+        .into_iter()
+        .filter(|d| !d.input || super::microphone_allowed())
+        .map(|d| (number(&d.name), d))
+        .collect();
     let pick = |name: &str, input: bool| {
         list.iter()
-            .find(|x| x.1.name == name)
+            .find(|x| x.1.name == name && x.1.input == input)
             .or_else(|| list.iter().find(|x| x.1.input == input))
             .map_or(0, |x| x.0)
     };
@@ -520,6 +524,9 @@ impl Unit {
     }
 
     unsafe fn open(self: &Arc<Self>, input: bool) -> Result<Arc<Stream>, i32> {
+        if input && !super::microphone_allowed() {
+            return Err(NOT_ALLOWED);
+        }
         let settings = self.settings.lock().unwrap();
         let asbd = settings.client[input as usize]
             .or_else(|| self.hardware(&settings, input))

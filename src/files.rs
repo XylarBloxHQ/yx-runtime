@@ -3,6 +3,7 @@ use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
 const ON_MACOS: bool = cfg!(target_os = "macos");
@@ -38,13 +39,17 @@ pub fn config_dir() -> PathBuf {
 pub fn home() -> String {
     static HOME: OnceLock<String> = OnceLock::new();
     HOME.get_or_init(|| {
-        let home = std::env::var("YX_HOME").unwrap_or_else(|_| {
-            let mut home = own_home();
-            if !ON_MACOS {
-                home.push(".local/share/yx/home");
-            }
-            home.to_string_lossy().into_owned()
-        });
+        let home = std::env::var("YX_HOME")
+            .ok()
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| {
+                let home = if ON_MACOS {
+                    own_home()
+                } else {
+                    data_dir().join("home")
+                };
+                home.to_string_lossy().into_owned()
+            });
         fs::create_dir_all(format!("{home}/Library/Preferences")).ok();
         home
     })
@@ -104,17 +109,27 @@ pub fn use_own_temporary() {
 pub fn write_private(path: &Path, bytes: &[u8], sync: bool) -> std::io::Result<()> {
     let parent = path.parent().unwrap();
     if !parent.is_dir() {
-        fs::create_dir_all(parent.parent().unwrap())?;
-        DirBuilder::new().mode(0o700).create(parent)?;
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)?;
     }
     let name = path.file_name().unwrap().to_string_lossy();
-    let new = parent.join(format!(".{name}.{}", std::process::id()));
-    fs::remove_file(&new).ok();
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&new)?;
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let (new, mut file) = loop {
+        let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+        let new = parent.join(format!(".{name}.{}.{sequence}", std::process::id()));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&new)
+        {
+            Ok(file) => break (new, file),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    };
     file.write_all(bytes)
         .and_then(|_| if sync { file.sync_data() } else { Ok(()) })
         .and_then(|_| fs::rename(&new, path))
@@ -164,5 +179,31 @@ impl Drop for Mapped {
         unsafe {
             munmap(self.at, self.size);
         }
+    }
+}
+
+#[cfg(test)]
+mod private_write_tests {
+    use super::*;
+
+    #[test]
+    fn competing_writes_are_complete_and_private() {
+        let folder = std::env::temp_dir().join(format!("yx-private-test-{}", std::process::id()));
+        DirBuilder::new().mode(0o700).create(&folder).unwrap();
+        let path = folder.join("nested/state");
+        let first = vec![b'a'; 8192];
+        let second = vec![b'b'; 8192];
+        std::thread::scope(|scope| {
+            scope.spawn(|| write_private(&path, &first, false).unwrap());
+            scope.spawn(|| write_private(&path, &second, false).unwrap());
+        });
+        let found = fs::read(&path).unwrap();
+        assert!(found == first || found == second);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+        fs::remove_dir_all(folder).unwrap();
     }
 }
