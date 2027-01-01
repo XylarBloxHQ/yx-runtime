@@ -162,12 +162,8 @@ pub fn launch(
 fn variables(settings: &Settings, picked: &Picked) -> Vec<(&'static str, String)> {
     let on = |value: bool| if value { "on" } else { "off" };
     let fast = matches!(settings.mode, Mode::Auto | Mode::Fps);
-    let percent = if settings.low_memory {
-        50
-    } else {
-        picked.percent(settings)
-    };
-    let moves = !settings.low_memory && settings.sharpness.is_none() && picked.choice.is_some();
+    let percent = picked.percent(settings);
+    let moves = settings.sharpness.is_none() && picked.choice.is_some();
     let (metal, scale) = match picked.way {
         Way::Vulkan => ("1", if moves { "auto," } else { "" }),
         Way::OpenGl => ("0", ""),
@@ -195,7 +191,7 @@ fn variables(settings: &Settings, picked: &Picked) -> Vec<(&'static str, String)
         ("YX_MICROPHONE", settings.microphone.word().into()),
         ("YX_VR", on(settings.vr).into()),
         ("YX_FULL_POWER", full_power.into()),
-        ("YX_LARGE_PAGES", "off".into()),
+        ("YX_LARGE_PAGES", on(fast && picked.plenty_of_memory).into()),
         ("YX_BATTERY", battery.into()),
         ("YX_LANGUAGE", words::chosen().code().into()),
     ];
@@ -204,9 +200,6 @@ fn variables(settings: &Settings, picked: &Picked) -> Vec<(&'static str, String)
         if std::env::var_os("DRI_PRIME").is_none() {
             variables.extend(cards::variables_for_opengl());
         }
-    }
-    if settings.low_memory {
-        variables.push(("MALLOC_ARENA_MAX", "2".into()));
     }
     variables
 }
@@ -330,21 +323,14 @@ mod tests {
             ("YX_METAL", "1"),
             ("YX_SERVERS", "near"),
             ("YX_FPS", "unlimited"),
-            ("YX_LARGE_PAGES", "off"),
+            ("YX_LARGE_PAGES", "on"),
             ("YX_FULL_POWER", "on"),
             ("YX_BATTERY", "save"),
             ("YX_COUNTER", "off"),
             ("mesa_glthread", "-"),
-            ("MALLOC_ARENA_MAX", "-"),
         ] {
             assert_eq!(value(&auto, name), expected, "{name}");
         }
-        let low_memory = Settings {
-            low_memory: true,
-            ..auto
-        };
-        assert_eq!(value(&low_memory, "YX_SCALE"), "50");
-        assert_eq!(value(&low_memory, "MALLOC_ARENA_MAX"), "2");
         let own = Settings {
             mode: Mode::Own,
             graphics: Graphics::OpenGl,

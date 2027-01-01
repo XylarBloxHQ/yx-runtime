@@ -273,5 +273,3 @@ Maintenant : graphismes {} sur 10, netteté {} %, pour {} fps.
 La carte graphique s'est arrêtée
 Son pilote a abandonné et l'image ne bouge plus. Ferme Roblox et relance-le.
 Maintenant : graphismes {} sur 10, pour {} fps.
-Use less memory
-Lower textures and a smaller picture to use less RAM. The game may look simpler.

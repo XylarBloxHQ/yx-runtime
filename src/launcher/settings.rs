@@ -68,7 +68,7 @@ macro_rules! choices {
 
 choices!(Start { Launcher = "launcher", Roblox = "roblox", Both = "both" });
 choices!(Graphics { Auto = "auto", Vulkan = "vulkan", OpenGl = "opengl" });
-choices!(Microphone { No = "no", Yes = "yes" });
+choices!(Microphone { Ask = "ask", Yes = "yes", No = "no" });
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings {
@@ -86,7 +86,6 @@ pub struct Settings {
     pub language: Option<Language>,
     pub links: bool,
     pub links_before: Option<String>,
-    pub low_memory: bool,
 }
 
 impl Default for Settings {
@@ -101,13 +100,9 @@ impl Settings {
     }
 
     pub fn load() -> Settings {
-        let text = fs::read_to_string(Settings::file()).unwrap_or_default();
-        let mut settings = Settings::read(&text);
-        let told = text.lines().any(|l| {
-            l.split_once('=')
-                .is_some_and(|(k, _)| k.trim() == "microphone")
-        });
-        if !told {
+        let mut settings =
+            Settings::read(&fs::read_to_string(Settings::file()).unwrap_or_default());
+        if settings.microphone == Microphone::Ask {
             let answer = fs::read_to_string(files::microphone_answer()).unwrap_or_default();
             settings.microphone = Microphone::read(answer.trim());
         }
@@ -144,7 +139,6 @@ impl Settings {
             language: Language::with_code(&word("language")),
             links: is("links", "on"),
             links_before: get("links-before").filter(|value| !value.is_empty()),
-            low_memory: is("low-memory", "on"),
         }
     }
 
@@ -156,7 +150,7 @@ impl Settings {
             .sharpness
             .map_or("auto".into(), |percent| percent.to_string());
         let before = self.links_before.as_deref().unwrap_or("");
-        let lines = [
+        let lines: [(&str, &str, &str); 14] = [
             (
                 "auto, quality, balanced, fps, or own: what you set in Roblox's menu",
                 "mode",
@@ -198,7 +192,7 @@ impl Settings {
                 either(self.near_servers, "near", "any"),
             ),
             (
-                "yes or no: whether Roblox may use the microphone for voice chat",
+                "ask, yes or no: whether Roblox may use the microphone for voice chat",
                 "microphone",
                 self.microphone.word(),
             ),
@@ -221,11 +215,6 @@ impl Settings {
                 "on: yx opens the Play links of Roblox's website",
                 "links",
                 on(self.links),
-            ),
-            (
-                "on: use less memory by lowering textures and render size",
-                "low-memory",
-                on(self.low_memory),
             ),
             ("", "links-before", before),
         ];
@@ -293,7 +282,6 @@ mod tests {
             language: Language::all().last(),
             links: true,
             links_before: Some("x.desktop".into()),
-            low_memory: true,
         };
         assert!(settings.language.is_some());
         assert_eq!(Settings::read(&settings.text()), settings);

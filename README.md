@@ -58,7 +58,7 @@ yx is not made or endorsed by Roblox.
 
 - The game receives keyboard and mouse input on its active surface. yx uses the configured microphone permission and keeps permission dialogs out of the game.
 - Adaptive render scaling starts at full size for a sharp Roblox home screen.
-- The optional low-memory setting uses 50% render scale, lower graphics settings and fewer glibc allocation arenas. Memory use depends on the game and system.
+- `YX_LARGE_PAGES=off` disables large memory pages independently of the power profile.
 
 ## What's new in 0.1.4
 

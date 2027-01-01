@@ -273,5 +273,3 @@ Jetzt: Grafik {} von 10, Schärfe {} %, für {} fps.
 Die Grafikkarte macht nicht weiter
 Ihr Treiber hat aufgegeben, darum steht das Bild still. Bitte schließ Roblox und starte es neu.
 Jetzt: Grafik {} von 10, für {} fps.
-Use less memory
-Lower textures and a smaller picture to use less RAM. The game may look simpler.

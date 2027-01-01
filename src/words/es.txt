@@ -273,5 +273,3 @@ Ahora: gráficos {} de 10, nitidez {} %, para {} fps.
 La tarjeta gráfica se detuvo
 Su controlador dejó de responder y la imagen se quedó quieta. Cierra Roblox y ábrelo de nuevo.
 Ahora: gráficos {} de 10, para {} fps.
-Use less memory
-Lower textures and a smaller picture to use less RAM. The game may look simpler.

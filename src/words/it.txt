@@ -273,5 +273,3 @@ Ora: grafica {} di 10, nitidezza {} %, per {} fps.
 La scheda grafica si è fermata
 Il suo driver si è arreso e l'immagine è ferma. Chiudi Roblox e riaprilo.
 Ora: grafica {} di 10, per {} fps.
-Use less memory
-Lower textures and a smaller picture to use less RAM. The game may look simpler.

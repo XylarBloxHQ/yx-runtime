@@ -137,7 +137,7 @@ yx looks for a server in your region before the game connects, for a better ping
 Whatever Roblox picks
 yx does not look for another server. Roblox alone decides.
 Microphone for voice chat
-Voice chat works only if it is turned on in your Roblox account. Allow lets Roblox use your microphone during the game.
+Voice chat works only if it is turned on in your Roblox account. Ask means that yx asks you once, when Roblox wants to listen for the first time.
 Ask
 Allow
 Never
@@ -273,5 +273,3 @@ Now: graphics {} of 10, sharpness {} %, for {} fps.
 The graphics card stopped
 Its driver gave up, so the picture stands still. Please close Roblox and start it again.
 Now: graphics {} of 10, for {} fps.
-Use less memory
-Lower textures and a smaller picture to use less RAM. The game may look simpler.

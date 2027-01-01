@@ -273,5 +273,3 @@ Az efekt, görüş {} / 10
 Ekran kartı durdu
 Sürücüsü pes etti, görüntü dondu. Lütfen Roblox'u kapatıp yeniden aç.
 Şimdi: grafik {} / 10, hedef {} fps.
-Use less memory
-Lower textures and a smaller picture to use less RAM. The game may look simpler.
