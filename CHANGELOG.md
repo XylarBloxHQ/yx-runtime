@@ -1,5 +1,29 @@
 # Changes
 
+## 0.1.7 (31 December 2026)
+
+**Added**
+
+- **Use less memory** in the Speed tab. It uses lower textures, graphics level 1, a 50% render size, and `MALLOC_ARENA_MAX=2` for the game process.
+
+**Measured**
+
+- Off-screen real Roblox test (place 18687417158, 0.1.6 binary, `YX_METAL=1 YX_SCALE=100 YX_FPS=unlimited YX_LARGE_PAGES=off`): main process RSS about 1.86–1.91 GB after load. With aggressive low-memory env (`YX_SCALE=50 YX_FPS=30 YX_LARGE_PAGES=off MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=65536`): about 2.00–2.02 GB after load. 300–400 MB was not reached in this test.
+
+## 0.1.6 (31 December 2026)
+
+**Changed**
+
+- Auto render scale starts at the window's full size and lowers only when the game is slow, so the Roblox home screen and menus are not drawn at a reduced scale at the start.
+- Large memory pages are no longer turned on automatically for fast modes. They can still be turned on with `YX_LARGE_PAGES=on`.
+
+## 0.1.5 (31 December 2026)
+
+**Fixed**
+
+- **Keyboard and mouse stopped working after joining a game.** 0.1.4 asked "May Roblox use your microphone?" as a sheet on the Roblox window when Roblox first wanted to listen. `windowWillBeginSheet:` made Roblox take its view out of focus (`unfocus`), and on a full-screen game the question window stayed hidden behind the game, so it could not be answered and input stayed off. yx no longer asks during the game: Roblox hears silence unless **Allow** is chosen under **Microphone for voice chat** in the launcher's Online tab (`Microphone = yes` in settings, or `YX_MICROPHONE=yes`). Verified with the real Roblox app joining place 18687417158: no `unfocus` line, `[Initializer]: All components initialized`, and a key press dismissed the game's "Press anything to continue" prompt.
+- The launcher's microphone choice is now **Allow** or **Never**; an older `ask` setting reads as **Never**, while an earlier saved "yes" answer is kept.
+
 ## 0.1.4 (31 December 2026)
 
 The biggest update so far, for every kind of PC.

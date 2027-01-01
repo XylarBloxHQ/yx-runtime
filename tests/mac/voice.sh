@@ -21,7 +21,7 @@ listen() {
 export YX_HOME="$program/home"
 listen YX_MICROPHONE=yes STATUS=3
 listen YX_MICROPHONE=no STATUS=2
-listen YX_MICROPHONE=ask PRESS=Allow
-listen YX_MICROPHONE=ask PRESS="Don't allow"
-[ $bad = 0 ] && echo "voice: every answer works" || echo FAIL
+listen YX_MICROPHONE=ask STATUS=2
+listen STATUS=2
+[ $bad = 0 ] && echo "voice: permission does not interrupt the game" || echo FAIL
 exit $bad

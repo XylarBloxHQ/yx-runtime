@@ -144,13 +144,13 @@ only_the_launcher() {
     check app_says begun
     check no_desktop_registration
     open_tab graphics 3
-    click 777 480
+    click 777 530
     open_tab system 6
     click 555 180
     grep -E "^(graphics|vr|start) " "$HOME/.config/yx/settings"
     click 721 321
     open_tab speed 4
-    click 525 175
+    click 525 192
     grep -E "^(graphics|fps|vr) " "$HOME/.config/yx/settings"
     open_tab online 5
     click 710 180

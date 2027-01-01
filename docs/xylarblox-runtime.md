@@ -1,7 +1,7 @@
 # XylarBlox runtime integration
 
-This distribution is based on yx v0.1.4, upstream revision
-`c0354770fd54fcccfef1ecbc0a8037937c3b30fd`. The original developer is
+This distribution is based on yx v0.1.7, upstream revision
+`f1e531a727ce003dab1b884e9bd64312348d8307`. The original developer is
 [yx (usbstarzz-ux)](https://github.com/usbstarzz-ux/yx), a member of the
 XylarBlox team. Preserve the upstream copyright and MIT license.
 
@@ -30,6 +30,7 @@ XylarBlox team. Preserve the upstream copyright and MIT license.
   yx fits the image to the full window and keeps the desktop and input
   coordinates at their original size.
 - `YX_SYNC=on|off`: requests synchronized or unsynchronized presentation on Metal and OpenGL, with compositor/driver constraints.
+- `YX_LARGE_PAGES=off`: disables large pages independently of `YX_BOOST`. `YX_LARGE_PAGES=on` opts in.
 - Keep yx's own existing `YX_METAL`, `YX_FPS`, `YX_BOOST` and `YX_MENUS` settings;
   do not pass Rosemary-only variables or reuse its prefix as a yx home.
 

@@ -52,7 +52,13 @@ fetch -qo - https://raw.githubusercontent.com/XylarBloxHQ/yx-runtime/main/instal
 
 yx is not made or endorsed by Roblox.
 
-[What's new](#whats-new-in-014) · [Install](#install) · [Modes](#quality-balanced-or-max-fps) · [VR](#vr) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [Remove](#update-and-remove)
+[What's new](#whats-new-in-017) · [Install](#install) · [Modes](#quality-balanced-or-max-fps) · [VR](#vr) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [Remove](#update-and-remove)
+
+## What's new in 0.1.7
+
+- The game receives keyboard and mouse input on its active surface. yx uses the configured microphone permission and keeps permission dialogs out of the game.
+- Adaptive render scaling starts at full size for a sharp Roblox home screen.
+- The optional low-memory setting uses 50% render scale, lower graphics settings and fewer glibc allocation arenas. Memory use depends on the game and system.
 
 ## What's new in 0.1.4
 

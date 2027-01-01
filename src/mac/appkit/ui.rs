@@ -305,6 +305,8 @@ struct Mouse {
     shape: usize,
     serial: u32,
     over: usize,
+    surface: usize,
+    offset: (f64, f64),
     real: (f64, f64),
     pos: (f64, f64),
     free: bool,
@@ -1513,16 +1515,12 @@ unsafe fn on_pointer(_: usize, _: usize, op: u32, a: &[u64; 20]) {
         if e(Event::enter) {
             ui.mouse.serial = a[0] as u32;
             let s = a[1] as usize;
-            let k = ui
-                .wins
-                .iter()
-                .find(|w| w.area.surface == s)
-                .map_or(0, |w| w.key);
-            ui.enter(k, fixed(a[2]), fixed(a[3]), now());
+            let (k, offset) = ui.input_target(s).unwrap_or((0, (0.0, 0.0)));
+            ui.enter_at(k, s, fixed(a[2]), fixed(a[3]), offset, now());
         } else if e(Event::leave) {
             ui.leave(now());
         } else if e(Event::motion) {
-            ui.motion(fixed(a[1]), fixed(a[2]), stamp(a[0]));
+            ui.motion_at(fixed(a[1]), fixed(a[2]), stamp(a[0]));
         } else if e(Event::button) {
             ui.serial = a[0] as u32;
             ui.button(a[2] as u32, a[3] == 1, stamp(a[1]));
@@ -1605,16 +1603,44 @@ impl Ui {
         }
     }
 
+    pub fn input_target(&self, surface: usize) -> Option<(usize, (f64, f64))> {
+        self.wins.iter().find_map(|w| {
+            if w.area.surface == surface {
+                Some((w.key, (0.0, 0.0)))
+            } else {
+                w.parts
+                    .iter()
+                    .find(|part| part.area.surface == surface)
+                    .map(|part| (w.key, (part.at.0 as f64, part.at.1 as f64)))
+            }
+        })
+    }
+
     pub fn enter(&mut self, win: usize, x: f64, y: f64, time: f64) {
-        if self.mouse.rel != 0 && self.mouse.over != win {
+        let surface = self.win(win).map_or(0, |w| w.area.surface);
+        self.enter_at(win, surface, x, y, (0.0, 0.0), time);
+    }
+
+    pub fn enter_at(
+        &mut self,
+        win: usize,
+        surface: usize,
+        x: f64,
+        y: f64,
+        offset: (f64, f64),
+        time: f64,
+    ) {
+        if self.mouse.lock != 0 && (self.mouse.over != win || self.mouse.surface != surface) {
             self.unlock();
         }
         let mouse = &mut self.mouse;
         mouse.over = win;
-        mouse.real = (x, y);
+        mouse.surface = surface;
+        mouse.offset = offset;
+        mouse.real = (x + offset.0, y + offset.1);
         mouse.shown = None;
         if mouse.free {
-            mouse.pos = (x, y);
+            mouse.pos = mouse.real;
         }
         let (x, y) = mouse.pos;
         self.place();
@@ -1629,6 +1655,8 @@ impl Ui {
         let win = self.mouse.over;
         self.unlock();
         self.mouse.over = 0;
+        self.mouse.surface = 0;
+        self.mouse.offset = (0.0, 0.0);
         if win != 0 {
             self.out.push(Raw::Leave { win, t: time });
         }
@@ -1653,6 +1681,11 @@ impl Ui {
             self.place();
         }
         self.moved(d, time);
+    }
+
+    pub fn motion_at(&mut self, x: f64, y: f64, time: f64) {
+        let offset = self.mouse.offset;
+        self.motion(x + offset.0, y + offset.1, time);
     }
 
     pub fn relative(&mut self, dx: f64, dy: f64, t: f64) {
@@ -1815,14 +1848,16 @@ impl Ui {
 
     fn update_lock(&mut self) {
         let mouse = &mut self.mouse;
+        let surface = mouse.surface;
+        if surface == 0 {
+            return;
+        }
         if let Some(desk) = x11::on() {
             if mouse.free || mouse.lock != 0 || mouse.over == 0 || mouse.over != self.focus {
                 return;
             }
-            if let Some(w) = self.wins.iter().find(|w| w.key == mouse.over) {
-                mouse.locked = desk.hold_mouse(w.area.surface);
-                mouse.lock = mouse.locked as usize;
-            }
+            mouse.locked = desk.hold_mouse(surface);
+            mouse.lock = mouse.locked as usize;
             return;
         }
         if mouse.free
@@ -1835,9 +1870,6 @@ impl Ui {
         {
             return;
         }
-        let Some(w) = self.wins.iter().find(|w| w.key == mouse.over) else {
-            return;
-        };
         mouse.rel = wl::listen(
             wl::make(
                 self.globals.relative,
@@ -1858,7 +1890,7 @@ impl Ui {
                 &zwp_locked_pointer_v1::I as *const _ as usize,
                 &[
                     0u32.into(),
-                    w.area.surface.into(),
+                    surface.into(),
                     mouse.proxy.into(),
                     0u32.into(),
                     2u32.into(),
@@ -1878,10 +1910,11 @@ impl Ui {
         if mouse.lock == 0 {
             return;
         }
-        let window = self.wins.iter().find(|w| w.key == mouse.over);
+        let surface = mouse.surface;
+        let at = (mouse.pos.0 - mouse.offset.0, mouse.pos.1 - mouse.offset.1);
         if let Some(desk) = x11::on() {
-            if let Some(w) = window {
-                desk.free_mouse(w.area.surface, mouse.pos);
+            if surface != 0 {
+                desk.free_mouse(surface, at);
             }
             mouse.real = mouse.pos;
             (mouse.lock, mouse.locked) = (0, false);
@@ -1890,11 +1923,25 @@ impl Ui {
         wl_req!(
             mouse.lock,
             zwp_locked_pointer_v1.set_cursor_position_hint,
-            mouse.pos.0,
-            mouse.pos.1
+            at.0,
+            at.1
         );
-        if let Some(w) = window.filter(|w| !w.taken()) {
-            wl_req!(w.area.surface, wl_surface.commit);
+        let taken = self
+            .wins
+            .iter()
+            .find(|w| w.key == mouse.over)
+            .is_some_and(|w| {
+                if w.area.surface == surface {
+                    w.area.taken.load(Acquire)
+                } else {
+                    w.parts
+                        .iter()
+                        .find(|part| part.area.surface == surface)
+                        .is_some_and(|part| part.area.taken.load(Acquire))
+                }
+            });
+        if surface != 0 && !taken {
+            wl_req!(surface, wl_surface.commit);
         }
         mouse.real = mouse.pos;
         wl::destroy(mouse.lock, 0);
@@ -2072,11 +2119,7 @@ unsafe fn on_keyboard(_: usize, _: usize, op: u32, a: &[u64; 20]) {
             ui.serial = i(0);
             let s = a[1] as usize;
             let held: Vec<u32> = wl::array(a[2]);
-            let k = ui
-                .wins
-                .iter()
-                .find(|w| w.area.surface == s)
-                .map_or(0, |w| w.key);
+            let k = ui.input_target(s).map_or(0, |(key, _)| key);
             ui.enter_keyboard(k, &held);
         } else if e(Event::leave) {
             ui.leave_keyboard();

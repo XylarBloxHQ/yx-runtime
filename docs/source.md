@@ -273,7 +273,7 @@ Roblox's Mac app has no VR code, so it cannot draw a world for two eyes. yx show
 |---|---|
 | `mac/media/mod.rs` | Pictures and video: CoreVideo buffers and IOSurface (`pixels`), CoreMedia times and samples (`samples`), VideoToolbox on the system's libavcodec (`decode`), AVFoundation capture without cameras (`capture`), the microphone (`microphone`). |
 | `mac/media/capture.rs` | AVFoundation's devices: microphones are there, with the same answer to "may I" as everywhere (`microphone.rs`). There are no cameras, so those lists are empty and a session never runs. |
-| `mac/media/microphone.rs` | Whether a program may listen: the wish from the launcher, or the question that yx asks once. See [Voice chat](#voice-chat). |
+| `mac/media/microphone.rs` | Whether a program may listen. Checks the privacy override, then the explicit or saved permission. See [Voice chat](#voice-chat). |
 | `mac/media/decode.rs` | VideoToolbox: decoding on the processor with the system's libavcodec, loaded when the first session is made. There is no encoder and no hardware decoder here, and the questions about them are answered so. |
 | `mac/media/pixels.rs` | CoreVideo pixel buffers, pools and Metal textures made from them; IOSurface as plain memory of this program. |
 | `mac/media/samples.rs` | CoreMedia: times, blocks of data, descriptions of a video format and samples made of all of them. |
@@ -373,7 +373,7 @@ A new text in the code: write `say!("English words")` and add the same words as 
 
 ### Voice chat
 
-Roblox asks for the microphone in two ways, through CoreAudio's devices and through an AudioUnit, and asks AVCaptureDevice whether it may. `media/microphone.rs` keeps the answer: from the launcher (`YX_MICROPHONE`), or from the question that was asked once (`~/.local/share/yx/microphone`). Until there is a yes, a stream that wants to listen runs on silence, with the right timing. When the yes comes, it changes over to the real microphone without a new start.
+Roblox asks for the microphone in two ways, through CoreAudio's devices and through an AudioUnit, and asks AVCaptureDevice whether it may. `media/microphone.rs` reads `YX_MICROPHONE=yes|no` or the previously saved answer in `~/.local/share/yx/microphone`. The default is no, which keeps capture streams silent and preserves their timing. `YX_ALLOW_MICROPHONE=0` takes precedence and disables input devices.
 
 ## Good to know
 

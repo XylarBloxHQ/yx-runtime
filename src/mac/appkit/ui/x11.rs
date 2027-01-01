@@ -1734,11 +1734,9 @@ impl Ui {
             }
             return;
         }
-        let key = self
-            .wins
-            .iter()
-            .find(|w| w.area.surface == any.window)
-            .map_or(0, |w| w.key);
+        let target = self.input_target(any.window);
+        let key = target.map_or(0, |(key, _)| key);
+        let offset = target.map_or((0.0, 0.0), |(_, offset)| offset);
         match any.kind {
             KEY_PRESS | KEY_RELEASE => {
                 let input: Input = event.read();
@@ -1749,7 +1747,7 @@ impl Ui {
                 }
             }
             BUTTON_PRESS | BUTTON_RELEASE => self.pressed(event.read()),
-            MOTION | ENTER | LEAVE => self.moved_on_x11(desk, key, event.read()),
+            MOTION | ENTER | LEAVE => self.moved_on_x11(desk, key, offset, event.read()),
             FOCUS_IN | FOCUS_OUT if key != 0 => self.focused(desk, key, event.read()),
             VISIBILITY => {
                 const COVERED: i32 = 2;
@@ -1838,8 +1836,11 @@ impl Ui {
         }
     }
 
-    fn moved_on_x11(&mut self, desk: &Desk, key: usize, input: Input) {
-        let (x, y) = (desk.points(input.x), desk.points(input.y));
+    fn moved_on_x11(&mut self, desk: &Desk, key: usize, offset: (f64, f64), input: Input) {
+        let (x, y) = (
+            desk.points(input.x) + offset.0,
+            desk.points(input.y) + offset.1,
+        );
         let crossing = input.any.kind != MOTION;
         if key == 0 || crossing && (input.state == GRABBED || input.code == FROM_A_CHILD) {
             return;
@@ -1851,8 +1852,17 @@ impl Ui {
             return;
         }
         if self.mouse.over != key {
-            return self.enter(key, x, y, now());
+            return self.enter_at(
+                key,
+                input.any.window,
+                desk.points(input.x),
+                desk.points(input.y),
+                offset,
+                now(),
+            );
         }
+        self.mouse.surface = input.any.window;
+        self.mouse.offset = offset;
         self.update_lock();
         self.motion(x, y, stamp(input.time as u64));
     }
@@ -1905,16 +1915,10 @@ impl Ui {
                         self.key(code, false, now());
                     }
                 }
+                self.focus_in(desk, key);
             }
             (_, GRABBED | UNGRABBED) => {}
-            (FOCUS_IN, _) if self.focus != key => {
-                let [base, latched, locked, group] = desk.modifiers();
-                self.modifiers(base, latched, locked, group);
-                self.enter_keyboard(key, &desk.pressed());
-                self.clip.count += (self.clip.mine == 0) as usize;
-                self.activate(key, true);
-                self.update_lock();
-            }
+            (FOCUS_IN, _) if self.focus != key => self.focus_in(desk, key),
             (FOCUS_OUT, _) if self.focus == key => {
                 self.unlock();
                 self.leave_keyboard();
@@ -1922,6 +1926,18 @@ impl Ui {
             }
             _ => {}
         }
+    }
+
+    fn focus_in(&mut self, desk: &Desk, key: usize) {
+        if self.focus == key {
+            return;
+        }
+        let [base, latched, locked, group] = desk.modifiers();
+        self.modifiers(base, latched, locked, group);
+        self.enter_keyboard(key, &desk.pressed());
+        self.clip.count += (self.clip.mine == 0) as usize;
+        self.activate(key, true);
+        self.update_lock();
     }
 
     fn activate(&mut self, key: usize, on: bool) {

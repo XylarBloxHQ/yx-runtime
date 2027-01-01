@@ -52,6 +52,7 @@ pub enum Act {
     Start(Start),
     Language(Option<Language>),
     Links(bool),
+    LowMemory(bool),
 }
 
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -393,6 +394,7 @@ impl Board {
                 self.change(|settings| settings.language = language);
             }
             Act::Links(on) => self.take_links(on),
+            Act::LowMemory(on) => self.change(|settings| settings.low_memory = on),
         }
     }
 
@@ -581,9 +583,14 @@ impl Board {
         let places = self.places();
         player::limit_frames(settings.rate, &places.settings)?;
         let hardware = self.read_hardware();
-        let tuning = picked
-            .choice
-            .map(|_| Tuning::new(settings.mode, picked.level(), hardware));
+        let tuning = picked.choice.map(|_| {
+            let (mode, level) = if settings.low_memory {
+                (Mode::Fps, 1)
+            } else {
+                (settings.mode, picked.level())
+            };
+            Tuning::new(mode, level, hardware)
+        });
         places.apply(tuning.as_ref())
     }
 }
