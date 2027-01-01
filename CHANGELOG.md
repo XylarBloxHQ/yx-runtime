@@ -1,5 +1,12 @@
 # Changes
 
+## 0.1.5 (31 December 2026)
+
+**Fixed**
+
+- **Keyboard and mouse stopped working after joining a game.** 0.1.4 asked "May Roblox use your microphone?" as a sheet on the Roblox window when Roblox first wanted to listen. `windowWillBeginSheet:` made Roblox take its view out of focus (`unfocus`), and on a full-screen game the question window stayed hidden behind the game, so it could not be answered and input stayed off. yx no longer asks during the game: Roblox hears silence unless **Allow** is chosen under **Microphone for voice chat** in the launcher's Online tab (`Microphone = yes` in settings, or `YX_MICROPHONE=yes`). Verified with the real Roblox app joining place 18687417158: no `unfocus` line, `[Initializer]: All components initialized`, and a key press dismissed the game's "Press anything to continue" prompt.
+- The launcher's microphone choice is now **Allow** or **Never**; an older `ask` setting reads as **Never**, while an earlier saved "yes" answer is kept.
+
 ## 0.1.4 (31 December 2026)
 
 The biggest update so far, for every kind of PC.

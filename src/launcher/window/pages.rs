@@ -545,11 +545,10 @@ fn online(painter: &mut Painter, shown: &Shown) {
         painter.choices(
             &say!("Microphone for voice chat"),
             &say!(
-                "Voice chat works only if it is turned on in your Roblox account. Ask means that yx \
-                 asks you once, when Roblox wants to listen for the first time."
+                "Voice chat works only if it is turned on in your Roblox account. Allow lets Roblox \
+                 use your microphone during the game."
             ),
             &[
-                microphone(Microphone::Ask, say!("Ask")),
                 microphone(Microphone::Yes, say!("Allow")),
                 microphone(Microphone::No, say!("Never")),
             ],

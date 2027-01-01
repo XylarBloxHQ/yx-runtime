@@ -48,7 +48,11 @@ fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.s
 
 yx is not made or endorsed by Roblox.
 
-**Contents:** [What's new](#whats-new-in-014) · [Install](#install) · [What yx opens](#what-yx-opens) · [Modes and graphics](#modes-and-graphics) · [Too slow?](#too-slow) · [Laptops](#laptops) · [Pages inside Roblox](#pages-inside-roblox) · [Voice chat](#voice-chat) · [VR](#vr) · [Languages](#languages) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [What does not work](#what-does-not-work) · [Commands](#commands) · [Update and remove](#update-and-remove)
+**Contents:** [What's new](#whats-new-in-015) · [Install](#install) · [What yx opens](#what-yx-opens) · [Modes and graphics](#modes-and-graphics) · [Too slow?](#too-slow) · [Laptops](#laptops) · [Pages inside Roblox](#pages-inside-roblox) · [Voice chat](#voice-chat) · [VR](#vr) · [Languages](#languages) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [What does not work](#what-does-not-work) · [Commands](#commands) · [Update and remove](#update-and-remove)
+
+## What's new in 0.1.5
+
+**Keyboard and mouse work when you join a game.** In 0.1.4, yx asked "May Roblox use your microphone?" as a sheet on the game window when Roblox first wanted to listen. Roblox answered by taking its view out of focus, and the question could stay hidden behind the full-screen game, so clicks and keys did nothing. The question no longer opens during the game. To use voice chat, choose **Allow** under **Microphone for voice chat** in the launcher's Online tab; the default is **Never**, and Roblox hears silence. Verified with the real Roblox app: the game finished loading and a key press worked, with no unfocus line in the log.
 
 ## What's new in 0.1.4
 
@@ -64,7 +68,7 @@ The biggest update so far. It is made for every kind of PC, from an old laptop t
 | **[Laptops](#laptops)** | The strong graphics card of two, 60 fps on battery, full speed when plugged in. |
 | **[Near servers, sooner](#servers-and-ping)** | yx picks a near server before the game connects. When you join a friend, it stays out of the way. |
 | **[Pages inside Roblox](#pages-inside-roblox)** | Profiles, friends, search, inventories, games, servers and communities open in Roblox instead of the browser. |
-| **[Voice chat](#voice-chat)** | Your microphone works, after yx has asked you. |
+| **[Voice chat](#voice-chat)** | Your microphone works if you allow it under Online. |
 | **[16 more languages](#languages)** | yx speaks the language of your system. |
 | **[Real FreeBSD support](#freebsd)** | yx is a FreeBSD program now and no longer needs the layer for Linux programs. |
 | **AMD and Intel cards** | Pictures stay compressed in the card's memory, which is less work for it. |
@@ -280,9 +284,9 @@ What only your login can show, such as your friends and requests, has been teste
 
 ## Voice chat
 
-Voice chat has to be turned on in your Roblox account first. When Roblox wants to listen for the first time, yx asks: "May Roblox use your microphone?" Until you allow it, Roblox hears only silence. Your answer stays, and you can change it in the launcher under Online: Ask, Allow or Never.
+Voice chat has to be turned on in your Roblox account first. Choose **Allow** under **Microphone for voice chat** in the launcher's Online tab if you want Roblox to listen; until then, Roblox hears only silence. yx does not ask during a game, because a question on the game window made Roblox take its view out of focus and stop taking clicks and keys.
 
-Sound comes from PipeWire, or from ALSA if you have no PipeWire. A test program heard every tone it should, before and after the question. Nobody has talked in a real voice chat with it yet, so [tell us](https://github.com/usbstarzz-ux/yx/issues) how it went.
+Sound comes from PipeWire, or from ALSA if you have no PipeWire. A test program heard every tone it should. Nobody has talked in a real voice chat with it yet, so [tell us](https://github.com/usbstarzz-ux/yx/issues) how it went.
 
 ## VR
 
