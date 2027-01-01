@@ -667,6 +667,11 @@ impl Board {
             self.note(reason);
         }
         let link = self.link.lock().unwrap().clone();
+        let link = if settings.near_servers {
+            near_server_link(link.as_deref()).or(link)
+        } else {
+            link
+        };
         if player::launch(&self.place.app(), link.as_deref(), &settings, &picked)? {
             self.place.opened();
         }
@@ -687,6 +692,23 @@ impl Board {
         });
         places.apply(tuning.as_ref())
     }
+}
+
+fn near_server_link(link: Option<&str>) -> Option<String> {
+    let link = link?;
+    if ["gameInstanceId=", "accessCode=", "privateServerLinkCode=", "linkCode="]
+        .into_iter()
+        .any(|part| link.contains(part))
+    {
+        return None;
+    }
+    let place = link.split("placeId=").nth(1)?.split(['&', '#', '?', ' ', '/']).next()?.parse::<u64>().ok()?;
+    let service = crate::mac::site::Service::new(vec![]);
+    let servers = crate::mac::net::games::servers(&service, place, crate::mac::net::games::Kind::Public).ok()?;
+    let server = crate::mac::net::games::best_first(servers)
+        .into_iter()
+        .find(|server| !server.id.is_empty() && server.playing + 1 < server.room)?;
+    Some(server.link(place))
 }
 
 fn note_of_a_failed_start() -> PathBuf {
