@@ -48,7 +48,13 @@ fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.s
 
 yx is not made or endorsed by Roblox.
 
-**Contents:** [What's new](#whats-new-in-017) · [Install](#install) · [What yx opens](#what-yx-opens) · [Modes and graphics](#modes-and-graphics) · [Too slow?](#too-slow) · [Laptops](#laptops) · [Pages inside Roblox](#pages-inside-roblox) · [Voice chat](#voice-chat) · [VR](#vr) · [Languages](#languages) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [What does not work](#what-does-not-work) · [Commands](#commands) · [Update and remove](#update-and-remove)
+**Contents:** [What's new](#whats-new-in-018) · [Install](#install) · [What yx opens](#what-yx-opens) · [Modes and graphics](#modes-and-graphics) · [Too slow?](#too-slow) · [Laptops](#laptops) · [Pages inside Roblox](#pages-inside-roblox) · [Voice chat](#voice-chat) · [VR](#vr) · [Languages](#languages) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [What does not work](#what-does-not-work) · [Commands](#commands) · [Update and remove](#update-and-remove)
+
+## What's new in 0.1.8
+
+- A second Roblox launch is ignored when one is already running.
+- Presence lookups for the friends page continue when one batch fails.
+- Low memory mode also sets `MALLOC_MMAP_THRESHOLD_=65536` and `MALLOC_TRIM_THRESHOLD_=65536`.
 
 ## What's new in 0.1.7
 

@@ -1,5 +1,16 @@
 # Changes
 
+## 0.1.8 (1 January 2027)
+
+**Fixed**
+
+- A second Roblox launch is ignored when one is already running.
+- Presence lookups for the friends page continue when one batch fails.
+
+**Changed**
+
+- Low memory mode also sets `MALLOC_MMAP_THRESHOLD_=65536` and `MALLOC_TRIM_THRESHOLD_=65536`.
+
 ## 0.1.7 (31 December 2026)
 
 **Added**

@@ -94,7 +94,7 @@ pub fn presences(service: &Service, ids: &[u64]) -> Vec<(u64, Presence)> {
     for some in ids.chunks(50) {
         let body = format!("{{\"userIds\":[{}]}}", service::list_of(some));
         let Ok(answer) = service.post("presence", "/v1/presence/users", &body) else {
-            break;
+            continue;
         };
         for json in answer.get("userPresences").list() {
             all.push((json.get("userId").number() as u64, Presence::read(json)));

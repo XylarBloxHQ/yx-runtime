@@ -123,6 +123,9 @@ pub fn launch(
     settings: &Settings,
     picked: &Picked,
 ) -> Fallible<bool> {
+    if runs(app) {
+        return Ok(true);
+    }
     let explain = |error: std::io::Error| error.to_string();
     let log = last::log_file();
     fs::create_dir_all(log.parent().unwrap()).map_err(explain)?;
@@ -207,6 +210,8 @@ fn variables(settings: &Settings, picked: &Picked) -> Vec<(&'static str, String)
     }
     if settings.low_memory {
         variables.push(("MALLOC_ARENA_MAX", "2".into()));
+        variables.push(("MALLOC_MMAP_THRESHOLD_", "65536".into()));
+        variables.push(("MALLOC_TRIM_THRESHOLD_", "65536".into()));
     }
     variables
 }
