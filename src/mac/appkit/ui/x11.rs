@@ -1852,8 +1852,16 @@ impl Ui {
             return;
         }
         if self.mouse.over != key {
-            return self.enter_at(key, desk.points(input.x), desk.points(input.y), offset, now());
+            return self.enter_at(
+                key,
+                input.any.window,
+                desk.points(input.x),
+                desk.points(input.y),
+                offset,
+                now(),
+            );
         }
+        self.mouse.surface = input.any.window;
         self.mouse.offset = offset;
         self.update_lock();
         self.motion(x, y, stamp(input.time as u64));
