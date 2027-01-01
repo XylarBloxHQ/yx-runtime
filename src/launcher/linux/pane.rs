@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use super::wait_for;
 use crate::launcher::window::{Input, Size};
 use crate::mac::appkit::ui::{self, Cursor, Raw, Wish};
-use crate::mac::appkit::{event, wl};
+use crate::mac::appkit::{event, screen, wl};
 
 pub use crate::mac::appkit::ui::now;
 
@@ -16,8 +16,24 @@ pub const FRAME_TIME: f64 = 0.0075;
 const WINDOW: usize = 1;
 const HAND: u32 = 4;
 const SHIFT: usize = 0x20000;
+const A_NOTCH: f64 = 70.0;
+const MAY_REPEAT: std::ops::RangeInclusive<u16> = 0x79..=0x7e;
+
+fn fitting((width, height): (i32, i32), screens: &[(i32, i32, f64, f64)]) -> (i32, i32) {
+    const BESIDE: i32 = 16;
+    const ABOVE_AND_BELOW: i32 = 48;
+    const SMALLEST: (i32, i32) = (640, 400);
+    let (mut fit_width, mut fit_height) = (width, height);
+    for (wide, high, scale, _) in screens {
+        let [wide, high] = [wide, high].map(|side| (*side as f64 / scale.max(0.5)) as i32);
+        fit_width = fit_width.min(wide - BESIDE);
+        fit_height = fit_height.min(high - ABOVE_AND_BELOW);
+    }
+    (fit_width.max(SMALLEST.0), fit_height.max(SMALLEST.1))
+}
 
 pub fn open(title: &str, width: i32, height: i32) -> bool {
+    let (width, height) = fitting((width, height), &screen::all());
     let opened = ui::open(Wish {
         key: WINDOW,
         title,
@@ -84,13 +100,14 @@ fn translate(raw: Raw) -> Option<Input> {
         Raw::Button {
             n: 0, down, x, y, ..
         } => Input::Button(down, x, y),
+        Raw::Scroll { dy, precise, .. } => Input::Wheel(-dy * if precise { 1.0 } else { A_NOTCH }),
         Raw::Key {
             code,
             down: true,
-            again: false,
+            again,
             flags,
             ..
-        } => Input::Key(code, flags & SHIFT != 0),
+        } if !again || MAY_REPEAT.contains(&code) => Input::Key(code, flags & SHIFT != 0),
         _ => return None,
     })
 }
@@ -138,4 +155,16 @@ pub fn wait(mut bell: &PipeReader, milliseconds: i32) {
     if let Some(commands) = commands.filter(|_| commanded) {
         obey(commands);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn the_window_fits_the_screen() {
+    let wished = (920, 580);
+    assert_eq!(fitting(wished, &[]), wished);
+    assert_eq!(fitting(wished, &[(1920, 1080, 1.0, 60.0)]), wished);
+    assert_eq!(fitting(wished, &[(1366, 768, 1.0, 60.0)]), wished);
+    assert_eq!(fitting(wished, &[(1280, 720, 1.5, 60.0)]), (837, 432));
+    assert_eq!(fitting(wished, &[(3840, 2160, 4.0, 60.0)]), (920, 492));
+    assert_eq!(fitting(wished, &[(800, 480, 1.0, 60.0)]), (784, 432));
 }

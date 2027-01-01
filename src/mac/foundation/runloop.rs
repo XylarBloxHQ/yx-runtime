@@ -9,7 +9,6 @@ use crate::mac::system::{self, uptime};
 use crate::{call_block, sys};
 
 extern "C" {
-    fn eventfd(a: u32, f: i32) -> i32;
     fn ppoll(p: *mut Poll, n: u64, t: *const [i64; 2], s: usize) -> i32;
 }
 
@@ -223,9 +222,7 @@ pub struct Loop {
 
 impl Loop {
     fn event(&self) -> i32 {
-        *self
-            .event
-            .get_or_init(|| unsafe { eventfd(0, crate::sys::CLOSE_ON_START_AND_NEVER_WAIT) })
+        *self.event.get_or_init(sys::new_bell)
     }
 
     fn wake(&self) {
@@ -747,6 +744,8 @@ pub fn unwatch_on(l: Id, id: u64) -> bool {
 
 type Shared = (i32, fn() -> bool, fn(bool));
 
+const NOTHING_TO_WATCH: i32 = -1;
+
 static SHARED: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
 
 pub fn watch_shared(fd: i32, before: fn() -> bool, after: fn(bool)) {
@@ -880,28 +879,22 @@ unsafe fn sleep(l: Id, main: bool, until: u64) -> Option<bool> {
             .collect()
     };
     let first = polls.len();
-    let shared: Vec<Shared> = if run_loop.main.load(Relaxed) {
-        SHARED
-            .lock()
-            .unwrap()
-            .iter()
-            .copied()
-            .filter(|s| {
-                let ok = s.1();
-                if !ok {
-                    until = 0;
-                }
-                ok
-            })
-            .collect()
+    let shared = if run_loop.main.load(Relaxed) {
+        SHARED.lock().unwrap().clone()
     } else {
         vec![]
     };
-    polls.extend(shared.iter().map(|s| Poll {
-        fd: s.0,
-        want: 1,
-        got: 0,
-    }));
+    for (fd, may_sleep, _) in &shared {
+        let quiet = may_sleep();
+        if !quiet {
+            until = 0;
+        }
+        polls.push(Poll {
+            fd: if quiet { *fd } else { NOTHING_TO_WATCH },
+            want: 1,
+            got: 0,
+        });
+    }
     if main {
         polls.push(Poll {
             fd: dispatch::main_fd(),

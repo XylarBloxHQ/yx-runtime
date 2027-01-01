@@ -1,13 +1,14 @@
 pub mod air;
 pub mod appkit;
 pub mod audio;
-mod boost;
+pub mod boost;
 pub mod cpu;
 pub mod cxx;
 pub mod dispatch;
 mod ext;
 pub mod foundation;
 pub mod graphics;
+pub mod host;
 pub mod iokit;
 pub mod media;
 pub mod metal;
@@ -17,6 +18,7 @@ pub mod objc;
 pub mod opengl;
 mod pages;
 pub mod posix;
+pub mod site;
 pub mod system;
 pub mod trace;
 mod unwind;
@@ -48,6 +50,7 @@ use cpu::{crash, Code, MAC_PROCESSOR, NOT_FOR_US};
 use crate::library::{library, symbol};
 use crate::sys::*;
 use crate::util::*;
+use crate::words::{self, Language};
 
 pub struct Image {
     pub path: PathBuf,
@@ -563,6 +566,11 @@ const LISTS: &[List] = &[
     cpu::names::list,
 ];
 
+pub fn without_a_program() {
+    unsafe { system::thread_start() };
+    boot();
+}
+
 fn boot() {
     static B: std::sync::Once = std::sync::Once::new();
     B.call_once(|| {
@@ -579,6 +587,7 @@ fn boot() {
             iokit::register,
             media::register,
             misc::register,
+            site::register,
         ] {
             f();
         }
@@ -753,11 +762,20 @@ pub fn load(path: &Path) -> Fallible<usize> {
         .unwrap();
     let size = sys::whole_pages(hi - lo);
     unsafe {
-        let base = crate::host::map_image_at_or_anywhere(lo, size);
-        if base == MAP_FAILED {
-            return Err("out of memory".into());
+        let mut base = mmap(
+            lo as *mut c_void,
+            size,
+            PROT_RW,
+            MAP_PRIVATE_ANON | MAP_FIXED_NOREPLACE,
+            -1,
+            0,
+        ) as usize;
+        if base != lo {
+            base = mmap(std::ptr::null_mut(), size, PROT_RW, MAP_PRIVATE_ANON, -1, 0) as usize;
+            if base == !0 {
+                return Err("out of memory".into());
+            }
         }
-        let base = base as usize;
         let slide = base.wrapping_sub(lo);
         let inside = |a: usize| {
             if a >= base && a + 8 <= base + size {
@@ -1034,36 +1052,16 @@ unsafe fn start(id: usize, seen: &mut Vec<usize>, a: &[usize; 4]) {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn pread_self(a: usize, bytes: &mut [u8]) -> usize {
-    use std::os::unix::fs::FileExt;
-    let Ok(file) = std::fs::File::open("/proc/self/mem") else {
-        return 0;
-    };
     for n in [bytes.len(), bytes.len().min(4096 - a % 4096)] {
-        if file.read_exact_at(&mut bytes[..n], a as u64).is_ok() {
+        if unsafe { sys::read_carefully(a, n, bytes.as_mut_ptr() as usize) } {
             return n;
         }
     }
     0
 }
 
-#[cfg(target_os = "freebsd")]
-fn pread_self(a: usize, bytes: &mut [u8]) -> usize {
-    let edge = crate::sys::page_size() - a % crate::sys::page_size();
-    [bytes.len(), bytes.len().min(edge)]
-        .into_iter()
-        .find(|&len| unsafe { crate::sys::read_carefully(a, len, bytes.as_mut_ptr() as usize) })
-        .unwrap_or(0)
-}
-
 unsafe extern "C" fn on_signal(s: i32, info: *const u8, uc: *const u8) {
-    #[cfg(target_os = "freebsd")]
-    let s = sys::linux_signal(s);
-    #[cfg(target_os = "freebsd")]
-    let address = (*(info as *const libc::siginfo_t)).si_addr() as usize;
-    #[cfg(target_os = "linux")]
-    let address = read_at::<usize>(info as usize + 16);
     let context = uc as usize;
     if cpu::signals::repair(s, info as usize, context) {
         return;
@@ -1077,7 +1075,7 @@ unsafe extern "C" fn on_signal(s: i32, info: *const u8, uc: *const u8) {
                     return format!("{pc:#x}");
                 }
                 format!(
-                    "{} {}+{:#x} (host)",
+                    "{} {}+{:#x} (Linux side)",
                     astr(i[0] as *const u8),
                     astr(i[2] as *const u8),
                     pc - if i[2] != 0 { i[3] } else { i[1] }
@@ -1143,7 +1141,7 @@ unsafe extern "C" fn on_signal(s: i32, info: *const u8, uc: *const u8) {
             4 => "illegal instruction",
             _ => "stopped itself",
         },
-        address
+        read_at::<usize>(info as usize + 16)
     );
     _exit(128 + s)
 }
@@ -1172,6 +1170,8 @@ fn run_here(args: &[String]) -> ! {
     }
     let path = program(Path::new(&args[0])).unwrap_or_else(|e| fail(e));
     crate::files::use_own_temporary();
+    let language = std::env::var("YX_LANGUAGE").ok();
+    words::choose(language.and_then(|code| Language::with_code(&code)));
     unsafe {
         appkit::door::prepare();
         metal::drivers::only_for_these_cards();
@@ -1179,12 +1179,7 @@ fn run_here(args: &[String]) -> ! {
         system::thread_start();
         boot();
         posix::write_whole_lines();
-        let action = SigAction {
-            handler: on_signal as *const () as usize,
-            mask: [0; 16],
-            flags: 0x0800_0004,
-            restorer: 0,
-        };
+        let action = SigAction::new(on_signal as *const () as usize, 0, 0x0800_0004);
         for s in [4, 5, 7, 8, 11] {
             sigaction(s, &action, std::ptr::null_mut());
         }
@@ -1272,14 +1267,9 @@ pub fn check(path: &Path) -> Fallible<Vec<(String, String, bool)>> {
 }
 
 pub fn native(name: &str) -> usize {
-    #[cfg(target_os = "linux")]
-    const LIBRARIES: [&str; 3] = ["libc.so.6", "libm.so.6", "libgcc_s.so.1"];
-    #[cfg(target_os = "freebsd")]
-    const LIBRARIES: [&str; 3] = ["libc.so.7", "libm.so.5", "libgcc_s.so.1"];
-
-    static L: OnceLock<[usize; 3]> = OnceLock::new();
-    L.get_or_init(|| LIBRARIES.map(library))
-        .iter()
+    static L: OnceLock<Vec<usize>> = OnceLock::new();
+    let list = L.get_or_init(|| sys::LIBRARIES.map(library).to_vec());
+    list.iter()
         .map(|l| symbol(*l, name))
         .find(|a| *a != 0)
         .unwrap_or(0)

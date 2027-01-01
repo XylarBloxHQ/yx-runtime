@@ -4,7 +4,8 @@ use super::format::Format;
 use super::pipeline::Comp;
 use super::resource::*;
 use super::shader::Layout;
-use super::sync::{self, Pass, Rec, Track, C, T};
+use super::sync::{self, Pass, Rec, C, T};
+use super::track::{self, Track, GENERAL};
 use super::*;
 
 #[derive(Default)]
@@ -73,10 +74,7 @@ unsafe fn new_cmd(queue: Id, retain: bool) -> Id {
 impl Drop for Cmd {
     fn drop(&mut self) {
         if !self.rec.is_null() {
-            unsafe {
-                Box::from_raw(self.rec).give();
-                sync::died(self.seq);
-            }
+            unsafe { sync::never_committed(Box::from_raw(self.rec), self.seq) }
         }
         for object in self
             .sched
@@ -193,11 +191,15 @@ impl Cmd {
             Pass::after(&mut (*pass).raw, w);
         }
         if !track.is_null() {
-            (*pass).touch(
-                track,
-                if write { 0 } else { on },
-                if write { on } else { 0 },
-            );
+            let (reads, writes) = if write { (0, on) } else { (on, 0) };
+            if on == T {
+                let layout = (*track).copied(write);
+                (*pass)
+                    .touch(track, reads, writes, layout)
+                    .also_copied(layout, (*pass).commands);
+            } else {
+                (*pass).touch(track, reads, writes, (*track).sampled());
+            }
         }
         if write {
             if r != id {
@@ -295,6 +297,12 @@ impl Copy {
     unsafe fn command_buffer(&self) -> usize {
         (*self.pass).commands
     }
+
+    unsafe fn layout(&self, texture: &Tex) -> u32 {
+        let uses = &(*self.pass).uses;
+        let known = uses.iter().find(|u| u.track == texture.track);
+        known.map_or(GENERAL, |u| u.leave)
+    }
 }
 
 fn aspect(format: &Format, options: usize) -> (u32, Format) {
@@ -355,9 +363,23 @@ unsafe fn buffer_image(
         extent,
     };
     if into {
-        vk::CmdCopyBufferToImage(copy.command_buffer(), h, x.image, 1, 1, &buffer_image_copy);
+        tape::CmdCopyBufferToImage(
+            copy.command_buffer(),
+            h,
+            x.image,
+            copy.layout(x),
+            1,
+            &buffer_image_copy,
+        );
     } else {
-        vk::CmdCopyImageToBuffer(copy.command_buffer(), x.image, 1, h, 1, &buffer_image_copy);
+        tape::CmdCopyImageToBuffer(
+            copy.command_buffer(),
+            x.image,
+            copy.layout(x),
+            h,
+            1,
+            &buffer_image_copy,
+        );
     }
 }
 
@@ -405,12 +427,12 @@ unsafe fn image_image(
         l.aspect = t.format.aspect;
         l
     };
-    vk::CmdCopyImage(
+    tape::CmdCopyImage(
         copy.command_buffer(),
         x.image,
-        1,
+        copy.layout(x),
         y.image,
-        1,
+        copy.layout(y),
         1,
         &vk::ImageCopy {
             src: all(src, x),
@@ -476,7 +498,7 @@ impl Compute {
         if vkp == 0 {
             return false;
         }
-        vk::CmdBindPipeline(commands, 1, vkp);
+        tape::CmdBindPipeline(commands, 1, vkp);
         let lay = &pipe.lay;
         let command = self.command();
 
@@ -543,7 +565,8 @@ impl Compute {
             let w = lay.wtexs >> i & 1 != 0;
             if self.free {
                 if !t.track.is_null() {
-                    (*self.pass).touch(t.track, C, if w { C } else { 0 });
+                    let written = if w { C } else { 0 };
+                    (*self.pass).touch(t.track, C, written, track::sampled(t.track));
                 }
                 (*t.stamps).seen((*self.pass).id);
                 continue;
@@ -622,7 +645,7 @@ impl Compute {
         self.tex[i] = if t == 0 {
             0
         } else {
-            (*data_of::<Tex>(t)).slots
+            (*data_of::<Tex>(t)).bound()
         };
         self.texd |= 1 << i;
     }
@@ -635,7 +658,7 @@ pub unsafe fn push(c: usize, p: &[u32; 64], lo: usize, hi: usize) {
         k.push(c, at_, (hi - lo) as u32 * 4, d);
         return;
     }
-    vk::CmdPushDataEXT(
+    tape::CmdPushDataEXT(
         c,
         &vk::PushDataInfoEXT {
             offset: at_,
@@ -725,7 +748,7 @@ unsafe fn dispatch(me: Id, size: Size, t: Size) {
     {
         return;
     }
-    vk::CmdDispatch(
+    tape::CmdDispatch(
         (*compute.pass).commands,
         size.w as u32,
         size.h as u32,
@@ -733,7 +756,7 @@ unsafe fn dispatch(me: Id, size: Size, t: Size) {
     );
 }
 
-unsafe fn show(me: Id, object: Id, at_: f64, after: f64) {
+pub unsafe fn show(me: Id, object: Id, at_: f64, after: f64) {
     if object != 0 && layer::ask(object) {
         (*data_of::<Cmd>(me))
             .presents
@@ -850,6 +873,9 @@ crate::classes! {
         fn(me: Id, s: Sel) {
             let command = &mut *data_of::<Cmd>(me);
             let queue = &*data_of::<Queue>(command.queue.0);
+            if !command.presents.is_empty() {
+                pooled(|| layer::finish(me));
+            }
             command.status.store(2, Release);
             if (*command.rec).window() || !command.presents.is_empty() {
                 command.pace = pace::commit();
@@ -1039,7 +1065,7 @@ crate::classes! {
             let copy = &*data_of::<Copy>(me);
             let (x, xo) = copy.buf(a, ao, n, false);
             let (y, yo) = copy.buf(b, bo, n, true);
-            vk::CmdCopyBuffer(
+            tape::CmdCopyBuffer(
                 copy.command_buffer(),
                 x,
                 y,
@@ -1178,7 +1204,15 @@ crate::classes! {
                     extent: x.extent(lv + k),
                 })
                 .collect();
-            vk::CmdCopyImage(copy.command_buffer(), x.image, 1, y.image, 1, image_copies.len() as u32, image_copies.as_ptr());
+            tape::CmdCopyImage(
+                copy.command_buffer(),
+                x.image,
+                copy.layout(x),
+                y.image,
+                copy.layout(y),
+                image_copies.len() as u32,
+                image_copies.as_ptr(),
+            );
         }
 
         - "copyFromTexture:toTexture:" "v@:@@"
@@ -1213,12 +1247,12 @@ crate::classes! {
             let copy = &*data_of::<Copy>(me);
             let (h, o) = copy.buf(b, r.at, r.count, true);
             if (o | r.count as u64) & 3 == 0 {
-                vk::CmdFillBuffer(copy.command_buffer(), h, o, r.count as u64, v as u32 * 0x0101_0101);
+                tape::CmdFillBuffer(copy.command_buffer(), h, o, r.count as u64, v as u32 * 0x0101_0101);
                 return;
             }
             let (at_, _, from, fo) = (*(*data_of::<Cmd>(copy.cmd)).rec).room(r.count, 4);
             std::ptr::write_bytes(at_ as *mut u8, v, r.count);
-            vk::CmdCopyBuffer(
+            tape::CmdCopyBuffer(
                 copy.command_buffer(),
                 from,
                 h,
@@ -1263,13 +1297,12 @@ crate::classes! {
             for level in 1..x.desc.levels {
                 copy.tex(t, level - 1, 1, 0, layers, false);
                 copy.tex(t, level, 1, 0, layers, true);
-                vk::CmdBlitImage(
+                tape::blit(
                     copy.command_buffer(),
                     x.image,
-                    1,
+                    GENERAL,
                     x.image,
-                    1,
-                    1,
+                    GENERAL,
                     &vk::ImageBlit {
                         src: sub(level - 1),
                         from: end(level - 1),
@@ -1292,7 +1325,7 @@ crate::classes! {
             }
             let copy = &*data_of::<Copy>(me);
             let (x, xo) = copy.buf(r, 0, buffer.len, false);
-            vk::CmdCopyBuffer(
+            tape::CmdCopyBuffer(
                 copy.command_buffer(),
                 x,
                 buffer.side.block_of().buffer,
@@ -1511,7 +1544,7 @@ crate::classes! {
                 );
             }
             if compute.ready([t.w as u32, t.h as u32, t.depth as u32]) {
-                vk::CmdDispatchIndirect((*compute.pass).commands, x.vk, q);
+                tape::CmdDispatchIndirect((*compute.pass).commands, x.vk, q);
             }
         }
 

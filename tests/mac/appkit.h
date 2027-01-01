@@ -38,6 +38,7 @@ unsigned long strlen(const char *);
 int system(const char *);
 unsigned usleep(unsigned);
 int snprintf(char *, unsigned long, const char *, ...);
+int strncmp(const char *, const char *, unsigned long);
 double fabs(double);
 int fflush(void *);
 

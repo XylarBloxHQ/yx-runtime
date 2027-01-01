@@ -2,7 +2,8 @@ use super::desc::{Attachment, Pass as PassDesc};
 use super::encode::*;
 use super::pipeline::{Depth, Pipe};
 use super::resource::*;
-use super::sync::{self, Pass, Track, A, F, V};
+use super::sync::{self, Pass, A, F, V};
+use super::track::{self, Track};
 use super::*;
 
 #[repr(C)]
@@ -45,6 +46,7 @@ pub struct Render {
     parent: Id,
     label: Obj,
     depth_only: bool,
+    scene: bool,
     draws: u32,
 }
 
@@ -71,6 +73,10 @@ struct Setup {
     layers: u32,
     samples: u32,
 }
+
+const WORTH_AN_EARLY_START: u32 = 64;
+const CLEAR: usize = 2;
+pub const NOT_NEEDED: usize = 3;
 
 unsafe fn setup(pass_desc: &PassDesc, pass: &mut Pass, held: Option<&mut Cmd>) -> Setup {
     let mut setup = Setup {
@@ -103,20 +109,26 @@ unsafe fn setup(pass_desc: &PassDesc, pass: &mut Pass, held: Option<&mut Cmd>) -
         s.w = s.w.min(extent.w);
         s.h = s.h.min(extent.h);
         s.samples = texture.desc.samples as u32;
-        p.touch(texture.track, A, A);
+        let layout = (*texture.track).target();
+        p.touch(texture.track, A, A, layout);
 
         let mut i = vk::RenderingAttachmentInfo {
             view: texture.target(a.level, a.slice, a.plane, pass_desc.layers),
-            layout: 1,
-            load: (a.load == 2) as u32,
+            layout,
+            load: match a.load {
+                CLEAR => 1,
+                NOT_NEEDED => 2,
+                _ => 0,
+            },
             store: 0,
             ..Default::default()
         };
         if a.store & 2 != 0 && a.resolve.0 != 0 {
             let r = &*data_of::<Tex>(a.resolve.0);
-            p.touch(r.track, A, A);
+            let layout = (*r.track).target();
+            p.touch(r.track, A, A, layout);
             i.resolve = r.target(a.rlevel, a.rslice, a.rplane, pass_desc.layers);
-            i.resolve_layout = 1;
+            i.resolve_layout = layout;
             i.resolve_mode = if texture.format.aspect == 1 {
                 if texture.format.kind == 0 {
                     2
@@ -171,11 +183,15 @@ unsafe fn setup(pass_desc: &PassDesc, pass: &mut Pass, held: Option<&mut Cmd>) -
 }
 
 impl Setup {
+    fn draws_the_scene(&self) -> bool {
+        self.count > 0 && self.depth.is_some() && stats::is_drawn_size(self.w, self.h)
+    }
+
     unsafe fn start(&self, c: usize, flags: u32) {
         let r = |o: &Option<vk::RenderingAttachmentInfo>| {
             o.as_ref().map_or(std::ptr::null(), |a| a as *const _)
         };
-        vk::CmdBeginRendering(
+        tape::CmdBeginRendering(
             c,
             &vk::RenderingInfo {
                 flags,
@@ -227,11 +243,13 @@ unsafe fn encoder(
     render.vertex_offsets = [g.zero_off; 31];
     render.vsd = !0;
     render.fill = 0;
+    render.dirty = true;
+    render.scene = parent == 0 && setup.draws_the_scene();
     viewports(
         render,
         &[[0.0, 0.0, setup.w as f64, setup.h as f64, 0.0, 1.0]],
     );
-    vk::CmdSetScissorWithCount(
+    tape::CmdSetScissorWithCount(
         c,
         1,
         &vk::Rect2D {
@@ -241,23 +259,23 @@ unsafe fn encoder(
             h: setup.h,
         },
     );
-    vk::CmdSetCullMode(c, 0);
-    vk::CmdSetFrontFace(c, 1);
-    vk::CmdSetPrimitiveRestartEnable(c, 0);
-    vk::CmdSetDepthTestEnable(c, 0);
-    vk::CmdSetDepthWriteEnable(c, 0);
-    vk::CmdSetDepthCompareOp(c, 7);
-    vk::CmdSetStencilTestEnable(c, 0);
-    vk::CmdSetStencilOp(c, 3, 0, 0, 0, 7);
-    vk::CmdSetStencilCompareMask(c, 3, !0);
-    vk::CmdSetStencilWriteMask(c, 3, !0);
-    vk::CmdSetStencilReference(c, 3, 0);
-    vk::CmdSetDepthBiasEnable(c, 0);
-    vk::CmdSetDepthBias(c, 0.0, 0.0, 0.0);
-    vk::CmdSetBlendConstants(c, render.blend.as_ptr());
-    vk::CmdSetPolygonModeEXT(c, 0);
-    vk::CmdSetDepthClampEnableEXT(c, 0);
-    vk::CmdSetDepthClipEnableEXT(c, 1);
+    tape::CmdSetCullMode(c, 0);
+    tape::CmdSetFrontFace(c, 1);
+    tape::CmdSetPrimitiveRestartEnable(c, 0);
+    tape::CmdSetDepthTestEnable(c, 0);
+    tape::CmdSetDepthWriteEnable(c, 0);
+    tape::CmdSetDepthCompareOp(c, 7);
+    tape::CmdSetStencilTestEnable(c, 0);
+    tape::CmdSetStencilOp(c, 3, 0, 0, 0, 7);
+    tape::CmdSetStencilCompareMask(c, 3, !0);
+    tape::CmdSetStencilWriteMask(c, 3, !0);
+    tape::CmdSetStencilReference(c, 3, 0);
+    tape::CmdSetDepthBiasEnable(c, 0);
+    tape::CmdSetDepthBias(c, 0.0, 0.0, 0.0);
+    tape::CmdSetBlendConstants(c, render.blend.as_ptr());
+    tape::CmdSetPolygonModeEXT(c, 0);
+    tape::CmdSetDepthClampEnableEXT(c, 0);
+    tape::CmdSetDepthClipEnableEXT(c, 1);
     objc_autorelease(object)
 }
 
@@ -276,8 +294,15 @@ pub unsafe fn begin(cmd: Id, d: Id) -> Id {
     if hold && pass.visible.0 != 0 {
         command.hold(pass.visible.0);
     }
+    if s.draws_the_scene() {
+        tape::may_miss_draws(c);
+    }
     s.start(c, 0);
     encoder(cmd, c, p, &s, pass.visible.0, 0)
+}
+
+pub unsafe fn set_viewport(encoder: Id, view: [f64; 6]) {
+    viewports(&mut *data_of::<Render>(encoder), &[view]);
 }
 
 unsafe fn viewports(render: &mut Render, list: &[[f64; 6]]) {
@@ -290,7 +315,7 @@ unsafe fn viewports(render: &mut Render, list: &[[f64; 6]]) {
         viewports = list.iter().map(flip).collect();
         &viewports[..]
     };
-    vk::CmdSetViewportWithCount(render.commands, l.len() as u32, l.as_ptr());
+    tape::CmdSetViewportWithCount(render.commands, l.len() as u32, l.as_ptr());
 }
 
 fn flip(list: &[f64; 6]) -> vk::Viewport {
@@ -405,7 +430,7 @@ unsafe fn texture(me: Id, s: usize, t: Id, i: usize) {
                 hold(render, t);
             }
         }
-        (x.slots, x.track)
+        (x.bound(), x.track)
     } else {
         (0, std::ptr::null_mut())
     };
@@ -445,7 +470,9 @@ unsafe fn samp(me: Id, s: usize, x: Id, i: usize) {
 #[inline(never)]
 unsafe fn bind(render: &mut Render) -> bool {
     if render.pipe.is_null() {
-        once!("a draw without a pipeline");
+        if !render.scene {
+            once!("a draw without a pipeline");
+        }
         return false;
     }
     let pipe = &*render.pipe;
@@ -472,11 +499,12 @@ unsafe fn bind(render: &mut Render) -> bool {
         while m != 0 {
             let i = m.trailing_zeros() as usize;
             m &= m - 1;
-            (*render.pass).touch(
-                render.tracks[s][i],
-                on,
-                if layout.wtexs >> i & 1 != 0 { on } else { 0 },
-            );
+            let track = render.tracks[s][i];
+            let write = if layout.wtexs >> i & 1 != 0 { on } else { 0 };
+            let sampled = track::sampled(track);
+            (*render.pass)
+                .touch(track, on, write, sampled)
+                .also(sampled);
         }
         let mut buffers = d.0 & layout.wbufs;
         while buffers != 0 {
@@ -509,7 +537,7 @@ unsafe fn bind(render: &mut Render) -> bool {
     while streams != 0 {
         let i = streams.trailing_zeros();
         let n = (streams >> i).trailing_ones();
-        vk::CmdBindVertexBuffers(
+        tape::CmdBindVertexBuffers(
             render.commands,
             i,
             n,
@@ -527,8 +555,8 @@ unsafe fn ready(render: &mut Render, prim: usize) -> bool {
     render.draws += 1;
     if render.topo != prim as u32 {
         render.topo = prim as u32;
-        vk::CmdSetPrimitiveTopology(render.commands, prim as u32);
-        vk::CmdSetPrimitiveRestartEnable(render.commands, (prim == 2 || prim == 4) as u32);
+        tape::CmdSetPrimitiveTopology(render.commands, prim as u32);
+        tape::CmdSetPrimitiveRestartEnable(render.commands, (prim == 2 || prim == 4) as u32);
     }
     !render.dirty || bind(render)
 }
@@ -545,7 +573,7 @@ unsafe fn indices(render: &mut Render, b: Id, off: usize, kind: usize) -> u32 {
     if render.index_buffer != x.vk || render.ibk != kind as u32 {
         render.index_buffer = x.vk;
         render.ibk = kind as u32;
-        vk::CmdBindIndexBuffer(render.commands, x.vk, 0, kind as u32);
+        tape::CmdBindIndexBuffer(render.commands, x.vk, 0, kind as u32);
     }
     ((x.off + off as u64) >> (1 + kind)) as u32
 }
@@ -567,7 +595,7 @@ unsafe fn indexed(
         return;
     }
     let f = indices(render, b, off, kind);
-    vk::CmdDrawIndexed(
+    tape::CmdDrawIndexed(
         render.commands,
         count as u32,
         inst as u32,
@@ -581,7 +609,7 @@ unsafe fn indexed(
 unsafe fn plain(me: Id, prim: usize, v0: usize, count: usize, inst: usize, i0: usize) {
     let render = &mut *data_of::<Render>(me);
     if ready(render, prim) {
-        vk::CmdDraw(
+        tape::CmdDraw(
             render.commands,
             count as u32,
             inst as u32,
@@ -600,7 +628,7 @@ unsafe fn indirect(render: &mut Render, b: Id) {
 
 unsafe fn stop_query(render: &mut Render) {
     if render.query.0 != 0 {
-        vk::CmdEndQuery(render.commands, render.query.0, render.query.1);
+        tape::CmdEndQuery(render.commands, render.query.0, render.query.1);
         render.query.0 = 0;
     }
 }
@@ -610,10 +638,11 @@ unsafe fn end(render: &mut Render) {
         return;
     }
     stop_query(render);
-    vk::CmdEndRendering(render.commands);
-    (*render.pass).draws += std::mem::take(&mut render.draws);
+    tape::CmdEndRendering(render.commands);
+    let draws = std::mem::take(&mut render.draws);
+    (*render.pass).draws += draws;
     if render.parent != 0 {
-        vk::EndCommandBuffer(render.commands);
+        tape::end(render.commands);
         objc_release(std::mem::take(&mut render.parent));
     } else if !render.counts.is_empty() && render.visible != 0 {
         let buffer = &*data_of::<Buf>(render.visible);
@@ -626,7 +655,7 @@ unsafe fn end(render: &mut Render) {
             {
                 n += 1;
             }
-            vk::CmdCopyQueryPoolResults(
+            tape::CmdCopyQueryPoolResults(
                 render.commands,
                 q,
                 first,
@@ -649,6 +678,9 @@ unsafe fn end(render: &mut Render) {
         pass.host |= buffer.map != 0;
     }
     render.counts.clear();
+    if render.parent == 0 && draws >= WORTH_AN_EARLY_START {
+        (*rec(render)).start_early(render.commands);
+    }
     objc_release(std::mem::take(&mut render.cmd));
 }
 
@@ -706,7 +738,7 @@ pub unsafe fn begin_parallel(cmd: Id, d: Id) -> Id {
         once!("counting visible pixels in a parallel pass is not written yet");
     }
     s.start(c, 2);
-    vk::CmdEndRendering(c);
+    tape::CmdEndRendering(c);
     objc_autorelease(make(
         "YXMetalParallelEncoder",
         Parallel {
@@ -730,7 +762,7 @@ unsafe fn end_parallel(parallel: &mut Parallel) {
         let part = &mut *data_of::<Part>(object);
         pass.between.push(part.commands);
         for u in part.pass.uses.drain(..) {
-            pass.touch(u.track, u.read, u.write);
+            pass.touch(u.track, u.read, u.write, u.enter).also(u.enter);
         }
         Pass::after(&mut pass.war, part.pass.war);
         pass.release |= part.pass.release;
@@ -745,7 +777,7 @@ unsafe fn end_parallel(parallel: &mut Parallel) {
     }
     let c = record.begin();
     parallel.set.as_ref().unwrap().start(c, 4);
-    vk::CmdEndRendering(c);
+    tape::CmdEndRendering(c);
     pass.last = c;
     let s = parallel.set.as_ref().unwrap();
     pass.size = [s.w, s.h, s.count, s.depth.is_some() as u32, s.samples];
@@ -862,14 +894,13 @@ crate::classes! {
             if render.retain {
                 hold(render, p);
             }
-            let h = (*pipe).handle();
-            if h == 0 {
+            if !(*pipe).bind(render.commands, render.scene) {
                 render.pipe = std::ptr::null();
+                render.dirty = true;
                 return;
             }
             render.pipe = pipe;
             let k = &*pipe;
-            vk::CmdBindPipeline(render.commands, 0, h);
             for s in 0..2 {
                 let layout = &k.lay[s];
                 render.bufd[s] |= layout.bufs;
@@ -898,28 +929,28 @@ crate::classes! {
             let o = if render.depth_state.is_null() { &FIRST } else { &*render.depth_state };
             render.depth_state = n;
             if n.test != o.test {
-                vk::CmdSetDepthTestEnable(commands, n.test);
+                tape::CmdSetDepthTestEnable(commands, n.test);
             }
             if n.write != o.write {
-                vk::CmdSetDepthWriteEnable(commands, n.write);
+                tape::CmdSetDepthWriteEnable(commands, n.write);
             }
             if n.compare != o.compare {
-                vk::CmdSetDepthCompareOp(commands, n.compare);
+                tape::CmdSetDepthCompareOp(commands, n.compare);
             }
             if n.stencil != o.stencil {
-                vk::CmdSetStencilTestEnable(commands, n.stencil);
+                tape::CmdSetStencilTestEnable(commands, n.stencil);
             }
             for f in 0..2 {
                 let (a, b) = (&n.faces[f], &o.faces[f]);
                 let w = 1 << f;
                 if a[..4] != b[..4] {
-                    vk::CmdSetStencilOp(commands, w, a[0], a[1], a[2], a[3]);
+                    tape::CmdSetStencilOp(commands, w, a[0], a[1], a[2], a[3]);
                 }
                 if a[4] != b[4] {
-                    vk::CmdSetStencilCompareMask(commands, w, a[4]);
+                    tape::CmdSetStencilCompareMask(commands, w, a[4]);
                 }
                 if a[5] != b[5] {
-                    vk::CmdSetStencilWriteMask(commands, w, a[5]);
+                    tape::CmdSetStencilWriteMask(commands, w, a[5]);
                 }
             }
         }
@@ -973,7 +1004,7 @@ crate::classes! {
             }
             indirect(render, b);
             let x = &*data_of::<Buf>(b);
-            vk::CmdDrawIndirect(render.commands, x.vk, x.off + o as u64, 1, 16);
+            tape::CmdDrawIndirect(render.commands, x.vk, x.off + o as u64, 1, 16);
         }
 
         - "drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:" "v@:QQ@Q@Q"
@@ -985,10 +1016,10 @@ crate::classes! {
             indirect(render, b);
             indirect(render, ib);
             let i = &*data_of::<Buf>(ib);
-            vk::CmdBindIndexBuffer(render.commands, i.vk, i.off + io as u64, k as u32);
+            tape::CmdBindIndexBuffer(render.commands, i.vk, i.off + io as u64, k as u32);
             render.index_buffer = 0;
             let x = &*data_of::<Buf>(b);
-            vk::CmdDrawIndexedIndirect(render.commands, x.vk, x.off + o as u64, 1, 20);
+            tape::CmdDrawIndexedIndirect(render.commands, x.vk, x.off + o as u64, 1, 20);
         }
 
         - "setViewport:" "v@:{?=dddddd}"
@@ -1006,7 +1037,7 @@ crate::classes! {
         - "setScissorRect:" "v@:{?=QQQQ}"
         fn(me: Id, s: Sel, r: Cut) {
             let r = r.0;
-            vk::CmdSetScissorWithCount(
+            tape::CmdSetScissorWithCount(
                 (*data_of::<Render>(me)).commands,
                 1,
                 &vk::Rect2D {
@@ -1030,7 +1061,7 @@ crate::classes! {
                 })
                 .collect();
             if n > 0 {
-                vk::CmdSetScissorWithCount((*data_of::<Render>(me)).commands, n as u32, bytes.as_ptr());
+                tape::CmdSetScissorWithCount((*data_of::<Render>(me)).commands, n as u32, bytes.as_ptr());
             }
         }
 
@@ -1039,7 +1070,7 @@ crate::classes! {
             let render = &mut *data_of::<Render>(me);
             if render.cull != v {
                 render.cull = v;
-                vk::CmdSetCullMode(render.commands, v as u32);
+                tape::CmdSetCullMode(render.commands, v as u32);
             }
         }
 
@@ -1048,7 +1079,7 @@ crate::classes! {
             let render = &mut *data_of::<Render>(me);
             if render.front != v {
                 render.front = v;
-                vk::CmdSetFrontFace(render.commands, 1 - v.min(1) as u32);
+                tape::CmdSetFrontFace(render.commands, 1 - v.min(1) as u32);
             }
         }
 
@@ -1057,7 +1088,7 @@ crate::classes! {
             let render = &mut *data_of::<Render>(me);
             if render.fill != v {
                 render.fill = v;
-                vk::CmdSetPolygonModeEXT(render.commands, v as u32);
+                tape::CmdSetPolygonModeEXT(render.commands, v as u32);
             }
         }
 
@@ -1066,8 +1097,8 @@ crate::classes! {
             let render = &mut *data_of::<Render>(me);
             if render.clip != v {
                 render.clip = v;
-                vk::CmdSetDepthClampEnableEXT(render.commands, v as u32);
-                vk::CmdSetDepthClipEnableEXT(render.commands, 1 - v.min(1) as u32);
+                tape::CmdSetDepthClampEnableEXT(render.commands, v as u32);
+                tape::CmdSetDepthClipEnableEXT(render.commands, 1 - v.min(1) as u32);
             }
         }
 
@@ -1081,10 +1112,10 @@ crate::classes! {
             let (was, on) = (render.bias != [0.0; 3], n != [0.0; 3]);
             render.bias = n;
             if was != on {
-                vk::CmdSetDepthBiasEnable(render.commands, on as u32);
+                tape::CmdSetDepthBiasEnable(render.commands, on as u32);
             }
             if on {
-                vk::CmdSetDepthBias(render.commands, a, c, b);
+                tape::CmdSetDepthBias(render.commands, a, c, b);
             }
         }
 
@@ -1093,7 +1124,7 @@ crate::classes! {
             let render = &mut *data_of::<Render>(me);
             if render.sref != [v; 2] {
                 render.sref = [v; 2];
-                vk::CmdSetStencilReference(render.commands, 3, v);
+                tape::CmdSetStencilReference(render.commands, 3, v);
             }
         }
 
@@ -1101,8 +1132,8 @@ crate::classes! {
         fn(me: Id, s: Sel, a: u32, b: u32) {
             let render = &mut *data_of::<Render>(me);
             render.sref = [a, b];
-            vk::CmdSetStencilReference(render.commands, 1, a);
-            vk::CmdSetStencilReference(render.commands, 2, b);
+            tape::CmdSetStencilReference(render.commands, 1, a);
+            tape::CmdSetStencilReference(render.commands, 2, b);
         }
 
         - "setBlendColorRed:green:blue:alpha:" "v@:ffff"
@@ -1111,7 +1142,7 @@ crate::classes! {
             let n = [r, g, b, a];
             if render.blend != n {
                 render.blend = n;
-                vk::CmdSetBlendConstants(render.commands, n.as_ptr());
+                tape::CmdSetBlendConstants(render.commands, n.as_ptr());
             }
         }
 
@@ -1127,7 +1158,7 @@ crate::classes! {
             queries.1 += 1;
             render.query = (h, i);
             render.counts.push((h, i, o as u64));
-            vk::CmdBeginQuery(render.commands, h, i, (m == 2) as u32);
+            tape::CmdBeginQuery(render.commands, h, i, (m == 2) as u32);
         }
 
         - "endEncoding" "v@:"

@@ -8,24 +8,19 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 use super::mach::{BOOTSTRAP, CALENDAR, CLOCK, HOST, TASK};
-use crate::host::queue::{self, Event};
-use crate::sys;
+use crate::sys::{self, Attachments, Event};
 use crate::util::*;
 
 mod c {
     use std::ffi::c_int;
 
     extern "C" {
-        pub fn eventfd(v: u32, f: c_int) -> c_int;
         pub fn socket(d: c_int, t: c_int, p: c_int) -> c_int;
         pub fn socketpair(d: c_int, t: c_int, p: c_int, o: *mut c_int) -> c_int;
         pub fn bind(f: c_int, a: usize, n: u32) -> c_int;
         pub fn connect(f: c_int, a: usize, n: u32) -> c_int;
         pub fn listen(f: c_int, n: c_int) -> c_int;
         pub fn accept4(f: c_int, a: usize, n: *mut u32, g: c_int) -> c_int;
-        pub fn getsockopt(f: c_int, l: c_int, o: c_int, v: usize, n: *mut u32) -> c_int;
-        pub fn setsockopt(f: c_int, l: c_int, o: c_int, v: usize, n: u32) -> c_int;
-        pub fn memfd_create(n: *const u8, f: u32) -> c_int;
         pub fn getuid() -> u32;
     }
 }
@@ -34,7 +29,7 @@ pub type End = Arc<OwnedFd>;
 
 pub struct Wait {
     queue: OwnedFd,
-    event: OwnedFd,
+    bell: OwnedFd,
 }
 
 pub struct Msg {
@@ -134,56 +129,22 @@ fn own(f: c_int) -> Option<OwnedFd> {
     }
 }
 
-#[cfg(target_os = "linux")]
-const SOCKET_CLOEXEC: c_int = 0x80000;
-#[cfg(target_os = "freebsd")]
-const SOCKET_CLOEXEC: c_int = libc::SOCK_CLOEXEC;
-#[cfg(target_os = "linux")]
-const SOCKET_NONBLOCK: c_int = 0x800;
-#[cfg(target_os = "freebsd")]
-const SOCKET_NONBLOCK: c_int = libc::SOCK_NONBLOCK;
-
-#[cfg(target_os = "linux")]
 fn creds(end: &End) -> [u32; 3] {
-    let mut list = [0, !0, !0];
-    let mut n = 12;
-    unsafe {
-        c::getsockopt(end.as_raw_fd(), 1, 17, list.as_mut_ptr() as usize, &mut n);
-    }
-    list
-}
-
-#[cfg(target_os = "freebsd")]
-fn creds(end: &End) -> [u32; 3] {
-    let (mut uid, mut gid) = (u32::MAX, u32::MAX);
-    unsafe {
-        libc::getpeereid(end.as_raw_fd(), &mut uid, &mut gid);
-    }
-    [0, uid, gid]
+    sys::process_behind(end).unwrap_or([0, !0, !0])
 }
 
 fn pass_creds(end: &End) {
-    let on = 1i32;
-    #[cfg(target_os = "linux")]
-    let (level, option) = (1, 16);
-    #[cfg(target_os = "freebsd")]
-    let (level, option) = (0, 3); // SOL_LOCAL, LOCAL_CREDS_PERSISTENT
-    unsafe {
-        c::setsockopt(
-            end.as_raw_fd(),
-            level,
-            option,
-            &on as *const i32 as usize,
-            4,
-        );
-    }
+    sys::tell_who_sends(end.as_raw_fd());
 }
+
+const PACKETS: c_int = sys::PACKETS | sys::SOCKET_CLOSES_ON_START;
 
 fn pair() -> Result<(End, End), i32> {
     let mut f = [0; 2];
-    if unsafe { c::socketpair(1, SOCKET_CLOEXEC | 5, 0, f.as_mut_ptr()) } != 0 {
+    if unsafe { c::socketpair(sys::UNIX, PACKETS, 0, f.as_mut_ptr()) } != 0 {
         return Err(0x1000_000d);
     }
+    f.iter().for_each(|f| sys::make_room_for_packets(*f));
     let [a, b] = f.map(|f| Arc::new(own(f).unwrap()));
     pass_creds(&a);
     Ok((a, b))
@@ -226,37 +187,19 @@ impl Address {
     }
 
     fn new(text: &[u8], file: Option<PathBuf>) -> Address {
-        let mut bytes = [0u8; 110];
-        #[cfg(target_os = "linux")]
-        let count = {
-            bytes[0] = 1;
-            text.len().min(108)
-        };
-        #[cfg(target_os = "freebsd")]
-        let count = {
-            let count = text.len().min(103);
-            bytes[0] = (count + 2) as u8;
-            bytes[1] = 1;
-            count
-        };
-        bytes[2..2 + count].copy_from_slice(&text[..count]);
-        Address {
-            bytes,
-            size: count as u32 + 2,
-            file,
-        }
+        let (bytes, size) = sys::unix_address(text);
+        Address { bytes, size, file }
     }
 
     fn take(&self, socket: &OwnedFd) -> bool {
-        #[cfg(target_os = "linux")]
-        const TAKEN: i32 = 98;
-        #[cfg(target_os = "freebsd")]
-        const TAKEN: i32 = libc::EADDRINUSE;
         let bind = || unsafe {
             let at = self.bytes.as_ptr() as usize;
             c::bind(socket.as_raw_fd(), at, self.size) == 0
         };
-        bind() || sys::errno() == TAKEN && self.remove_if_left_over(Duration::ZERO) && bind()
+        bind()
+            || sys::errno() == sys::ADDRESS_TAKEN
+                && self.remove_if_left_over(Duration::ZERO)
+                && bind()
     }
 
     fn reach(&self, socket: &OwnedFd) -> bool {
@@ -265,10 +208,6 @@ impl Address {
     }
 
     fn remove_if_left_over(&self, age: Duration) -> bool {
-        #[cfg(target_os = "linux")]
-        const NOBODY_LISTENS: i32 = 111;
-        #[cfg(target_os = "freebsd")]
-        const NOBODY_LISTENS: i32 = libc::ECONNREFUSED;
         let Some(file) = &self.file else {
             return false;
         };
@@ -276,14 +215,16 @@ impl Address {
         let old = changed.is_ok_and(|time| time.elapsed().is_ok_and(|passed| passed >= age));
         old && new_socket().is_some_and(|socket| {
             !self.reach(&socket)
-                && sys::errno() == NOBODY_LISTENS
+                && sys::errno() == sys::NOBODY_LISTENS
                 && std::fs::remove_file(file).is_ok()
         })
     }
 }
 
 fn new_socket() -> Option<OwnedFd> {
-    own(unsafe { c::socket(1, SOCKET_CLOEXEC | SOCKET_NONBLOCK | 5, 0) })
+    let socket = own(unsafe { c::socket(sys::UNIX, PACKETS | sys::SOCKET_NEVER_WAITS, 0) })?;
+    sys::make_room_for_packets(socket.as_raw_fd());
+    Some(socket)
 }
 
 fn folder_for_names() -> Option<&'static PathBuf> {
@@ -291,13 +232,10 @@ fn folder_for_names() -> Option<&'static PathBuf> {
     static FOLDER: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOLDER
         .get_or_init(|| {
-            #[cfg(target_os = "linux")]
-            {
-                let example = format!("\0yx/example/{}", unsafe { sys::getpid() });
-                let nameless = Address::new(example.as_bytes(), None);
-                if new_socket().is_none_or(|socket| nameless.take(&socket)) {
-                    return None;
-                }
+            let example = format!("\0yx/example/{}", unsafe { sys::getpid() });
+            let nameless = Address::new(example.as_bytes(), None);
+            if new_socket().is_none_or(|socket| nameless.take(&socket)) {
+                return None;
             }
             let folder = crate::files::run_folder("ports")?;
             for entry in std::fs::read_dir(&folder).ok()?.flatten() {
@@ -383,7 +321,7 @@ impl Parcel {
             let mut fds: Vec<i32> = self.fds.iter().map(|f| f.as_raw_fd()).collect();
             let mut file = None;
             if big {
-                let Some(fd) = own(c::memfd_create(c"message".as_ptr() as *const u8, 1)) else {
+                let Some(fd) = own(sys::memfd_create(c"message".as_ptr(), 1)) else {
                     return 0x1000_000d;
                 };
                 let f = std::fs::File::from(fd);
@@ -400,43 +338,21 @@ impl Parcel {
                     if big { 0 } else { self.data.len() },
                 ],
             ];
-            let mut ctl = [0u64; 160];
-            let n = fds.len() * 4;
-            if !fds.is_empty() {
-                ctl[0] = 16 + n as u64;
-                ctl[1] = 1 | 1 << 32;
-                std::ptr::copy_nonoverlapping(
-                    fds.as_ptr(),
-                    ctl.as_mut_ptr().add(2) as *mut i32,
-                    fds.len(),
-                );
-            }
-            let h = sys::MsgHdr {
-                name: 0,
-                namelen: 0,
-                iov: iov.as_ptr(),
-                iovlen: 2,
-                ctl: if n > 0 {
-                    ctl.as_mut_ptr() as *mut _
-                } else {
-                    std::ptr::null_mut()
-                },
-                ctllen: if n > 0 { 16 + ((n + 7) & !7) } else { 0 },
-                flags: 0,
+            let mut attached = Attachments::of(&fds);
+            let h = sys::message(&iov, &mut attached, Attachments::size_with(fds.len()));
+            let how = if ms.is_some() {
+                sys::WITHOUT_A_SIGNAL | sys::WITHOUT_WAITING
+            } else {
+                sys::WITHOUT_A_SIGNAL
             };
             loop {
-                if sys::sendmsg(
-                    to.as_raw_fd(),
-                    &h,
-                    sys::SEND_NO_SIGNAL | if ms.is_some() { sys::SEND_NONBLOCK } else { 0 },
-                ) >= 0
-                {
+                if sys::sendmsg(to.as_raw_fd(), &h, how) >= 0 {
                     drop(file);
                     return 0;
                 }
-                match crate::mac::system::to_mac(sys::errno()) {
-                    4 => {}
-                    35 => {
+                match sys::errno() {
+                    sys::INTERRUPTED => {}
+                    sys::TRY_AGAIN => {
                         let mut p = [to.as_raw_fd(), 4];
                         if ms == Some(0)
                             || sys::wait_for_files(
@@ -448,7 +364,9 @@ impl Parcel {
                             return 0x1000_0004;
                         }
                     }
-                    32 | 54 | 57 | 61 => return 0x1000_0003,
+                    sys::BROKEN_PIPE | sys::RESET | sys::NOT_CONNECTED | sys::NOBODY_LISTENS => {
+                        return 0x1000_0003
+                    }
                     _ => return 0x1000_000d,
                 }
             }
@@ -464,36 +382,25 @@ enum Got {
 
 unsafe fn receive(f: &End) -> Got {
     let mut bytes: Vec<u8> = Vec::with_capacity(60_100);
-    let mut ctl = [0u64; 160];
+    let mut attached = Attachments::none();
     let iov = [[bytes.as_mut_ptr() as usize, 60_100]];
-    let mut h = sys::MsgHdr {
-        name: 0,
-        namelen: 0,
-        iov: iov.as_ptr(),
-        iovlen: 1,
-        ctl: ctl.as_mut_ptr() as *mut _,
-        ctllen: 1280,
-        flags: 0,
-    };
+    let mut h = sys::message(&iov, &mut attached, Attachments::ROOM);
 
     let mut end = false;
     let n = loop {
-        h.ctllen = 1280;
-        let n = sys::recvmsg(
-            f.as_raw_fd(),
-            &mut h,
-            sys::RECV_CLOEXEC | sys::SEND_NONBLOCK,
-        );
+        h.ctllen = Attachments::ROOM as _;
+        let how = sys::FILES_CLOSE_ON_START | sys::WITHOUT_WAITING;
+        let n = sys::recvmsg(f.as_raw_fd(), &mut h, how);
         if n == 0 && !end {
             end = true;
             continue;
         }
-        if n >= 0 || sys::errno() != 4 {
+        if n >= 0 || sys::errno() != sys::INTERRUPTED {
             break n;
         }
     };
     if n < 0 {
-        return if crate::mac::system::to_mac(sys::errno()) == 35 {
+        return if sys::errno() == sys::TRY_AGAIN {
             Got::Nothing
         } else {
             Got::End
@@ -503,23 +410,8 @@ unsafe fn receive(f: &End) -> Got {
         return Got::End;
     }
     bytes.set_len(n as usize);
-    let (mut fds, mut who, mut a, p) = (vec![], None, 0, ctl.as_ptr() as usize);
-    while a + 16 <= h.ctllen {
-        let l: usize = read_at(p + a);
-        if l < 16 {
-            break;
-        }
-        match read_at::<[i32; 2]>(p + a + 8) {
-            [1, 1] => {
-                for i in 0..(l - 16) / 4 {
-                    fds.extend(own(read_at(p + a + 16 + i * 4)).map(Arc::new));
-                }
-            }
-            [1, 2] => who = Some(read_at(p + a + 16)),
-            _ => {}
-        }
-        a += (l + 7) & !7;
-    }
+    let (files, who) = attached.read(h.ctllen as usize);
+    let mut fds: Vec<End> = files.into_iter().filter_map(own).map(Arc::new).collect();
     let who = who.unwrap_or_else(|| creds(f));
     let bad = Got::Message(vec![], vec![], who);
     if n < 16 {
@@ -574,7 +466,7 @@ impl Ports {
             if let Some(w) = self.map().get(&q).and_then(|x| x.wait.clone()) {
                 let full = self.pick(q).is_some();
                 let mut pointer = 1u64;
-                let raw_fd = w.event.as_raw_fd();
+                let raw_fd = w.bell.as_raw_fd();
                 unsafe {
                     if full {
                         sys::write(raw_fd, &pointer as *const u64 as *const _, 8);
@@ -632,7 +524,7 @@ impl Ports {
         if let Some(w) = &x.wait {
             let pointer = 1u64;
             unsafe {
-                sys::write(w.event.as_raw_fd(), &pointer as *const u64 as *const _, 8);
+                sys::write(w.bell.as_raw_fd(), &pointer as *const u64 as *const _, 8);
             }
         }
         self.leave(p, x.inside, &x.members);
@@ -761,10 +653,10 @@ impl Ports {
             let x = self.map().get_mut(&p).unwrap();
             let raw_fd = x.wait.as_ref().unwrap().queue.as_raw_fd();
             for f in x.watch.keys().filter(|f| new.get(f) != x.watch.get(f)) {
-                queue::remove(raw_fd, *f);
+                sys::unwatch(raw_fd, *f);
             }
             for (f, w) in new.iter().filter(|(f, w)| x.watch.get(f) != Some(w)) {
-                queue::update(raw_fd, *f, Event { what: *w, id: 0 });
+                sys::watch(raw_fd, *f, Event { what: *w, id: 0 });
             }
             x.watch = new;
         }
@@ -777,21 +669,16 @@ impl Ports {
         if let Some(w) = &x.wait {
             return Some(w.clone());
         }
-        let w = unsafe {
-            let w = Wait {
-                queue: own(queue::create())?,
-                event: own(c::eventfd(0, crate::sys::CLOSE_ON_START_AND_NEVER_WAIT))?,
-            };
-            queue::update(
-                w.queue.as_raw_fd(),
-                w.event.as_raw_fd(),
-                Event {
-                    what: queue::READ,
-                    id: 0,
-                },
-            );
-            Arc::new(w)
+        let w = Wait {
+            queue: own(sys::new_queue())?,
+            bell: own(sys::new_bell())?,
         };
+        let event = Event {
+            what: sys::CAN_READ,
+            id: 0,
+        };
+        sys::watch(w.queue.as_raw_fd(), w.bell.as_raw_fd(), event);
+        let w = Arc::new(w);
         x.wait = Some(w.clone());
         self.refresh();
         self.mark(p);
@@ -858,7 +745,7 @@ impl Ports {
                     listen.as_raw_fd(),
                     0,
                     std::ptr::null_mut(),
-                    SOCKET_CLOEXEC,
+                    sys::SOCKET_CLOSES_ON_START,
                 )) {
                     let f = Arc::new(fd);
                     if creds(&f)[1] != c::getuid() {
@@ -1322,7 +1209,8 @@ impl Ports {
 }
 
 pub fn sleep(w: &Wait, ms: i32) {
-    queue::wait_ms(w.queue.as_raw_fd(), &mut [Event::default()], ms);
+    let time = (ms >= 0).then(|| ms as u64 * 1_000_000);
+    sys::wait_for_events(w.queue.as_raw_fd(), &mut [Event::default()], time);
 }
 
 pub fn event(p: u32) -> i32 {

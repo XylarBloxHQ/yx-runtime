@@ -22,7 +22,6 @@ extern "C" {
     pub fn pthread_key_delete(k: u32) -> c_int;
     pub fn dladdr(a: usize, i: *mut usize) -> c_int;
     pub fn fsync(f: c_int) -> c_int;
-    pub fn fallocate(f: c_int, m: c_int, o: i64, n: i64) -> c_int;
     pub fn exit(c: c_int) -> !;
     pub fn pthread_attr_setdetachstate(a: usize, d: c_int) -> c_int;
     pub fn pthread_attr_getdetachstate(a: usize, d: *mut c_int) -> c_int;
@@ -30,7 +29,6 @@ extern "C" {
     pub fn pthread_attr_getstacksize(a: usize, n: *mut usize) -> c_int;
     pub fn pthread_setcanceltype(t: c_int, o: *mut c_int) -> c_int;
     pub fn pthread_setcancelstate(t: c_int, o: *mut c_int) -> c_int;
-    pub fn __register_atfork(a: usize, b: usize, c: usize, d: usize) -> c_int;
     pub fn sched_getcpu() -> c_int;
     pub fn pthread_kill(t: usize, s: c_int) -> c_int;
     pub fn madvise(a: usize, n: usize, w: c_int) -> c_int;
@@ -39,5 +37,5 @@ extern "C" {
 }
 
 pub fn dup_cloexec(f: c_int) -> c_int {
-    unsafe { fcntl(f, 1030, 0) }
+    unsafe { fcntl(f, super::host::COPY_FROM, 0) }
 }

@@ -8,8 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use super::cpu::clock;
 use super::objc::{self, *};
 use super::system::{self, sleep_on, uptime};
-use crate::host::queue::{self, Event};
-use crate::sys;
+use crate::sys::{self, Event};
 use crate::util::*;
 pub use api::*;
 
@@ -18,9 +17,7 @@ const IDLE_NS: u64 = 3_000_000_000;
 const LATE_MS: u64 = 5;
 
 extern "C" {
-    fn eventfd(v: u32, f: c_int) -> c_int;
     fn poll(p: *mut [i32; 2], n: usize, ms: c_int) -> c_int;
-    fn ioctl(fd: c_int, r: usize, a: usize) -> c_int;
 }
 
 const BLOCK: u32 = 1;
@@ -689,7 +686,7 @@ static DRAINING: AtomicBool = AtomicBool::new(false);
 
 pub fn main_fd() -> i32 {
     static F: OnceLock<i32> = OnceLock::new();
-    *F.get_or_init(|| unsafe { eventfd(0, crate::sys::CLOSE_ON_START_AND_NEVER_WAIT) })
+    *F.get_or_init(sys::new_bell)
 }
 
 fn signal(fd: i32) {
@@ -800,20 +797,14 @@ static CLOCK: Mutex<Clock> = Mutex::new(Clock {
 
 fn clock_fds() -> (i32, i32) {
     static F: OnceLock<(i32, i32)> = OnceLock::new();
-    *F.get_or_init(|| unsafe {
-        let (e, w) = (
-            queue::create(),
-            eventfd(0, crate::sys::CLOSE_ON_START_AND_NEVER_WAIT),
-        );
-        queue::update(
-            e,
-            w,
-            Event {
-                what: queue::READ,
-                id: 0,
-            },
-        );
-        (e, w)
+    *F.get_or_init(|| {
+        let (queue, wake) = (sys::new_queue(), sys::new_bell());
+        let event = Event {
+            what: sys::CAN_READ,
+            id: 0,
+        };
+        sys::watch(queue, wake, event);
+        (queue, wake)
     })
 }
 
@@ -891,7 +882,7 @@ fn clock_thread() {
                 None => 1 << 60,
             };
             let mut events = [Event::default(); 16];
-            let count = queue::wait(ep, &mut events, Some(ns as u64));
+            let count = sys::wait_for_events(ep, &mut events, Some(ns as u64));
             for event in &events[..count.max(0) as usize] {
                 let id = event.id;
                 if id == 0 {
@@ -966,7 +957,7 @@ impl Src {
 
     unsafe fn unwatch(&mut self) {
         if let Some(f) = self.fd.take() {
-            queue::remove(clock_fds().0, f);
+            sys::unwatch(clock_fds().0, f);
             sys::close(f);
             CLOCK.lock().unwrap().files -= 1;
         }
@@ -1102,18 +1093,18 @@ unsafe fn arm(object: Id) {
     if state.cancelled || state.stopped > 0 {
         return;
     }
+    let what = if u.what == Watch::Write {
+        sys::CAN_WRITE
+    } else {
+        sys::CAN_READ
+    };
     let event = Event {
-        what: queue::ONCE
-            | if u.what == Watch::Write {
-                queue::WRITE
-            } else {
-                queue::READ
-            },
+        what: sys::ONE_TIME | what,
         id: state.slot(object) as u64,
     };
     let (ep, _) = clock_fds();
     if let Some(f) = state.fd {
-        queue::rearm(ep, f, event);
+        sys::watch(ep, f, event);
         return;
     }
     let f = if u.what == Watch::Port {
@@ -1132,7 +1123,7 @@ unsafe fn arm(object: Id) {
         }
     }
     state.fd = Some(f);
-    if queue::update(ep, f, event) != 0 {
+    if sys::watch(ep, f, event) != 0 {
         drop(state);
         u.data.store(1, Release);
         poke(object);
@@ -1147,10 +1138,11 @@ unsafe fn fire_file(object: Id) {
     if u.what == Watch::Port && super::posix::mach::waiting_port(u.handle as u32).is_none() {
         return arm(object);
     }
-    let mut n = 0i32;
-    if u.what == Watch::Read {
-        ioctl(u.handle as i32, 0x541b, &mut n as *mut i32 as usize);
-    }
+    let n = if u.what == Watch::Read {
+        sys::bytes_to_read(u.handle as i32)
+    } else {
+        0
+    };
     u.data.store(n.max(1) as u64, Release);
     poke(object);
 }

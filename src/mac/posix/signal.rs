@@ -4,7 +4,8 @@ use std::sync::atomic::{AtomicI32, AtomicU32, AtomicUsize};
 use std::sync::{Mutex, OnceLock};
 
 use crate::mac::cpu::block;
-use crate::mac::cpu::signals::{self, MACHINE, MACHINE_SIZE, MASK as LINUX_MASK};
+use crate::mac::cpu::signals::{self, MACHINE, MACHINE_SIZE, MASK as BLOCKED};
+use crate::mac::host::{self, SIGNALS};
 use crate::mac::system::{fail, to_mac, OWN_STACK};
 use crate::sys::{self, SigAction, StackT};
 use crate::util::*;
@@ -12,71 +13,51 @@ use crate::util::*;
 mod c {
     use std::ffi::c_int;
 
+    use crate::mac::host::SignalSet;
+
     extern "C" {
         pub fn raise(s: c_int) -> c_int;
         pub fn kill(p: c_int, s: c_int) -> c_int;
         pub fn strsignal(s: c_int) -> *const u8;
-        pub fn pthread_sigmask(h: c_int, a: *const [u64; 16], o: *mut [u64; 16]) -> c_int;
+        pub fn pthread_sigmask(h: c_int, a: *const SignalSet, o: *mut SignalSet) -> c_int;
         pub fn waitpid(p: c_int, s: *mut c_int, o: c_int) -> c_int;
         pub fn wait4(p: c_int, s: *mut c_int, o: c_int, r: *mut [i64; 18]) -> c_int;
     }
 }
 
-const MAP: [i32; 32] = [
-    0, 1, 2, 3, 4, 5, 6, 16, 8, 9, 7, 11, 31, 13, 14, 15, 23, 19, 20, 18, 17, 21, 22, 29, 24, 25,
-    26, 27, 28, 30, 10, 12,
-];
+const BROKEN_CODE: [i32; 5] = [4, 5, host::BUS, 8, host::BAD_ADDRESS];
+const BAD_MEMORY: [i32; 2] = [host::BUS, host::BAD_ADDRESS];
 
-pub fn to_linux(s: i32) -> i32 {
-    MAP.get(s as usize).copied().unwrap_or(-1)
+pub fn from_mac(s: i32) -> i32 {
+    SIGNALS.get(s as usize).copied().unwrap_or(-1)
 }
 
-pub fn from_linux(s: i32) -> i32 {
-    MAP.iter().position(|x| *x == s).map_or(s, |k| k as i32)
+pub fn to_mac_number(s: i32) -> i32 {
+    SIGNALS.iter().position(|x| *x == s).map_or(s, |k| k as i32)
 }
 
-#[cfg(target_os = "freebsd")]
-fn from_host(s: i32) -> i32 {
-    s
-}
-
-#[cfg(target_os = "linux")]
-fn from_host(s: i32) -> i32 {
-    from_linux(s)
-}
-
-#[cfg(target_os = "freebsd")]
-fn to_host(s: i32) -> i32 {
-    s
-}
-
-#[cfg(target_os = "linux")]
-fn to_host(s: i32) -> i32 {
-    to_linux(s)
-}
-
-pub fn set_to_linux(m: u32) -> u64 {
+pub fn set_from_mac(m: u32) -> u64 {
     (1..32)
         .filter(|s| m >> (s - 1) & 1 != 0)
-        .map(|s| 1u64 << (MAP[s] - 1))
+        .map(|s| 1u64 << (SIGNALS[s] - 1))
         .filter(|bit| bit & signals::NEVER_BLOCKED == 0)
         .sum()
 }
 
-fn set_from_linux(l: u64) -> u32 {
+fn set_to_mac(l: u64) -> u32 {
     (1..32)
-        .filter(|s| l >> (MAP[*s] - 1) & 1 != 0)
+        .filter(|s| l >> (SIGNALS[*s] - 1) & 1 != 0)
         .map(|s| 1u32 << (s - 1))
         .sum()
 }
 
 pub fn status(s: i32) -> i32 {
-    if s == 0xffff {
+    if s == host::GOES_ON {
         0x137f
     } else if s & 0x7f == 0x7f {
-        0x7f | from_host(s >> 8 & 0xff) << 8
+        0x7f | to_mac_number(s >> 8 & 0xff) << 8
     } else if s & 0x7f != 0 {
-        s & !0x7f | from_host(s & 0x7f)
+        s & !0x7f | to_mac_number(s & 0x7f)
     } else {
         s
     }
@@ -120,56 +101,37 @@ unsafe fn apply(l: i32) {
     if l < 1 || l > 31 {
         return;
     }
-    let m = from_linux(l) as usize;
+    let m = to_mac_number(l) as usize;
     let mut old = BEFORE.lock().unwrap();
-    let zero = || SigAction {
-        handler: 0,
-        mask: [0; 16],
-        flags: 0,
-        restorer: 0,
-    };
+    let zero = || SigAction::new(0, 0, 0);
     let before = *old[l as usize].get_or_insert_with(|| {
         let mut a = zero();
         sys::sigaction(l, std::ptr::null(), &mut a);
-        (a.handler, a.flags & !0x0400_0000)
+        (a.handler, a.flags & !host::KERNELS_OWN_FLAGS)
     });
 
-    let ours = wanted(m)
-        || cfg!(target_os = "linux") && matches!(l, 7 | 11) && (wanted(10) || wanted(11))
-        || watched(m as i32);
+    let ours =
+        wanted(m) || BAD_MEMORY.contains(&l) && (wanted(10) || wanted(11)) || watched(m as i32);
     let mut action = zero();
     if ours {
-        let f = if wanted(m) || !matches!(l, 7 | 11) {
+        let f = if wanted(m) || !BAD_MEMORY.contains(&l) {
             m
         } else {
             21 - m
         };
         let flag = FLAGS[f].load(Acquire);
-        action.handler = deliver as *const () as usize;
-        action.mask[0] = set_to_linux(MASK[f].load(Acquire));
-        action.flags = 4 | [
-            (1, 0x0800_0000),
-            (2, 0x1000_0000),
-            (8, 1),
-            (16, 0x4000_0000),
-            (32, 2),
-        ]
-        .iter()
-        .filter(|x| flag & x.0 != 0)
-        .map(|x| x.1)
-        .sum::<i32>();
-        #[cfg(target_os = "freebsd")]
-        if flag & 4 != 0 {
-            action.flags |= i32::MIN;
-        }
+        let blocked = set_from_mac(MASK[f].load(Acquire));
+        action = SigAction::new(deliver as *const () as usize, blocked, 0);
+        action.flags = host::WITH_FACTS | host::translated(flag as i32, host::SIGNAL_FLAGS);
         if signals::NEEDS_OWN_STACK {
-            const ON_OWN_STACK: i32 = 0x0800_0000;
-            const MAY_NEST: i32 = 0x4000_0000;
-            action.flags |= ON_OWN_STACK | if l == 11 { MAY_NEST } else { 0 };
+            action.flags |= host::ON_OWN_STACK;
+            if l == host::BAD_ADDRESS {
+                action.flags |= host::MAY_NEST;
+            }
         }
     } else if HANDLER[m].load(Acquire) == 1 {
         action.handler = 1;
-    } else if matches!(l, 4 | 5 | 7 | 8 | 11) {
+    } else if BROKEN_CODE.contains(&l) {
         (action.handler, action.flags) = before;
     }
     sys::sigaction(l, &action, std::ptr::null_mut());
@@ -180,11 +142,11 @@ unsafe fn set(m: i32, h: usize, mask: u32, flags: u32) {
     MASK[index].store(mask, Release);
     FLAGS[index].store(flags, Release);
     HANDLER[index].store(h, Release);
-    if cfg!(target_os = "linux") && matches!(m, 10 | 11) {
-        apply(7);
-        apply(11);
+    if matches!(m, 10 | 11) {
+        apply(host::BUS);
+        apply(host::BAD_ADDRESS);
     } else {
-        apply(MAP[index]);
+        apply(SIGNALS[index]);
     }
 }
 
@@ -197,7 +159,7 @@ pub fn watch(m: i32, fd: i32) {
         }
     }
     unsafe {
-        apply(to_linux(m));
+        apply(from_mac(m));
     }
 }
 
@@ -208,7 +170,7 @@ pub fn unwatch(m: i32, fd: i32) {
         }
     }
     unsafe {
-        apply(to_linux(m));
+        apply(from_mac(m));
     }
 }
 
@@ -217,21 +179,20 @@ const CONTEXT_SIZE: usize = MACHINE + MACHINE_SIZE;
 #[repr(align(16))]
 struct Context([u8; CONTEXT_SIZE]);
 
-#[cfg(target_os = "linux")]
 unsafe extern "C" fn deliver(l: c_int, info: usize, uc: usize) {
     if signals::repair(l, info, uc) {
         return;
     }
     let error = sys::errno();
-    let mut m = from_linux(l);
+    let mut m = to_mac_number(l);
     let code: i32 = read_at(info + 8);
     for w in &WATCH {
         if w.0.load(Acquire) == m {
             sys::ring(w.1.load(Acquire));
         }
     }
-    if matches!(l, 7 | 11) {
-        let first = if l == 7 || code == 2 { 10 } else { 11 };
+    if BAD_MEMORY.contains(&l) {
+        let first = if l == host::BUS || code == 2 { 10 } else { 11 };
         m = if wanted(first as usize) {
             first
         } else {
@@ -241,36 +202,18 @@ unsafe extern "C" fn deliver(l: c_int, info: usize, uc: usize) {
     let h = HANDLER[m as usize].load(Acquire);
     let flag = FLAGS[m as usize].load(Acquire);
     if h < 2 {
-        if h == 0 && !watched(m) || matches!(l, 4 | 5 | 7 | 8 | 11) {
+        if h == 0 && !watched(m) || BROKEN_CODE.contains(&l) {
             let b = BEFORE
                 .try_lock()
                 .ok()
                 .and_then(|b| b[l as usize])
                 .unwrap_or((0, 0));
-            sys::sigaction(
-                l,
-                &SigAction {
-                    handler: b.0,
-                    mask: [0; 16],
-                    flags: b.1,
-                    restorer: 0,
-                },
-                std::ptr::null_mut(),
-            );
-            if code <= 0 {
+            sys::sigaction(l, &SigAction::new(b.0, 0, b.1), std::ptr::null_mut());
+            if host::was_sent(code) {
                 c::raise(l);
             }
         } else if h == 0 && !matches!(m, 16 | 19 | 20 | 23 | 28 | 29) {
-            sys::sigaction(
-                l,
-                &SigAction {
-                    handler: 0,
-                    mask: [0; 16],
-                    flags: 0,
-                    restorer: 0,
-                },
-                std::ptr::null_mut(),
-            );
+            sys::sigaction(l, &SigAction::new(0, 0, 0), std::ptr::null_mut());
             c::raise(l);
         }
         return;
@@ -278,7 +221,7 @@ unsafe extern "C" fn deliver(l: c_int, info: usize, uc: usize) {
     if flag & 4 != 0 {
         HANDLER[m as usize].store(0, Release);
     }
-    if asked_to_end_from_outside(m, read_at(info + 16)) {
+    if asked_to_end_from_outside(m, host::sender_of(info)) {
         sys::ring(END_BELL.load(Acquire));
     }
 
@@ -287,202 +230,59 @@ unsafe extern "C" fn deliver(l: c_int, info: usize, uc: usize) {
     write_at(p, m);
     write_at(
         p + 8,
-        if code <= 0 {
+        if host::was_sent(code) {
             0x10001
-        } else if l == 8 {
-            [0, 7, 8, 1, 2, 3, 4, 5, 6][code.min(8) as usize]
         } else {
-            code
+            host::reason(l, code)
         },
     );
-    if matches!(l, 4 | 5 | 7 | 8 | 11) {
-        write_at(p + 24, read_at::<usize>(info + 16));
+    if BROKEN_CODE.contains(&l) {
+        write_at(p + 24, host::address_of(info));
     } else {
-        write_at(p + 12, read_at::<[i32; 2]>(info + 16));
-        if l == 17 {
-            write_at(p + 20, status(read_at(info + 24)));
+        write_at(p + 12, host::sender_and_user_of(info));
+        if l == host::CHILD {
+            write_at(p + 20, status(host::status_of(info)));
         } else {
-            write_at(p + 32, read_at::<u64>(info + 24));
+            write_at(p + 32, host::value_of(info));
         }
     }
 
     let mut u = Context([0; CONTEXT_SIZE]);
     let q = u.0.as_mut_ptr() as usize;
     let mc = q + MACHINE;
-    write_at(q + 4, set_from_linux(read_at(uc + LINUX_MASK)));
-    write_at(q + 8, read_at::<[u64; 1]>(uc + 16));
-    write_at(q + 16, read_at::<u64>(uc + 32));
+    write_at(q + 4, set_to_mac(read_at(uc + BLOCKED)));
+    write_at(q + 8, host::stack_in(uc));
     write_at(q + 40, MACHINE_SIZE);
     write_at(q + 48, mc);
     signals::to_mac(uc, mc);
     std::mem::transmute::<usize, extern "C" fn(c_int, usize, usize)>(h)(m, p, q);
 
-    signals::to_linux(mc, uc);
+    signals::from_mac(mc, uc);
     write_at(
-        uc + LINUX_MASK,
-        set_to_linux(read_at(q + 4)) | read_at::<u64>(uc + LINUX_MASK) & !set_to_linux(!0),
+        uc + BLOCKED,
+        set_from_mac(read_at(q + 4)) | read_at::<u64>(uc + BLOCKED) & !set_from_mac(!0),
     );
-    *errno_at() = error;
+    *host::place_of_the_error() = error;
 }
 
-#[cfg(target_os = "freebsd")]
-unsafe fn read_mask(mask: &libc::sigset_t) -> u32 {
-    (1..32)
-        .filter(|&signal| libc::sigismember(mask, signal) == 1)
-        .fold(0, |mask, signal| mask | (1 << (signal - 1)))
-}
-
-#[cfg(target_os = "freebsd")]
-unsafe fn put_mask(mask: &mut libc::sigset_t, value: u32) {
-    for signal in 1..32 {
-        if value & (1 << (signal - 1)) != 0 {
-            libc::sigaddset(mask, signal);
-        } else {
-            libc::sigdelset(mask, signal);
-        }
-    }
-}
-
-#[cfg(all(target_os = "freebsd", target_arch = "x86_64"))]
-unsafe extern "C" fn deliver(signal: c_int, info: usize, context: usize) {
-    if !(1..32).contains(&signal) {
-        return;
-    }
-    let error = sys::errno();
-    let logical = to_linux(signal);
-    for watch in &WATCH {
-        if watch.0.load(Acquire) == signal {
-            sys::ring(watch.1.load(Acquire));
-        }
-    }
-    let h = HANDLER[signal as usize].load(Acquire);
-    let flag = FLAGS[signal as usize].load(Acquire);
-    const SI_USER: c_int = 0x10001;
-    let info = &*(info as *const libc::siginfo_t);
-    let fault = matches!(
-        signal,
-        libc::SIGILL | libc::SIGTRAP | libc::SIGFPE | libc::SIGBUS | libc::SIGSEGV
-    );
-    if h < 2 {
-        if h == 0 && !watched(signal) || fault {
-            let previous = BEFORE
-                .try_lock()
-                .ok()
-                .and_then(|actions| actions[logical as usize])
-                .unwrap_or((0, 0));
-            sys::sigaction(
-                logical,
-                &SigAction {
-                    handler: previous.0,
-                    flags: previous.1,
-                    mask: [0; 16],
-                    restorer: 0,
-                },
-                std::ptr::null_mut(),
-            );
-            if !fault || info.si_code == SI_USER {
-                c::raise(signal);
-            }
-        }
-        *errno_at() = error;
-        return;
-    }
-    if flag & 4 != 0 {
-        HANDLER[signal as usize].store(0, Release);
-    }
-    if asked_to_end_from_outside(signal, info.si_pid()) {
-        sys::ring(END_BELL.load(Acquire));
-    }
-    let mut guest_info = [0u64; 13];
-    let p = guest_info.as_mut_ptr() as usize;
-    write_at(
-        p,
-        [
-            signal,
-            info.si_errno,
-            if info.si_code == SI_USER {
-                0x10001
-            } else {
-                info.si_code
-            },
-        ],
-    );
-    if fault {
-        write_at(p + 24, info.si_addr() as usize);
-    } else {
-        write_at(p + 12, [info.si_pid() as u32, info.si_uid()]);
-        if signal == libc::SIGCHLD {
-            write_at(p + 20, info.si_status());
-        }
-    }
-    let native = &mut *(context as *mut libc::ucontext_t);
-    let mut guest = Context([0; CONTEXT_SIZE]);
-    let q = guest.0.as_mut_ptr() as usize;
-    let m = q + MACHINE;
-    write_at(q + 4, read_mask(&native.uc_sigmask));
-    write_at(q + 8, native.uc_stack.ss_sp as usize);
-    write_at(q + 16, native.uc_stack.ss_size);
-    write_at(q + 24, native.uc_stack.ss_flags);
-    write_at(q + 40, MACHINE_SIZE);
-    write_at(q + 48, m);
-    signals::to_mac(context, m);
-    std::mem::transmute::<usize, extern "C" fn(c_int, usize, usize)>(h)(signal, p, q);
-    signals::to_linux(m, context);
-    put_mask(
-        &mut (*(context as *mut libc::ucontext_t)).uc_sigmask,
-        read_at(q + 4),
-    );
-    *errno_at() = error;
-}
-
-unsafe fn errno_at() -> *mut c_int {
-    extern "C" {
-        #[cfg_attr(target_os = "freebsd", link_name = "__error")]
-        fn __errno_location() -> *mut c_int;
-    }
-    __errno_location()
-}
-
-#[cfg(target_os = "freebsd")]
-pub unsafe fn mask(how: i32, new: Option<u32>) -> Result<u32, i32> {
-    if new.is_some() && !(1..=3).contains(&how) {
-        return Err(22);
-    }
-    let mut current = std::mem::zeroed::<libc::sigset_t>();
-    let mut old = std::mem::zeroed::<libc::sigset_t>();
-    let next = if let Some(new) = new {
-        put_mask(&mut current, new);
-        &raw const current
-    } else {
-        std::ptr::null()
-    };
-    let error = libc::pthread_sigmask(how, next, &mut old);
-    if error != 0 {
-        Err(to_mac(error))
-    } else {
-        Ok(read_mask(&old))
-    }
-}
-
-#[cfg(target_os = "linux")]
 pub unsafe fn mask(how: i32, new: Option<u32>) -> Result<u32, i32> {
     let (n, mut o) = (
-        new.map(|n| {
-            let mut s = [0u64; 16];
-            s[0] = set_to_linux(n);
-            s
-        }),
-        [0u64; 16],
+        new.map(|n| host::signal_set(set_from_mac(n))),
+        host::signal_set(0),
     );
     if new.is_some() && !(1..=3).contains(&how) {
         return Err(22);
     }
-    let how = if new.is_some() { how - 1 } else { 0 };
+    let how = if new.is_some() {
+        how - 1 + host::FIRST_WAY_TO_BLOCK
+    } else {
+        host::FIRST_WAY_TO_BLOCK
+    };
     let result = c::pthread_sigmask(how, n.as_ref().map_or(std::ptr::null(), |n| n), &mut o);
     if result != 0 {
         Err(to_mac(result))
     } else {
-        Ok(set_from_linux(o[0]))
+        Ok(set_to_mac(o[0]))
     }
 }
 
@@ -501,10 +301,9 @@ pub unsafe fn use_own_stack() {
 }
 
 pub unsafe fn drop_own_stack() {
-    const OFF: i32 = 2;
     let stack = StackT {
         sp: std::ptr::null_mut(),
-        flags: OFF,
+        flags: host::NO_STACK,
         size: 0,
     };
     sys::sigaltstack(&stack, std::ptr::null_mut());
@@ -555,7 +354,7 @@ crate::apis_c! {
     fn sigaltstack(a: usize, o: usize) -> c_int {
         let stack = (a != 0).then(|| StackT {
             sp: read_at(a),
-            flags: if read_at::<i32>(a + 16) & 4 != 0 { 2 } else { 0 },
+            flags: if read_at::<i32>(a + 16) & 4 != 0 { host::NO_STACK } else { 0 },
             size: read_at(a + 8),
         });
         let mut old = StackT {
@@ -563,7 +362,7 @@ crate::apis_c! {
             flags: 0,
             size: 0,
         };
-        if signals::NEEDS_OWN_STACK && stack.as_ref().is_some_and(|stack| stack.flags == 2) {
+        if signals::NEEDS_OWN_STACK && stack.as_ref().is_some_and(|stack| stack.flags == host::NO_STACK) {
             use_own_stack();
             return 0;
         }
@@ -573,7 +372,7 @@ crate::apis_c! {
             write_at(o + 8, old.size);
             write_at(
                 o + 16,
-                old.flags & 1 | if old.flags & 2 != 0 { 4 } else { 0 },
+                old.flags & 1 | if old.flags & host::NO_STACK != 0 { 4 } else { 0 },
             );
         }
         result
@@ -637,14 +436,14 @@ crate::apis_c! {
     }
 
     fn raise(s: c_int) -> c_int {
-        c::raise(to_host(s))
+        c::raise(from_mac(s))
     }
 
     fn kill(p: c_int, s: c_int) -> c_int {
         if s == 0 {
             c::kill(p, 0)
         } else {
-            c::kill(p, to_host(s))
+            c::kill(p, from_mac(s))
         }
     }
 
@@ -654,7 +453,7 @@ crate::apis_c! {
             return c"Unknown signal".as_ptr() as usize;
         }
         *T[s as usize].get_or_init(|| {
-            std::ffi::CString::new(format!("{}: {s}", astr(c::strsignal(to_host(s)))))
+            std::ffi::CString::new(format!("{}: {s}", astr(c::strsignal(from_mac(s)))))
                 .unwrap()
                 .into_raw() as usize
         })

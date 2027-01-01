@@ -3,7 +3,11 @@ use std::fs;
 use std::path::PathBuf;
 
 use super::tune::Mode;
-use crate::files::{config_dir, home};
+use crate::files::{self, config_dir, home};
+use crate::words::Language;
+
+const FORMAT: &str = "4";
+pub const SHARPNESS: [u32; 5] = [100, 85, 75, 65, 50];
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub enum Rate {
@@ -35,41 +39,51 @@ impl fmt::Display for Rate {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Debug)]
-pub enum Start {
-    #[default]
-    Launcher,
-    Roblox,
-    Both,
+macro_rules! choices {
+    ($name:ident { $first:ident = $first_word:literal, $($other:ident = $word:literal),+ }) => {
+        #[derive(Clone, Copy, Default, PartialEq, Debug)]
+        pub enum $name {
+            #[default]
+            $first,
+            $($other),+
+        }
+
+        impl $name {
+            fn read(text: &str) -> $name {
+                $(if text.eq_ignore_ascii_case($word) {
+                    return $name::$other;
+                })+
+                $name::$first
+            }
+
+            pub fn word(self) -> &'static str {
+                match self {
+                    $name::$first => $first_word,
+                    $($name::$other => $word),+
+                }
+            }
+        }
+    };
 }
 
-impl Start {
-    fn read(text: &str) -> Start {
-        match text.to_lowercase().as_str() {
-            "roblox" => Start::Roblox,
-            "both" => Start::Both,
-            _ => Start::Launcher,
-        }
-    }
-
-    fn word(self) -> &'static str {
-        match self {
-            Start::Launcher => "launcher",
-            Start::Roblox => "roblox",
-            Start::Both => "both",
-        }
-    }
-}
+choices!(Start { Launcher = "launcher", Roblox = "roblox", Both = "both" });
+choices!(Graphics { Auto = "auto", Vulkan = "vulkan", OpenGl = "opengl" });
+choices!(Microphone { Ask = "ask", Yes = "yes", No = "no" });
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings {
-    pub mode: Option<Mode>,
+    pub mode: Mode,
     pub far_view: bool,
-    pub opengl: bool,
+    pub graphics: Graphics,
+    pub sharpness: Option<u32>,
     pub rate: Rate,
+    pub counter: bool,
+    pub saves_battery: bool,
     pub near_servers: bool,
+    pub microphone: Microphone,
     pub vr: bool,
     pub start: Start,
+    pub language: Option<Language>,
     pub own_updates: bool,
     pub links: bool,
     pub links_before: Option<String>,
@@ -87,7 +101,13 @@ impl Settings {
     }
 
     pub fn load() -> Settings {
-        Settings::read(&fs::read_to_string(Settings::file()).unwrap_or_default())
+        let mut settings =
+            Settings::read(&fs::read_to_string(Settings::file()).unwrap_or_default());
+        if settings.microphone == Microphone::Ask {
+            let answer = fs::read_to_string(files::microphone_answer()).unwrap_or_default();
+            settings.microphone = Microphone::read(answer.trim());
+        }
+        settings
     }
 
     fn read(text: &str) -> Settings {
@@ -98,14 +118,26 @@ impl Settings {
                 .map(|(_, value)| value.trim().to_string())
         };
         let is = |key: &str, word: &str| get(key).is_some_and(|v| v.eq_ignore_ascii_case(word));
+        let word = |key: &str| get(key).unwrap_or_default();
+        let is_new = is("format", FORMAT);
+        let mode = match Mode::read(&word("mode")) {
+            Some(Mode::Own) if !is_new => Mode::Auto,
+            mode => mode.unwrap_or(Mode::Auto),
+        };
+        let sharpness = word("sharpness").trim_end_matches('%').trim().parse().ok();
         Settings {
-            mode: get("mode").and_then(|word| Mode::read(&word)),
+            mode,
             far_view: is("view", "far"),
-            near_servers: is("servers", "near"),
-            opengl: is("graphics", "opengl"),
+            graphics: Graphics::read(&word("graphics")),
+            sharpness: sharpness.map(|percent: u32| percent.clamp(50, 100)),
+            rate: Rate::read(&word("fps")),
+            counter: is("counter", "on"),
+            saves_battery: !is("battery", "full"),
+            near_servers: !is_new || !is("servers", "any"),
+            microphone: Microphone::read(&word("microphone")),
             vr: is("vr", "on"),
-            rate: get("fps").map_or(Rate::Unlimited, |value| Rate::read(&value)),
-            start: get("start").map_or(Start::Launcher, |word| Start::read(&word)),
+            start: Start::read(&word("start")),
+            language: Language::with_code(&word("language")),
             own_updates: !is("yx-updates", "off"),
             links: is("links", "on"),
             links_before: get("links-before").filter(|value| !value.is_empty()),
@@ -113,40 +145,94 @@ impl Settings {
     }
 
     pub fn text(&self) -> String {
-        let mode = self.mode.map_or("own", Mode::word);
-        let view = if self.far_view { "far" } else { "short" };
-        let graphics = if self.opengl { "opengl" } else { "metal" };
-        let servers = if self.near_servers { "near" } else { "any" };
-        let vr = if self.vr { "on" } else { "off" };
-        let own_updates = if self.own_updates { "on" } else { "off" };
-        let links = if self.links { "on" } else { "off" };
-        [
-            "# quality, balanced, fps, or own: what you set in Roblox's menu".into(),
-            format!("mode = {mode}"),
-            "# far or short: how far you see with mode = fps".into(),
-            format!("view = {view}"),
-            "# metal or opengl".into(),
-            format!("graphics = {graphics}"),
-            "# unlimited, screen (as many pictures as it shows) or a number".into(),
-            format!("fps = {}", self.rate),
-            "# near: when Roblox picks a server far away, yx asks it for closer ones; or any"
-                .into(),
-            format!("servers = {servers}"),
-            "# on: the game is on a big screen in your VR headset, too".into(),
-            format!("vr = {vr}"),
-            "# what yx opens: launcher, roblox, or both, and then the launcher stays open".into(),
-            format!("start = {}", self.start.word()),
-            "# on: yx brings its own updates, too".into(),
-            format!("yx-updates = {own_updates}"),
-            "# on: yx opens the Play links of Roblox's website".into(),
-            format!("links = {links}"),
-            format!(
-                "links-before = {}",
-                self.links_before.as_deref().unwrap_or("")
+        let on = |value: bool| if value { "on" } else { "off" };
+        let either =
+            |first: bool, yes: &'static str, no: &'static str| if first { yes } else { no };
+        let sharpness = self
+            .sharpness
+            .map_or("auto".into(), |percent| percent.to_string());
+        let before = self.links_before.as_deref().unwrap_or("");
+        let lines: [(&str, &str, &str); 15] = [
+            (
+                "auto, quality, balanced, fps, or own: what you set in Roblox's menu",
+                "mode",
+                self.mode.word(),
             ),
-            String::new(),
-        ]
-        .join("\n")
+            (
+                "far or short: how far you see with mode = fps",
+                "view",
+                either(self.far_view, "far", "short"),
+            ),
+            (
+                "auto, vulkan, or opengl for older cards",
+                "graphics",
+                self.graphics.word(),
+            ),
+            (
+                "auto, or from 50 to 100: below 100 yx makes the picture larger and sharpens it",
+                "sharpness",
+                &sharpness,
+            ),
+            (
+                "unlimited, screen (as many pictures as it shows) or a number",
+                "fps",
+                &self.rate.to_string(),
+            ),
+            (
+                "on: the game shows its frame rate, as Shift+F8 does",
+                "counter",
+                on(self.counter),
+            ),
+            (
+                "save: 60 fps while a laptop runs on battery; or full",
+                "battery",
+                either(self.saves_battery, "save", "full"),
+            ),
+            (
+                "near: yx looks for a server in your region before the game connects; or any",
+                "servers",
+                either(self.near_servers, "near", "any"),
+            ),
+            (
+                "ask, yes or no: whether Roblox may use the microphone for voice chat",
+                "microphone",
+                self.microphone.word(),
+            ),
+            (
+                "on: the game is on a big screen in your VR headset, too",
+                "vr",
+                on(self.vr),
+            ),
+            (
+                "what yx opens: launcher, roblox, or both, and then the launcher stays open",
+                "start",
+                self.start.word(),
+            ),
+            (
+                "auto: the language of your desktop; or a code such as de or pt-BR",
+                "language",
+                self.language.map_or("auto", |language| language.code()),
+            ),
+            (
+                "on: yx brings its own updates, too",
+                "yx-updates",
+                on(self.own_updates),
+            ),
+            (
+                "on: yx opens the Play links of Roblox's website",
+                "links",
+                on(self.links),
+            ),
+            ("", "links-before", before),
+        ];
+        let mut text = format!("format = {FORMAT}\n");
+        for (about, key, value) in lines {
+            if !about.is_empty() {
+                text += &format!("# {about}\n");
+            }
+            text += &format!("{key} = {value}\n");
+        }
+        text
     }
 
     pub fn save(&self) {
@@ -189,29 +275,55 @@ mod tests {
     #[test]
     fn settings_survive_the_file() {
         let settings = Settings {
-            mode: Some(Mode::Fps),
+            mode: Mode::Fps,
             far_view: true,
-            near_servers: true,
-            vr: true,
-            opengl: true,
+            graphics: Graphics::OpenGl,
+            sharpness: Some(65),
             rate: Rate::Most(144),
+            counter: true,
+            saves_battery: false,
+            near_servers: false,
+            microphone: Microphone::No,
+            vr: true,
             start: Start::Both,
+            language: Language::all().last(),
             own_updates: false,
             links: true,
             links_before: Some("x.desktop".into()),
         };
+        assert!(settings.language.is_some());
         assert_eq!(Settings::read(&settings.text()), settings);
         assert_eq!(
             Settings::read(&Settings::default().text()),
             Settings::default()
         );
+        let own = Settings {
+            mode: Mode::Own,
+            ..Settings::default()
+        };
+        assert_eq!(Settings::read(&own.text()), own);
         assert_eq!(
             Settings::read("graphics=OpenGL\nnonsense\n"),
             Settings {
-                opengl: true,
+                graphics: Graphics::OpenGl,
                 ..Settings::default()
             }
         );
+    }
+
+    #[test]
+    fn files_of_earlier_versions() {
+        let old = "mode = own\nview = short\ngraphics = metal\nfps = 144\nservers = any\n";
+        assert_eq!(
+            Settings::read(old),
+            Settings {
+                rate: Rate::Most(144),
+                ..Settings::default()
+            }
+        );
+        assert_eq!(Settings::read("mode = quality").mode, Mode::Quality);
+        assert!(Settings::default().near_servers);
+        assert_eq!(Settings::default().mode, Mode::Auto);
     }
 
     #[test]
@@ -228,7 +340,7 @@ mod tests {
     }
 
     #[test]
-    fn frame_rates() {
+    fn numbers() {
         for (text, rate) in [
             ("Screen", Rate::Screen),
             ("unlimited", Rate::Unlimited),
@@ -236,6 +348,15 @@ mod tests {
             ("60", Rate::Most(60)),
         ] {
             assert_eq!(Settings::read(&format!("fps = {text}")).rate, rate);
+        }
+        for (text, percent) in [
+            ("auto", None),
+            ("75", Some(75)),
+            ("85 %", Some(85)),
+            ("5", Some(50)),
+        ] {
+            let settings = Settings::read(&format!("sharpness = {text}"));
+            assert_eq!(settings.sharpness, percent);
         }
     }
 }

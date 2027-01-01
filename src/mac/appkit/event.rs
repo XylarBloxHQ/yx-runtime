@@ -326,6 +326,13 @@ unsafe fn handle(raw: Raw, away: &mut Id) {
             plain,
             t: time,
         } if ok(win) => {
+            const F8: u16 = 0x64;
+            if code == F8 && flags & 0x1e0000 == keys::SHIFT {
+                if down && !again {
+                    crate::mac::metal::toggle_counter();
+                }
+                return;
+            }
             if code == 0x67 && flags & 0x1e0000 == 0 {
                 if down && !again {
                     CLICKS.with_borrow_mut(|c| c.ate = true);
@@ -395,6 +402,7 @@ unsafe fn handle(raw: Raw, away: &mut Id) {
         } if ok(win) => window::state(win, full, max, hidden),
         Raw::Scale { win } if ok(win) => {
             super::view::place(win);
+            window::fit_content(win);
             window::rescaled(win);
         }
         Raw::Draw { win } if ok(win) => window::dirty(win),
@@ -426,7 +434,7 @@ pub unsafe fn test_input() {
     };
     let fd = file.into_raw_fd();
     eprintln!("yx: test input from {path}");
-    fcntl(fd, 4, 0o4000);
+    fcntl(fd, 4, crate::sys::NEVER_WAIT);
     let left = RefCell::new(Vec::new());
     crate::mac::foundation::watch(
         fd,
@@ -514,6 +522,9 @@ pub fn act(line: &str) {
             "wheel" => {
                 ui.wheel((n(0) * 120.0) as i32, (n(1) * 120.0) as i32);
                 ui.scroll(now);
+            }
+            "scale" => {
+                super::screen::change_render_percent(n(0) as u32);
             }
             _ => eprintln!("yx: test input: unknown command {line:?}"),
         }

@@ -1334,11 +1334,11 @@ apis! {
     }
 
     fn WakeByAddressSingle(a: usize) {
-        futex_wake(a & !3, i32::MAX)
+        futex_wake(a & !3, i32::MAX);
     }
 
     fn WakeByAddressAll(a: usize) {
-        futex_wake(a & !3, i32::MAX)
+        futex_wake(a & !3, i32::MAX);
     }
 
     fn InitOnceExecuteOnce(o: usize, f: usize, arg: usize, ctx: *mut usize) -> i32 {

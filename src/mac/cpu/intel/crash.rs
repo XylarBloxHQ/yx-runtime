@@ -1,23 +1,17 @@
+use super::context::REGISTERS;
 use crate::util::*;
 
-const REGISTERS: usize = 40;
 const NAMES: [&str; 16] = [
-    "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "rdi", "rsi", "rbp", "rbx", "rdx", "rax",
-    "rcx", "rsp",
+    "rax", "rbx", "rcx", "rdx", "rdi", "rsi", "rbp", "rsp", "r8", "r9", "r10", "r11", "r12", "r13",
+    "r14", "r15",
 ];
+const OBJECT: usize = 4;
+const MESSAGE: usize = 5;
+const STACK: usize = 7;
+const PROGRAM: usize = 16;
 
-#[cfg(target_os = "linux")]
 unsafe fn register(context: usize, place: usize) -> usize {
-    read_at(context + REGISTERS + place * 8)
-}
-
-#[cfg(target_os = "freebsd")]
-unsafe fn register(context: usize, place: usize) -> usize {
-    let m = &(*(context as *const libc::ucontext_t)).uc_mcontext;
-    [
-        m.mc_r8, m.mc_r9, m.mc_r10, m.mc_r11, m.mc_r12, m.mc_r13, m.mc_r14, m.mc_r15, m.mc_rdi,
-        m.mc_rsi, m.mc_rbp, m.mc_rbx, m.mc_rdx, m.mc_rax, m.mc_rcx, m.mc_rsp, m.mc_rip,
-    ][place] as usize
+    read_at(context + REGISTERS[place])
 }
 
 pub unsafe fn registers(context: usize) -> Vec<(String, usize)> {
@@ -28,15 +22,15 @@ pub unsafe fn registers(context: usize) -> Vec<(String, usize)> {
 }
 
 pub unsafe fn program_counter(context: usize) -> usize {
-    register(context, 16)
+    register(context, PROGRAM)
 }
 
 pub unsafe fn stack_pointer(context: usize) -> usize {
-    register(context, 15)
+    register(context, STACK)
 }
 
 pub unsafe fn object_and_message(context: usize) -> (usize, usize) {
-    (register(context, 8), register(context, 9))
+    (register(context, OBJECT), register(context, MESSAGE))
 }
 
 pub const LONGEST_CALL: usize = 7;

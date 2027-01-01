@@ -101,6 +101,96 @@ static double run(double secs, int handler) {
     return n / (CACurrentMediaTime() - t);
 }
 
+int sprintf(char *, const char *, ...);
+
+static id slow_pipeline(int number) {
+    static char text[400000];
+    char *to = text;
+    int new_today = (int)(CACurrentMediaTime() * 1000) % 1000003;
+    to += sprintf(to, "#include <metal_stdlib>\nusing namespace metal;\n"
+                      "struct Corner { float4 at [[position]]; float2 on; };\n"
+                      "vertex Corner corner(uint i [[vertex_id]]) {\n"
+                      "    float2 p = float2(i & 1, i >> 1) * 2 - 1;\n"
+                      "    Corner c;\n    c.at = float4(p, 0.5, 1);\n    c.on = p;\n    return c;\n"
+                      "}\n"
+                      "fragment float4 slow(Corner c [[stage_in]]) {\n"
+                      "    float4 v = float4(c.on, c.on.yx);\n");
+    for (int i = 0; i < 900; i++)
+        to += sprintf(to, "    v = sin(v.yzwx * %d.25 + cos(v * %d.5)) + v * 0.5;\n",
+                      i + number * 7919, i * 3 + new_today);
+    sprintf(to, "    return float4(0, 1, 0, 1) + min(abs(v), 0.001) * 0.001;\n}\n");
+    NSError *e = nil;
+    id<Lib> own = [dev newLibraryWithSource:[NSString stringWithUTF8String:text] options:nil error:&e];
+    MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+    d.vertexFunction = [own newFunctionWithName:@"corner"];
+    d.fragmentFunction = [own newFunctionWithName:@"slow"];
+    d.colorAttachments[0].pixelFormat = 80;
+    d.depthAttachmentPixelFormat = 252;
+    return pipe_(d);
+}
+
+static double milliseconds_to_draw(id pipeline, id<Draw> d, id<Tex> onto, id<Tex> depth, int *green) {
+    id<Buf> middle = [dev newBufferWithLength:256 options:0];
+    double start = CACurrentMediaTime();
+    id<Cmd> c = [queue commandBuffer];
+    MTLRenderPassDescriptor *p = pass(onto, 1, 0, 0, 1);
+    p.depthAttachment.texture = depth;
+    p.depthAttachment.loadAction = 2;
+    p.depthAttachment.clearDepth = 1;
+    id<Render> e = [c renderCommandEncoderWithDescriptor:p];
+    [e setRenderPipelineState:pipeline];
+    [e drawPrimitives:4 vertexStart:0 vertexCount:4];
+    [e endEncoding];
+    id<Blit> b = [c blitCommandEncoder];
+    [b copyFromTexture:onto
+                     sourceSlice:0
+                     sourceLevel:0
+                    sourceOrigin:(MOrigin) { [onto width] / 2, [onto height] / 2, 0 }
+                      sourceSize:(MSize) { 1, 1, 1 }
+                        toBuffer:middle
+               destinationOffset:0
+          destinationBytesPerRow:256
+        destinationBytesPerImage:256
+                         options:0];
+    [b endEncoding];
+    if (d)
+        [c presentDrawable:d];
+    [c commit];
+    [c waitUntilCompleted];
+    const uint8_t *color = [middle contents];
+    *green = color[1] > 250 && color[2] < 5;
+    return (CACurrentMediaTime() - start) * 1e3;
+}
+
+static void late_shaders(void) {
+    layer.framebufferOnly = NO;
+    layer.displaySyncEnabled = NO;
+    layer.drawableSize = (NSSize){640, 480};
+    int green = 0;
+    id<Tex> small = texture(80, 320, 200, 5, 2, NO), small_depth = texture(252, 320, 200, 4, 2, NO);
+    double whole = milliseconds_to_draw(slow_pipeline(1), nil, small, small_depth, &green);
+    printf("a slow shader for a picture of its own: %.0f ms\n", whole);
+    OK(green);
+    id<Tex> depth = texture(252, 640, 480, 4, 2, NO);
+    double start = CACurrentMediaTime(), first = 0, longest = 0;
+    id pipeline = slow_pipeline(2);
+    double made = CACurrentMediaTime() - start;
+    int pictures = 0;
+    for (green = 0; !green && CACurrentMediaTime() < start + 10; pictures++)
+        @autoreleasepool {
+            pump();
+            id<Draw> d = [layer nextDrawable];
+            double time = milliseconds_to_draw(pipeline, d, [d texture], depth, &green);
+            first = first ? first : time;
+            longest = longest > time ? longest : time;
+        }
+    printf("the same in the scene: made in %.0f ms, first picture after %.1f ms, longest %.1f ms, "
+           "there after %d pictures and %.0f ms\n",
+           made * 1e3, first, longest, pictures, (CACurrentMediaTime() - start) * 1e3);
+    OK(green);
+    OK(pictures > 3 && longest < whole / 2);
+}
+
 int main(void) {
     @autoreleasepool {
         app = [NSApplication sharedApplication];
@@ -169,6 +259,7 @@ int main(void) {
         layer.maximumDrawableCount = 2;
         printf("two pictures: %.0f a second\n", run(.5, 0));
         layer.maximumDrawableCount = 3;
+        late_shaders();
         int none = 0;
         for (int i = 0; i < 60; i++)
             @autoreleasepool {

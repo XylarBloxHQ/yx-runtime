@@ -1,4 +1,6 @@
-use super::art::{bounce, ease, NAME, THICK};
+use super::art::{bounce, ease};
+#[cfg(test)]
+use super::art::{NAME, THICK};
 
 pub const STEP: f64 = 5.0;
 
@@ -230,6 +232,7 @@ impl Wall {
         }
     }
 
+    #[cfg(test)]
     pub fn name(&mut self, x: f64, y: f64, size: f64, on: f64) {
         for row in 0..self.height {
             for col in 0..self.width {
@@ -272,7 +275,7 @@ impl Wall {
     }
 }
 
-fn letter(letter: char) -> [u8; 7] {
+pub fn letter(letter: char) -> [u8; 7] {
     match letter {
         '0' => [14, 17, 19, 21, 25, 17, 14],
         '1' => [4, 12, 4, 4, 4, 4, 14],
@@ -285,6 +288,14 @@ fn letter(letter: char) -> [u8; 7] {
         '8' => [14, 17, 17, 14, 17, 17, 14],
         '9' => [14, 17, 17, 15, 1, 2, 12],
         '%' => [24, 25, 2, 4, 8, 19, 3],
+        'F' => [31, 16, 16, 30, 16, 16, 16],
+        'G' => [14, 17, 16, 23, 17, 17, 15],
+        'L' => [16, 16, 16, 16, 16, 16, 31],
+        'O' => [14, 17, 17, 17, 17, 17, 14],
+        'P' => [30, 17, 17, 30, 16, 16, 16],
+        'S' => [15, 16, 16, 14, 1, 1, 30],
+        'U' => [17, 17, 17, 17, 17, 17, 14],
+        'W' => [17, 17, 17, 21, 21, 21, 10],
         _ => [0; 7],
     }
 }
@@ -331,6 +342,8 @@ mod tests {
             count > 90 && count < 260 && lit(&wall, 0..18) == 0 && lit(&wall, 40..86) == 0,
             "{count}"
         );
-        assert!("0123456789%".chars().all(|digit| letter(digit) != [0; 7]));
+        assert!("0123456789%FPSLOWGU"
+            .chars()
+            .all(|digit| letter(digit) != [0; 7]));
     }
 }

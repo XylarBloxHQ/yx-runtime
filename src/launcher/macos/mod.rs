@@ -6,6 +6,7 @@ pub mod pane;
 pub mod player;
 pub mod program;
 pub mod report;
+pub mod state;
 mod test_events;
 
 use std::path::Path;

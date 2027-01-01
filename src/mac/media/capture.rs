@@ -1,17 +1,47 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use super::microphone;
+use crate::mac::audio::hal::{self, Device};
 use crate::mac::foundation::{array, empty, error, items, mutable_array, put_error, unsigned};
 use crate::mac::net::{global, on_queue};
 use crate::mac::objc::*;
 use crate::{call_block, is, msg};
 
-unsafe fn status(t: Id) -> isize {
-    if text(t) == "soun" {
-        3
+const NOT_POSSIBLE_HERE: isize = 1;
+
+unsafe fn is_sound(kind: Id) -> bool {
+    text(kind) == "soun"
+}
+
+unsafe fn status(kind: Id) -> isize {
+    if is_sound(kind) {
+        microphone::permission()
     } else {
-        1
+        NOT_POSSIBLE_HERE
     }
+}
+
+#[derive(Default)]
+pub struct Which(OnceLock<Device>);
+
+unsafe fn which(object: Id) -> &'static Device {
+    ivars::<Which>(object).0.get_or_init(Device::default)
+}
+
+unsafe fn object_for(device: Device) -> Id {
+    let object = objc_autorelease(create(class("AVCaptureDevice")));
+    ivars::<Which>(object).0.set(device).ok();
+    object
+}
+
+unsafe fn microphones() -> Id {
+    let (all, _) = hal::microphones();
+    array(
+        &all.into_iter()
+            .map(|device| object_for(device))
+            .collect::<Vec<_>>(),
+    )
 }
 
 #[derive(Default)]
@@ -30,25 +60,77 @@ impl Drop for Outputs {
 }
 
 crate::classes! {
-    class AVCaptureDevice: NSObject [()] {
+    class AVCaptureDevice: NSObject [Which] {
         + "devices" "@@:"
         fn(me: Id, s: Sel) -> Id {
-            empty()
+            microphones()
         }
 
         + "devicesWithMediaType:" "@@:@"
         fn(me: Id, s: Sel, t: Id) -> Id {
-            empty()
+            if is_sound(t) {
+                microphones()
+            } else {
+                empty()
+            }
         }
 
         + "defaultDeviceWithMediaType:" "@@:@"
         fn(me: Id, s: Sel, t: Id) -> Id {
-            0
+            let (all, usual) = hal::microphones();
+            let device = all.into_iter().find(|device| device.name == usual);
+            match device.filter(|_| is_sound(t)) {
+                Some(device) => object_for(device),
+                None => 0,
+            }
         }
 
         + "deviceWithUniqueID:" "@@:@"
         fn(me: Id, s: Sel, t: Id) -> Id {
-            0
+            let name = text(t);
+            let device = hal::microphones().0.into_iter().find(|device| device.name == name);
+            device.map_or(0, |device| object_for(device))
+        }
+
+        - "uniqueID" "@@:"
+        fn(me: Id, s: Sel) -> Id {
+            string(&which(me).name)
+        }
+
+        - "localizedName" "@@:"
+        fn(me: Id, s: Sel) -> Id {
+            string(&which(me).title)
+        }
+
+        - "modelID" "@@:"
+        fn(me: Id, s: Sel) -> Id {
+            string(&which(me).title)
+        }
+
+        - "manufacturer" "@@:"
+        fn(me: Id, s: Sel) -> Id {
+            string(&which(me).maker)
+        }
+
+        - "hasMediaType:" "c@:@"
+        fn(me: Id, s: Sel, t: Id) -> i32 {
+            is_sound(t) as i32
+        }
+
+        - "isConnected" "c@:"
+        fn(me: Id, s: Sel) -> i32 {
+            let name = &which(me).name;
+            hal::microphones().0.iter().any(|device| device.name == *name) as i32
+        }
+
+        - "isEqual:" "c@:@"
+        fn(me: Id, s: Sel, other: Id) -> i32 {
+            (is!(other, "AVCaptureDevice") && which(other).name == which(me).name) as i32
+        }
+
+        - "hash" "Q@:"
+        fn(me: Id, s: Sel) -> usize {
+            msg!(string(&which(me).name), "hash", () -> usize)
         }
 
         + "authorizationStatusForMediaType:" "q@:@"
@@ -61,12 +143,18 @@ crate::classes! {
             if b == 0 {
                 return;
             }
-            let y = status(t) == 3;
             let b = _Block_copy(b);
-            on_queue(global(), move || {
-                call_block!(b, (i32) -> (), y as i32);
-                _Block_release(b);
-            })
+            let answer = move |allowed: bool| {
+                on_queue(global(), move || {
+                    call_block!(b, (i32) -> (), allowed as i32);
+                    _Block_release(b);
+                })
+            };
+            if is_sound(t) {
+                microphone::ask(answer);
+            } else {
+                answer(false);
+            }
         }
     }
 

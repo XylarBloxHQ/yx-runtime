@@ -8,12 +8,9 @@ use std::sync::Arc;
 use super::*;
 use crate::library::c;
 use crate::mac::api;
+use crate::sys;
 
 extern "C" {
-    fn inotify_init1(f: i32) -> i32;
-    fn inotify_add_watch(f: i32, p: *const std::ffi::c_char, m: u32) -> i32;
-    fn inotify_rm_watch(f: i32, w: i32) -> i32;
-
     #[link_name = "read"]
     fn libc_read(f: i32, b: *mut u8, n: usize) -> isize;
 }
@@ -118,7 +115,7 @@ impl Watch {
         let raw_fd = self.fd.as_ref()?.as_raw_fd();
         let name = CString::new(path.as_os_str().as_bytes()).ok()?;
         let w = unsafe {
-            inotify_add_watch(
+            sys::watch_folder(
                 raw_fd,
                 name.as_ptr(),
                 MODIFY | ATTRIB | FROM | TO | CREATE | DELETE | SELF | 0x0200_0000,
@@ -127,8 +124,8 @@ impl Watch {
         if w < 0 {
             if std::io::Error::last_os_error().raw_os_error() == Some(28) {
                 crate::partly!(
-                    "Linux allows no more watched folders (fs.inotify.max_user_watches), so some \
-                     changes of files go unnoticed"
+                    "the system allows no more watched folders (inotify.max_user_watches), so \
+                     some changes of files go unnoticed"
                 );
             }
             return None;
@@ -274,7 +271,7 @@ impl Watch {
                         for g in gone {
                             self.dirs.remove(&g);
                             unsafe {
-                                inotify_rm_watch(fd.as_raw_fd(), g);
+                                sys::unwatch_folder(fd.as_raw_fd(), g);
                             }
                         }
                     }
@@ -428,7 +425,7 @@ unsafe fn start(object: Id) -> bool {
         if w.fd.is_some() || w.queue == 0 && w.runloop == 0 {
             return false;
         }
-        let f = inotify_init1(crate::sys::CLOSE_ON_START_AND_NEVER_WAIT);
+        let f = sys::new_folder_watch();
         if f < 0 {
             return false;
         }

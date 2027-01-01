@@ -1,11 +1,22 @@
 use std::ffi::{c_char, c_void, CStr};
 
 use crate::apple::objc::{class, in_a_pool, selector, send, text_of, Id};
-use crate::launcher::hardware::{short_name, Card, Hardware};
+use crate::launcher::hardware::{short_name, Card, Hardware, Screen};
+use crate::launcher::measure::milliseconds_of_work;
 
 #[link(name = "Metal", kind = "framework")]
 extern "C" {
     fn MTLCreateSystemDefaultDevice() -> Id;
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGMainDisplayID() -> u32;
+    fn CGDisplayCopyDisplayMode(display: u32) -> usize;
+    fn CGDisplayModeGetPixelWidth(mode: usize) -> usize;
+    fn CGDisplayModeGetPixelHeight(mode: usize) -> usize;
+    fn CGDisplayModeGetWidth(mode: usize) -> usize;
+    fn CGDisplayModeRelease(mode: usize);
 }
 
 extern "C" {
@@ -67,12 +78,43 @@ pub fn print_card() {
     }
 }
 
+pub fn print_speed() {
+    println!("work = {:.4}", milliseconds_of_work());
+}
+
+pub fn measure() -> Option<String> {
+    Some(format!("work = {:.4}\n", milliseconds_of_work()))
+}
+
+fn screen() -> Option<Screen> {
+    unsafe {
+        let mode = CGDisplayCopyDisplayMode(CGMainDisplayID());
+        if mode == 0 {
+            return None;
+        }
+        let size = [
+            CGDisplayModeGetPixelWidth(mode) as u32,
+            CGDisplayModeGetPixelHeight(mode) as u32,
+        ];
+        let wide = CGDisplayModeGetWidth(mode).max(1);
+        CGDisplayModeRelease(mode);
+        Some(Screen {
+            size,
+            scale: size[0] as f64 / wide as f64,
+            rate: pictures_a_second() as f64,
+        })
+    }
+}
+
 pub fn read() -> Hardware {
     Hardware {
         card: card(),
         processor: short_name(&text(c"machdep.cpu.brand_string")),
         cores: number(c"hw.physicalcpu") as usize,
+        threads: number(c"hw.logicalcpu") as usize,
         memory: number(c"hw.memsize"),
+        screens: screen().into_iter().collect(),
+        laptop: text(c"hw.model").contains("Book"),
     }
 }
 

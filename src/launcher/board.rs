@@ -1,25 +1,31 @@
 use crate::order::*;
+use std::fs;
 use std::io::{PipeReader, PipeWriter, Write};
+use std::path::PathBuf;
 use std::process::exit;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::hardware::Hardware;
-use super::last::{self, Session};
+use super::history::{self, Session};
+use super::last;
+use super::measure::{self, Speed};
+use super::picked::{Facts, Picked, Reason, Way};
 use super::renew::{self, News};
 use super::roblox::{latest, megabytes, Place, Server, Step};
-use super::settings::{roblox_files, Rate, Settings, Start};
+use super::settings::{roblox_files, Graphics, Microphone, Rate, Settings, Start};
 use super::system::{self, desk, player};
+use super::tips::{self, State};
 use super::tune::{Mode, Places, Tuning};
 use super::{explain, Fallible, Running};
-use crate::files::data_dir;
+use crate::files::{self, data_dir};
 use crate::net::game::Game;
+use crate::power::{self, Power};
+use crate::words::{self, say, Language};
 
 pub const LOOKING: &str = "Looking for updates";
 pub const STARTING: &str = "Starting Roblox";
-const CLOSING: &str = "Closing the last Roblox";
-const NO_VR_SOFTWARE: &str = "yx finds no VR software. Set up SteamVR, Monado or WiVRn first.";
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum View {
@@ -33,26 +39,35 @@ pub enum View {
 pub enum Act {
     Play,
     LastGame,
-    Mode(Option<Mode>),
+    Mode(Mode),
     FarView(bool),
-    OpenGl(bool),
+    Graphics(Graphics),
+    Sharpness(Option<u32>),
     Rate(Rate),
+    Counter(bool),
+    SavesBattery(bool),
+    Measure,
     NearServers(bool),
+    Microphone(Microphone),
     Vr(bool),
     Start(Start),
+    Language(Option<Language>),
+    OwnUpdates(bool),
     Links(bool),
 }
 
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Past {
     pub game: Option<Game>,
-    pub session: Option<Session>,
+    pub games: Vec<Session>,
 }
 
 pub struct Board {
     state: Mutex<(View, String)>,
     settings: Mutex<Settings>,
     hardware: OnceLock<Hardware>,
+    speed: Mutex<Option<Speed>>,
+    measuring: Mutex<()>,
     changed: AtomicBool,
     stuck: AtomicBool,
     pressed: AtomicBool,
@@ -71,14 +86,18 @@ impl Board {
     pub fn new(link: Option<String>) -> &'static Board {
         let (bell, ring) = std::io::pipe().expect("no pipe");
         let place = Place::usual();
+        let settings = Settings::load();
+        words::choose(settings.language);
         let note = match place.version() {
             Some(version) => format!("Roblox {version}"),
-            None => "About 170 MB, from Roblox's own servers.".into(),
+            None => say!("About 170 MB, from Roblox's own servers."),
         };
         Box::leak(Box::new(Board {
             state: Mutex::new((View::Ready, note)),
-            settings: Mutex::new(Settings::load()),
+            settings: Mutex::new(settings),
             hardware: OnceLock::new(),
+            speed: Mutex::new(None),
+            measuring: Mutex::new(()),
             changed: AtomicBool::new(false),
             stuck: AtomicBool::new(false),
             pressed: AtomicBool::new(false),
@@ -119,12 +138,27 @@ impl Board {
     }
 
     pub fn look_back(&self) {
-        let past = Past {
-            session: last::session(),
-            game: last::game(),
-        };
-        *self.past.lock().unwrap() = past;
+        let game = last::game();
+        let games = self.harvest(game.as_ref());
+        *self.past.lock().unwrap() = Past { game, games };
         self.ring();
+    }
+
+    fn harvest(&self, game: Option<&Game>) -> Vec<Session> {
+        history::harvest(
+            &last::log_file(),
+            last::universe(),
+            game.map_or("", |game| &game.name),
+            self.places().by_hand(),
+        )
+    }
+
+    fn places(&self) -> Places {
+        Places {
+            settings: roblox_files().join("GlobalBasicSettings_13.xml"),
+            app: self.place.app(),
+            notes: data_dir().join("tuning"),
+        }
     }
 
     pub fn renew(&self) {
@@ -132,8 +166,8 @@ impl Board {
             return;
         }
         let news = renew::look_in_a_process_of_its_own().map(|news| match news {
-            News::Renewed(version) => format!("yx {version} is here and starts next time."),
-            News::Elsewhere(version) => format!("yx {version} is out."),
+            News::Renewed(version) => say!("yx {} is here and starts next time.", version),
+            News::Elsewhere(version) => say!("yx {} is out.", version),
         });
         if news.is_some() {
             *self.news.lock().unwrap() = news;
@@ -151,10 +185,80 @@ impl Board {
         hardware
     }
 
-    pub fn tuning(&self) -> Option<Tuning> {
+    pub fn speed(&self) -> Option<Speed> {
+        *self.speed.lock().unwrap()
+    }
+
+    pub fn measures(&self) -> bool {
+        self.measuring.try_lock().is_err()
+    }
+
+    pub fn measure(&self, again: bool) {
+        let card = self.read_hardware().card.as_ref();
+        let turn = self.measuring.lock().unwrap();
+        if self.speed().is_some() && !again {
+            return;
+        }
+        let known = measure::known(card).filter(|_| !again);
+        let speed = known.or_else(|| {
+            if self.running() {
+                return None;
+            }
+            self.ring();
+            let keep = power::look() != Power::BatteryRunsDown;
+            measure::understand(card, &system::hardware::measure()?, keep)
+        });
+        if speed.is_some() {
+            *self.speed.lock().unwrap() = speed;
+        }
+        drop(turn);
+        self.ring();
+    }
+
+    fn facts(&self) -> Option<Facts> {
+        let hardware = self.hardware()?.clone();
+        let places = self.places();
+        let past = self.past();
+        let same_game = |game: &&Game| {
+            let link = self.link.lock().unwrap();
+            link.as_deref() == Some(game.link().as_str())
+        };
+        let joins_the_last_game = past.game.as_ref().filter(same_game).is_some();
+        Some(Facts {
+            vulkan_failed: vulkan_failed_with(&hardware),
+            hardware,
+            speed: self.speed(),
+            history: past.games,
+            universe: joins_the_last_game.then(last::universe).flatten(),
+            tuned: places.tuned_level(),
+            by_hand: places.by_hand(),
+            most: places.most(),
+            on_battery: power::look() == Power::BatteryRunsDown,
+        })
+    }
+
+    pub fn picked(&self) -> Option<Picked> {
+        Some(Picked::new(&self.settings(), &self.facts()?))
+    }
+
+    pub fn recall_the_speed(&self) {
+        let card = self.read_hardware().card.as_ref();
+        let known = measure::known(card);
+        *self.speed.lock().unwrap() = known;
+    }
+
+    pub fn tips_without_measuring(&self) -> Vec<String> {
+        self.recall_the_speed();
+        self.look_back();
+        self.tips(&system::state::look())
+    }
+
+    pub fn tips(&self, state: &State) -> Vec<String> {
         let settings = self.settings();
-        let hardware = self.hardware()?;
-        Some(Tuning::new(settings.mode?, settings.far_view, hardware))
+        let Some(facts) = self.facts() else {
+            return vec![];
+        };
+        tips::tips(&settings, &facts, &Picked::new(&settings, &facts), state)
     }
 
     pub fn installed(&self) -> bool {
@@ -193,7 +297,7 @@ impl Board {
     }
 
     fn show_busy(&self, text: &str) {
-        self.show(View::Busy(text.into(), None));
+        self.show(View::Busy(words::translated(text).into(), None));
     }
 
     fn note(&self, text: String) {
@@ -218,9 +322,7 @@ impl Board {
     fn begin(&'static self) {
         self.pressed.store(true, Release);
         self.show_busy(LOOKING);
-        if self.settings().mode.is_some() {
-            std::thread::spawn(|| self.read_hardware());
-        }
+        std::thread::spawn(|| self.measure(false));
         std::thread::spawn(|| match self.play() {
             Ok(()) if self.stays() => self.stay_beside(),
             Ok(()) => {
@@ -269,29 +371,56 @@ impl Board {
                     self.begin();
                 }
             }
-            Act::Start(start) => self.change(|settings| settings.start = start),
-            Act::Mode(mode) => self.change(|settings| {
-                settings.mode = mode;
-                if mode == Some(Mode::Fps) {
-                    settings.rate = Rate::Unlimited;
+            Act::Mode(mode) => {
+                if let Err(error) = self.places().choose_anew() {
+                    eprintln!("yx: the choice could not be noted: {error}");
                 }
-            }),
+                self.change(|settings| {
+                    settings.mode = mode;
+                    if mode == Mode::Fps {
+                        settings.rate = Rate::Unlimited;
+                    }
+                });
+            }
             Act::FarView(on) => self.change(|settings| settings.far_view = on),
+            Act::Graphics(graphics) => {
+                fs::remove_file(note_of_a_failed_start()).ok();
+                self.change(|settings| {
+                    settings.graphics = graphics;
+                    settings.vr &= graphics != Graphics::OpenGl;
+                });
+            }
+            Act::Sharpness(percent) => self.change(|settings| settings.sharpness = percent),
+            Act::Rate(rate) => self.change(|settings| settings.rate = rate),
+            Act::Counter(on) => self.change(|settings| settings.counter = on),
+            Act::SavesBattery(on) => self.change(|settings| settings.saves_battery = on),
+            Act::Measure => {
+                std::thread::spawn(|| self.measure(true));
+            }
             Act::NearServers(on) => self.change(|settings| settings.near_servers = on),
-            Act::OpenGl(on) => self.change(|settings| {
-                settings.opengl = on;
-                settings.vr &= !on;
-            }),
+            Act::Microphone(answer) => {
+                std::fs::remove_file(files::microphone_answer()).ok();
+                self.change(|settings| settings.microphone = answer);
+            }
             Act::Vr(on) => {
                 if on && system::vr_software().is_none() {
-                    self.note(NO_VR_SOFTWARE.into());
+                    self.note(say!(
+                        "yx finds no VR software. Set up SteamVR, Monado or WiVRn first."
+                    ));
                 }
                 self.change(|settings| {
                     settings.vr = on;
-                    settings.opengl &= !on;
+                    if on && settings.graphics == Graphics::OpenGl {
+                        settings.graphics = Graphics::Auto;
+                    }
                 });
             }
-            Act::Rate(rate) => self.change(|settings| settings.rate = rate),
+            Act::Start(start) => self.change(|settings| settings.start = start),
+            Act::Language(language) => {
+                words::choose(language);
+                self.change(|settings| settings.language = language);
+            }
+            Act::OwnUpdates(on) => self.change(|settings| settings.own_updates = on),
             Act::Links(on) => self.take_links(on),
         }
     }
@@ -334,7 +463,9 @@ impl Board {
                 settings.links = on;
                 settings.links_before = before.filter(|_| on);
             }),
-            Err(error) => self.note(format!("The desktop's settings cannot be changed: {error}")),
+            Err(error) => {
+                self.note(say!("The desktop's settings cannot be changed: {}", error));
+            }
         }
     }
 
@@ -347,20 +478,20 @@ impl Board {
         };
         if self.place.has(&newest) {
             *self.checked.lock().unwrap() = Some(Instant::now());
-            return self.note(format!("Roblox {version} is up to date."));
+            return self.note(say!("Roblox {} is up to date.", version));
         }
         let _lock = player::start_lock();
         if self.running() {
-            return self.note("An update is ready. It comes with the next start.".into());
+            return self.note(say!("An update is ready. It comes with the next start."));
         }
         match self.place.install(&newest, &|step| self.step_behind(step)) {
             Ok(()) => {
                 *self.checked.lock().unwrap() = Some(Instant::now());
-                self.note(format!("Updated to Roblox {}.", newest.version));
+                self.note(say!("Updated to Roblox {}.", newest.version));
             }
             Err(error) => {
                 eprintln!("yx: the update did not work: {error}");
-                self.note("The update did not work. Play tries it again.".into());
+                self.note(say!("The update did not work. Play tries it again."));
             }
         }
     }
@@ -376,14 +507,14 @@ impl Board {
             return self.step(step);
         }
         self.note(match step {
-            Step::Loading(_, 0) => "Updating Roblox".into(),
-            Step::Loading(done, total) => format!(
+            Step::Loading(_, 0) => say!("Updating Roblox"),
+            Step::Loading(done, total) => say!(
                 "Updating Roblox: {} of {} MB",
                 megabytes(done),
                 megabytes(total)
             ),
             Step::Unpacking(done, total) => {
-                format!(
+                say!(
                     "Updating Roblox: unpacking, {} %",
                     done * 100 / total.max(1)
                 )
@@ -404,12 +535,12 @@ impl Board {
             (total > 0).then(|| (done as f64 / total as f64 * 400.0).floor() / 400.0)
         };
         self.show(match step {
-            Step::Loading(_, 0) => View::Busy("Downloading".into(), None),
+            Step::Loading(_, 0) => View::Busy(say!("Downloading"), None),
             Step::Loading(done, total) => View::Busy(
-                format!("Downloading {} of {} MB", megabytes(done), megabytes(total)),
+                say!("Downloading {} of {} MB", megabytes(done), megabytes(total)),
                 part(done, total),
             ),
-            Step::Unpacking(done, total) => View::Busy("Unpacking".into(), part(done, total)),
+            Step::Unpacking(done, total) => View::Busy(say!("Unpacking"), part(done, total)),
         });
     }
 
@@ -442,16 +573,16 @@ impl Board {
     }
 
     fn hand_over(&self) -> Fallible<bool> {
-        let stuck = |reason: &str| {
+        let stuck = |reason: String| {
             self.stuck.store(true, Release);
-            Err(reason.to_string())
+            Err(reason)
         };
         let link = self.link.lock().unwrap().clone();
         match player::ask(&self.place.app(), link.as_deref()) {
             Running::No => Ok(false),
             Running::Open => {
                 if link.is_none() && !self.stays() {
-                    self.show_busy("Roblox is already open");
+                    self.show_busy(&say!("Roblox is already open"));
                     std::thread::sleep(Duration::from_millis(1500));
                 }
                 Ok(true)
@@ -460,16 +591,16 @@ impl Board {
                 self.end()?;
                 Ok(false)
             }
-            Running::Silent => stuck("Roblox is running, but does not answer."),
-            Running::Old => stuck(
-                "Roblox still runs from before the last update of yx. If you do not see its \
-                 window, restart it.",
-            ),
+            Running::Silent => stuck(say!("Roblox is running, but does not answer.")),
+            Running::Old => stuck(say!(
+                "Roblox still runs from before the last update of yx. If you do not see its window, \
+                 restart it."
+            )),
         }
     }
 
     fn end(&self) -> Fallible<()> {
-        self.show_busy(CLOSING);
+        self.show_busy(&say!("Closing the last Roblox"));
         player::end(&self.place.app()).inspect_err(|_| self.stuck.store(true, Release))
     }
 
@@ -481,12 +612,15 @@ impl Board {
         let Err(error) = self.launch() else {
             return Ok(());
         };
+        if self.works_with_opengl(&error) {
+            return Ok(());
+        }
         let Some(before) = self.place.go_back() else {
             return Err(error);
         };
         eprintln!("yx: {error}");
-        self.note("The new Roblox did not open.".into());
-        self.show_busy(&format!("Trying Roblox {before}"));
+        self.note(say!("The new Roblox did not open."));
+        self.show_busy(&say!("Trying Roblox {}", before));
         let result = self.launch();
         if result.is_err() {
             self.place.undo_going_back();
@@ -494,30 +628,70 @@ impl Board {
         result
     }
 
+    fn works_with_opengl(&self, error: &str) -> bool {
+        let chosen_by_yx = self
+            .picked()
+            .is_some_and(|picked| (picked.way, picked.reason) == (Way::Vulkan, Reason::Fastest));
+        if cfg!(target_os = "macos") || !chosen_by_yx {
+            return false;
+        }
+        let Some(card) = self.hardware().and_then(card_and_driver) else {
+            return false;
+        };
+        eprintln!("yx: {error} Trying OpenGL.");
+        self.show_busy(&say!("Trying OpenGL"));
+        let note = note_of_a_failed_start();
+        if fs::write(&note, card).is_err() {
+            return false;
+        }
+        let works = self.launch().is_ok();
+        if !works {
+            fs::remove_file(note).ok();
+        }
+        works
+    }
+
     fn launch(&self) -> Fallible<()> {
         let settings = self.settings();
-        if let Err(error) = self.tune(&settings) {
+        self.measure(false);
+        let games = self.harvest(None);
+        self.past.lock().unwrap().games = games;
+        let Some(picked) = self.picked() else {
+            return Err("The hardware cannot be read.".into());
+        };
+        if let Err(error) = self.tune(&settings, &picked) {
             let reason = explain(&error);
             eprintln!("yx: Roblox's graphics settings could not be changed: {reason}");
             self.note(reason);
         }
         let link = self.link.lock().unwrap().clone();
-        if player::launch(&self.place.app(), link.as_deref(), &settings)? {
+        if player::launch(&self.place.app(), link.as_deref(), &settings, &picked)? {
             self.place.opened();
         }
         Ok(())
     }
 
-    fn tune(&self, settings: &Settings) -> std::io::Result<()> {
-        let places = Places {
-            settings: roblox_files().join("GlobalBasicSettings_13.xml"),
-            app: self.place.app(),
-            notes: data_dir().join("tuning"),
-        };
+    fn tune(&self, settings: &Settings, picked: &Picked) -> std::io::Result<()> {
+        let places = self.places();
         player::limit_frames(settings.rate, &places.settings)?;
-        if settings.mode.is_some() {
-            self.read_hardware();
-        }
-        places.apply(self.tuning().as_ref())
+        let hardware = self.read_hardware();
+        let tuning = picked
+            .choice
+            .map(|_| Tuning::new(settings.mode, picked.level(), hardware));
+        places.apply(tuning.as_ref())
     }
+}
+
+fn note_of_a_failed_start() -> PathBuf {
+    data_dir().join("vulkan-did-not-start")
+}
+
+fn card_and_driver(hardware: &Hardware) -> Option<String> {
+    let card = hardware.card.as_ref()?;
+    Some(format!("{}\n{}\n", card.name, card.driver))
+}
+
+fn vulkan_failed_with(hardware: &Hardware) -> bool {
+    let noted = fs::read_to_string(note_of_a_failed_start()).ok();
+    noted.is_some() && noted == card_and_driver(hardware)
 }

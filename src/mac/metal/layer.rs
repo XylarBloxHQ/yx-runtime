@@ -1,12 +1,15 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+use super::desc::TexDesc;
 use super::resource::*;
 use super::sync::{self, Trash};
+use super::track::{Track, GENERAL};
 use super::*;
 use crate::mac::appkit;
 use crate::mac::appkit::ui::{now, x11};
 use crate::mac::appkit::wl::Eye;
+use crate::mac::boost;
 use crate::mac::net::far;
 use crate::mac::vr;
 
@@ -48,8 +51,10 @@ impl Surf {
             None
         } else if self.unseen.load(Relaxed) {
             Some(WHEN_NOBODY_LOOKS)
+        } else if far::only_menus() {
+            Some((2.0 * self.area.refresh()).max(LEAST_IN_MENUS))
         } else {
-            far::only_menus().then(|| (2.0 * self.area.refresh()).max(LEAST_IN_MENUS))
+            boost::enough_pictures()
         }
     }
 
@@ -117,8 +122,8 @@ struct Picture {
     image: Handle,
     format: i32,
     size: vk::Extent2D,
-    drawn_on: Option<(Handle, vk::Extent2D)>,
     tex: Id,
+    before: Id,
     fresh: bool,
     ready: Handle,
     drawn: Handle,
@@ -126,10 +131,47 @@ struct Picture {
     was_shown: bool,
 }
 
+impl Picture {
+    unsafe fn size_before(&self) -> Option<(usize, usize)> {
+        let desc = (self.before != 0).then(|| &(*data_of::<Tex>(self.before)).desc)?;
+        Some((desc.width, desc.height))
+    }
+
+    unsafe fn fit(&mut self, size: (usize, usize), format: usize, apart: bool) -> bool {
+        let straight = !apart && size == (self.size.w as usize, self.size.h as usize);
+        if self.size_before() == (!straight).then_some(size) {
+            return true;
+        }
+        let before = if straight {
+            0
+        } else {
+            new_texture(&TexDesc {
+                format,
+                width: size.0,
+                height: size.1,
+                usage: 5,
+                storage: 2,
+                ..Default::default()
+            })
+        };
+        objc_release(std::mem::replace(&mut self.before, before));
+        straight || before != 0
+    }
+
+    fn drawn_on(&self) -> Id {
+        if self.before != 0 {
+            self.before
+        } else {
+            self.tex
+        }
+    }
+}
+
 struct Chain {
     vk: Handle,
     surf: Arc<Surf>,
     want: Want,
+    apart: bool,
     room: usize,
     pics: Vec<Box<Picture>>,
     state: Mutex<Turn>,
@@ -172,6 +214,7 @@ impl Drop for Chain {
         unsafe {
             for p in &old.pics {
                 objc_release(p.tex);
+                objc_release(p.before);
             }
             sync::trash(Trash::Call(Box::new(move || {
                 OLD.lock().unwrap().push(old);
@@ -285,6 +328,15 @@ unsafe fn size(object: Id) -> (f64, f64) {
     })
 }
 
+unsafe fn size_on_the_screen(me: Id, surf: &Surf) -> (f64, f64) {
+    let (wide, high) = surf.area.size();
+    if appkit::screen::may_be_smaller() && wide > 0 && high > 0 {
+        (wide as f64, high as f64)
+    } else {
+        size(me)
+    }
+}
+
 unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
     let layer = layer_of(me);
     let g = gpu();
@@ -309,7 +361,7 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
         live.surf = Some(Arc::new(surf));
     }
     let surf = live.surf.clone()?;
-    let (w, h) = size(me);
+    let (w, h) = size_on_the_screen(me, &surf);
     static FORCE: OnceLock<Option<bool>> = OnceLock::new();
     let force = FORCE.get_or_init(|| match std::env::var("YX_SYNC").as_deref() {
         Ok("off") => Some(false),
@@ -352,6 +404,10 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
     } else {
         2
     };
+    if !modes.contains(&mode) {
+        once!("the driver shows no pictures in this window");
+        return None;
+    }
     let present = vk::SurfacePresentModeKHR {
         mode,
         ..Default::default()
@@ -392,7 +448,7 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
         return None;
     }
     let copied = if vr::wanted() { COPIED_FROM } else { 0 };
-    let stretched = (extent.w, extent.h) != (want.w, want.h) || copied & !capabilities.usage != 0;
+    let apart = copied & !capabilities.usage != 0;
     let format = format::format(layer.format)?;
     let mut n = 0;
     vk::GetPhysicalDeviceSurfaceFormatsKHR(g.phys, surf.vk, &mut n, std::ptr::null_mut());
@@ -418,7 +474,6 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
             0
         }
     } & capabilities.usage;
-    let used = if stretched { 2 } else { used };
     let old = live.chain.take();
     let _turn = old.as_ref().map(|o| o.state.lock().unwrap());
     let mut sc = 0;
@@ -462,8 +517,8 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
                 image,
                 format: format.vk,
                 size: extent,
-                drawn_on: None,
                 tex: 0,
+                before: 0,
                 fresh: false,
                 ready: 0,
                 drawn: semaphore(),
@@ -477,18 +532,8 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
                 &mut picture.shown,
             );
             let swap = &raw const *picture as usize;
-            let (w, h) = (want.w as usize, want.h as usize);
-            if stretched {
-                let (texture, own) = stand_in(layer.format, w, h, swap);
-                let size = vk::Extent2D {
-                    w: want.w,
-                    h: want.h,
-                };
-                picture.tex = texture;
-                picture.drawn_on = Some((own, size));
-            } else {
-                picture.tex = swap_texture(image, layer.format, w, h, used, swap);
-            }
+            let (w, h) = (extent.w as usize, extent.h as usize);
+            picture.tex = swap_texture(image, layer.format, w, h, used, swap);
             picture
         })
         .collect::<Vec<_>>();
@@ -496,10 +541,15 @@ unsafe fn chain(me: Id, live: &mut Live) -> Option<Arc<Chain>> {
         once!("no memory for the window's pictures");
         return None;
     }
+    if appkit::screen::may_be_smaller() && !finish::can_enlarge(layer.format) {
+        once!("the driver cannot enlarge pictures, so they stay at full size");
+        live::stay_sharp();
+    }
     let chain = Arc::new(Chain {
         vk: sc,
         surf,
         want,
+        apart,
         room: (n - capabilities.min_images + 1).min(want.count) as usize,
         pics,
         state: Mutex::default(),
@@ -586,6 +636,14 @@ unsafe fn next(me: Id) -> Id {
         state.id += 1;
         let id = state.id;
         drop(state);
+        let picture = &*c.pics[k as usize] as *const Picture as *mut Picture;
+        let (w, h) = size(me);
+        stats::drawn_size(w as u32, h as u32);
+        if !(*picture).fit((w as usize, h as usize), c.want.format, c.apart) {
+            once!("no memory for the picture before the window's");
+            c.state.lock().unwrap().spare.push(k);
+            return 0;
+        }
         return objc_autorelease(make(
             "YXMetalDrawable",
             Drawable {
@@ -661,76 +719,64 @@ pub unsafe fn first_use(w: usize) -> Option<Handle> {
     std::mem::take(&mut p.fresh).then_some(p.ready)
 }
 
+pub unsafe fn track(w: usize) -> *mut Track {
+    let picture = &*(w as *const Picture);
+    (*data_of::<Tex>(picture.tex)).track
+}
+
 pub unsafe fn last_use(commands: usize, w: usize) -> Handle {
-    const GENERAL: u32 = 1;
     const ON_THE_SCREEN: u32 = 1000001002;
-    const COPIES: u64 = 0x1000;
     const EVERYTHING: u64 = 0x1f80;
     let picture = &*(w as *const Picture);
     if vr::wanted() {
-        let (image, size) = picture.drawn_on.unwrap_or((picture.image, picture.size));
-        vr::draw(commands, image, size, picture.format);
+        let drawn = &*data_of::<Tex>(picture.drawn_on());
+        let size = picture
+            .size_before()
+            .map_or(picture.size, |(w, h)| vk::Extent2D {
+                w: w as u32,
+                h: h as u32,
+            });
+        (*drawn.track).change(commands, GENERAL, EVERYTHING, EVERYTHING);
+        vr::draw(commands, drawn.image, size, picture.format);
     }
-    let Some((own, size)) = picture.drawn_on else {
-        sync::layout(
-            commands,
-            picture.image,
-            1,
-            GENERAL,
-            ON_THE_SCREEN,
-            EVERYTHING,
-            0,
-        );
-        return picture.drawn;
-    };
-    let whole = |size: vk::Extent2D| {
-        [
-            vk::Offset3D::default(),
-            vk::Offset3D {
-                x: size.w as i32,
-                y: size.h as i32,
-                z: 1,
-            },
-        ]
-    };
-    let layers = vk::ImageSubresourceLayers {
-        aspect: 1,
-        level: 0,
-        layer: 0,
-        layers: 1,
-    };
-    sync::layout(commands, own, 1, GENERAL, GENERAL, EVERYTHING, COPIES);
-    sync::layout(commands, picture.image, 1, 0, GENERAL, EVERYTHING, COPIES);
-    vk::CmdBlitImage(
-        commands,
-        own,
-        GENERAL,
-        picture.image,
-        GENERAL,
-        1,
-        &vk::ImageBlit {
-            src: layers,
-            from: whole(size),
-            dst: layers,
-            to: whole(picture.size),
-        },
-        1,
-    );
-    sync::layout(
-        commands,
-        picture.image,
-        1,
-        GENERAL,
-        ON_THE_SCREEN,
-        COPIES,
-        0,
-    );
+    (*track(w)).change(commands, ON_THE_SCREEN, EVERYTHING, 0);
     picture.drawn
 }
 
 pub unsafe fn image(w: usize) -> Handle {
-    let picture = &*(w as *const Picture);
-    picture.drawn_on.map_or(picture.image, |(own, _)| own)
+    (*(w as *const Picture)).image
+}
+
+unsafe fn needs_a_last_step(picture: &Picture) -> bool {
+    picture.before != 0 || live::counts()
+}
+
+pub unsafe fn finish(command: Id) {
+    let presents = &(*data_of::<encode::Cmd>(command)).presents;
+    let drawables: Vec<Id> = presents.iter().map(|present| present.0).collect();
+    for drawable in drawables {
+        let picture = &*pic(drawable);
+        if picture.before != 0 {
+            finish::enlarge(command, picture.before, picture.tex);
+        }
+        finish::write(command, picture.tex);
+    }
+}
+
+unsafe fn present(drawable: Id, at: f64, after: f64) {
+    static QUEUE: OnceLock<Id> = OnceLock::new();
+    if !needs_a_last_step(&*pic(drawable)) {
+        if ask(drawable) {
+            sync::present(drawable, at, after);
+        }
+        return;
+    }
+    pooled(|| {
+        let queue = *QUEUE.get_or_init(|| encode::new_queue());
+        let command = msg!(queue, "commandBuffer", () -> Id);
+        encode::show(command, drawable, at, after);
+        msg!(command, "commit", () -> ());
+    })
 }
 
 static SHOWN: AtomicU64 = AtomicU64::new(0);
@@ -992,7 +1038,7 @@ crate::classes! {
     class YXMetalDrawable: NSObject [Drawable] {
         - "texture" "@@:"
         fn(me: Id, s: Sel) -> Id {
-            (*pic(me)).tex
+            (*pic(me)).drawn_on()
         }
 
         - "layer" "@@:"
@@ -1021,23 +1067,17 @@ crate::classes! {
 
         - "present" "v@:"
         fn(me: Id, s: Sel) {
-            if ask(me) {
-                sync::present(me, 0.0, 0.0);
-            }
+            present(me, 0.0, 0.0);
         }
 
         - "presentAtTime:" "v@:d"
         fn(me: Id, s: Sel, t: f64) {
-            if ask(me) {
-                sync::present(me, t, 0.0);
-            }
+            present(me, t, 0.0);
         }
 
         - "presentAfterMinimumDuration:" "v@:d"
         fn(me: Id, s: Sel, t: f64) {
-            if ask(me) {
-                sync::present(me, 0.0, t);
-            }
+            present(me, 0.0, t);
         }
     }
 }

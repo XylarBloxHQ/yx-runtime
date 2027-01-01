@@ -52,16 +52,14 @@ fetch -qo - https://raw.githubusercontent.com/XylarBloxHQ/yx-runtime/main/instal
 
 yx is not made or endorsed by Roblox.
 
-[What's new](#whats-new-in-013) · [Install](#install) · [Modes](#quality-balanced-or-max-fps) · [VR](#vr) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [Remove](#update-and-remove)
+[What's new](#whats-new-in-014) · [Install](#install) · [Modes](#quality-balanced-or-max-fps) · [VR](#vr) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [Remove](#update-and-remove)
 
-## What's new in 0.1.3
+## What's new in 0.1.4
 
-- **VR:** play on a big screen in your headset, with its controllers as a gamepad.
-- **ARM computers, FreeBSD and Macs,** each with an install line of its own.
-- **Older systems:** Debian 12, Ubuntu 22.04 and others with an older glibc, graphics drivers from 2024 on, and Linux kernels from 2019 on.
-- **yx updates itself.**
-- **Frame rates up to 9999 FPS.**
-- **Less memory and less work:** Roblox's downloaded files no longer sit in RAM, half a gigabyte on the test PC, and its menus no longer draw pictures that nobody sees.
+- Native FreeBSD builds for 64-bit PCs without Linuxulator.
+- Vulkan moves driver work off the game's main thread and compiles shaders asynchronously.
+- Render scaling sharpens the game image and fits it to the full window.
+- The in-game Shift+F8 overlay displays FPS, 1% lows, and GPU activity.
 
 Everything, with the fixes, is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -112,7 +110,7 @@ For macOS 11 or newer, on Intel and Apple's own chips. It puts yx into your Appl
 fetch -qo - https://raw.githubusercontent.com/XylarBloxHQ/yx-runtime/main/install-bsd.sh | sh
 ```
 
-For FreeBSD 14 and 15 on a 64-bit PC. yx runs there through FreeBSD's own support for Linux programs. The line turns that on, installs the packages it needs and asks for a password for both. Microphones and videos inside Roblox do not work there.
+For FreeBSD 14 and 15 on a 64-bit PC. This runs the native yx build. The installer asks for a password if it needs to install packages.
 
 ### NixOS
 

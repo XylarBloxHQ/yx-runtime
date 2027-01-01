@@ -40,7 +40,9 @@ struct addr {
 };
 
 static struct addr at(int port) {
-    struct addr a = {16, 2, (u16)(port >> 8 | port << 8), 0x0100007f};
+    u32 location = port >> 16;
+    u16 low = port;
+    struct addr a = {16, 2, (u16)(low >> 8 | low << 8), 0x0100007f | location << 16};
     return a;
 }
 

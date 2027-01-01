@@ -2,6 +2,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::mac::host;
 use crate::mac::system::uptime;
 use crate::order::Relaxed;
 use crate::util::read_at;
@@ -10,6 +11,7 @@ type Addr = ([u8; 16], u16);
 
 struct Way {
     to: Addr,
+    begun: Instant,
     asked: Instant,
     last: Instant,
     ms: f64,
@@ -20,7 +22,7 @@ struct Seen {
     tied: Vec<(i32, Addr)>,
     asks: Vec<([u8; 12], Instant)>,
     near: f64,
-    places: Vec<Addr>,
+    places: Vec<(Addr, f64)>,
     ways: Vec<Way>,
     second: u64,
     packets: u32,
@@ -53,13 +55,13 @@ unsafe fn addr(a: usize) -> Option<Addr> {
         return None;
     }
     let port = read_at::<u16>(a + 2).to_be();
-    match crate::mac::posix::net::host_family(a) {
+    match host::family_of(a) {
         2 => {
             let mut b = [0; 16];
             b[12..].copy_from_slice(&read_at::<[u8; 4]>(a + 4));
             Some((b, port))
         }
-        10 | 28 => Some((read_at(a + 8), port)),
+        host::INTERNET_6 => Some((read_at(a + 8), port)),
         _ => None,
     }
 }
@@ -69,7 +71,20 @@ unsafe fn stun(d: usize, n: usize) -> Option<(u16, [u8; 12])> {
         .then(|| (read_at::<u16>(d).to_be(), read_at(d + 8)))
 }
 
+fn same_location(a: &Addr, b: &Addr) -> bool {
+    const PART_OF_A_LOCATION: usize = 15;
+    a.0[..PART_OF_A_LOCATION] == b.0[..PART_OF_A_LOCATION]
+}
+
 impl Seen {
+    fn time_to(&self, to: &Addr) -> Option<f64> {
+        let places = self
+            .places
+            .iter()
+            .filter(|(place, _)| same_location(place, to));
+        places.map(|(_, time)| *time).min_by(f64::total_cmp)
+    }
+
     fn count(&mut self) {
         let now = uptime();
         if now - self.second > SECOND {
@@ -148,20 +163,34 @@ pub unsafe fn sent(f: i32, a: usize, d: usize, count: usize) {
         if w.got == 0 && now - w.asked > Duration::from_millis(200)
             || w.got < NOT && w.got > 0 && now - w.last > Duration::from_secs(10)
         {
+            if w.got > 0 {
+                w.begun = now;
+            }
             (w.asked, w.last, w.got) = (now, now, 0);
+            if w.begun != now {
+                return;
+            }
+        } else {
+            return;
         }
-        return;
+    } else {
+        if seen.ways.len() > 15 {
+            seen.ways.remove(0);
+        }
+        seen.ways.push(Way {
+            to,
+            begun: now,
+            asked: now,
+            last: now,
+            ms: 0.0,
+            got,
+        });
     }
-    if seen.ways.len() > 15 {
-        seen.ways.remove(0);
+    let (time, near) = (seen.time_to(&to), seen.near);
+    drop(seen);
+    if let Some(time) = time.filter(|_| got == 0) {
+        super::near::will_answer_after(time, near);
     }
-    seen.ways.push(Way {
-        to,
-        asked: now,
-        last: now,
-        ms: 0.0,
-        got,
-    });
 }
 
 pub unsafe fn got(a: usize, d: usize, count: usize) {
@@ -173,8 +202,9 @@ pub unsafe fn got(a: usize, d: usize, count: usize) {
         if let (0x101, Some(i)) = (kind, seen.asks.iter().position(|x| x.0 == id)) {
             let time = ms(seen.asks.swap_remove(i).1);
             seen.near = seen.near.min(time);
-            if !seen.places.contains(&from) {
-                seen.places.push(from);
+            match seen.places.iter_mut().find(|place| place.0 == from) {
+                Some(place) => place.1 = place.1.min(time),
+                None => seen.places.push((from, time)),
             }
         }
         return;
@@ -193,7 +223,8 @@ pub unsafe fn got(a: usize, d: usize, count: usize) {
     if w.got != GAME {
         return;
     }
-    let (ms, near, places) = (w.ms, seen.near, seen.places.len());
+    let (ms, begun) = (w.ms, w.begun);
+    let (near, places) = (seen.near, seen.places.len());
     drop(seen);
     if places == 0 {
         eprintln!("yx: this game server answers after {ms:.0} ms");
@@ -203,5 +234,27 @@ pub unsafe fn got(a: usize, d: usize, count: usize) {
         "yx: this game server answers after {ms:.0} ms, the nearest of {places} Roblox locations \
          after {near:.0} ms"
     );
-    super::near::measured(ms, near);
+    super::near::measured(ms, near, begun.elapsed().as_secs_f64());
+}
+
+#[cfg(test)]
+#[test]
+fn servers_belong_to_locations() {
+    let at = |last: u8, port| {
+        let mut address = [0; 16];
+        address[12..].copy_from_slice(&[128, 116, last, 5]);
+        (address, port)
+    };
+    let mut seen = SEEN.lock().unwrap();
+    seen.places = vec![
+        (at(1, STUN), 90.0),
+        (at(2, STUN), 25.0),
+        (at(1, STUN), 80.0),
+    ];
+    let mut server = at(1, 50000);
+    server.0[15] = 77;
+    assert_eq!(seen.time_to(&server), Some(80.0));
+    assert_eq!(seen.time_to(&at(2, 1)), Some(25.0));
+    assert_eq!(seen.time_to(&at(3, 1)), None);
+    seen.places.clear();
 }

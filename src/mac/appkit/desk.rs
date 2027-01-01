@@ -4,6 +4,7 @@ use super::base::*;
 use super::{door, ui};
 use crate::files::own_temporary;
 use crate::mac::foundation;
+use crate::sys;
 
 #[derive(Default)]
 pub struct Board {
@@ -179,15 +180,6 @@ unsafe fn running(id: Id) -> Vec<Id> {
         list.push(program(p, id, 0));
     }
     list
-}
-
-fn alive(pid: i32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|text| {
-        !matches!(
-            text.rsplit(") ").next().and_then(|s| s.chars().next()),
-            Some('Z' | 'X') | None
-        )
-    })
 }
 
 extern "C" {
@@ -657,7 +649,7 @@ classes! {
 
         - "isTerminated" "c@:"
         fn(me: Id, s: Sel) -> bool {
-            !alive(ivars::<Program>(me).pid.get())
+            !sys::is_running(ivars::<Program>(me).pid.get())
         }
 
         - "isFinishedLaunching" "c@:"

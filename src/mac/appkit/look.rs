@@ -360,7 +360,7 @@ unsafe fn use_cursor(object: Id) {
             .iter()
             .map(|s| s.win)
             .next()
-            .map_or(1.0, super::window::scale);
+            .map_or(1.0, super::window::real_scale);
         let size = msg!(i, "size", () -> Size);
         match picture(i, spots) {
             Some(picture) => {

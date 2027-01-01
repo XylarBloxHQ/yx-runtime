@@ -4,7 +4,6 @@ mod hid;
 pub mod pads;
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use super::objc::{cell, cfstr, class, objc_release, objc_retain, string, text, Id};
@@ -291,27 +290,17 @@ fn news(pad: Option<&Arc<Pad>>) {
 }
 
 unsafe fn batteries() -> Vec<Id> {
-    let r = |path: &Path, f: &str| {
-        std::fs::read_to_string(path.join(f))
-            .map(|s| s.trim().to_string())
-            .unwrap_or_default()
-    };
-    std::fs::read_dir("/sys/class/power_supply")
+    crate::power::batteries()
         .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| r(p, "type") == "Battery" && r(p, "scope") != "Device")
-        .map(|path| {
+        .map(|battery| {
             let d = dict();
-            let text = r(&path, "status");
             put(d, "Name", cfstr("InternalBattery-0"));
             put(d, "Type", cfstr("InternalBattery"));
             put(d, "Transport Type", cfstr("Internal"));
             put(
                 d,
                 "Power Source State",
-                cfstr(if text == "Discharging" {
+                cfstr(if battery.runs_down {
                     "Battery Power"
                 } else {
                     "AC Power"
@@ -324,7 +313,7 @@ unsafe fn batteries() -> Vec<Id> {
                     class("NSNumber"),
                     "numberWithBool:",
                     (bool) -> Id,
-                    text == "Charging"
+                    battery.is_charging
                 ),
             );
             put(
@@ -332,8 +321,8 @@ unsafe fn batteries() -> Vec<Id> {
                 "Is Present",
                 msg!(class("NSNumber"), "numberWithBool:", (bool) -> Id, true),
             );
-            if let Ok(c) = r(&path, "capacity").parse() {
-                put(d, "Current Capacity", num(c));
+            if let Some(percent) = battery.percent {
+                put(d, "Current Capacity", num(percent.into()));
             }
             put(d, "Max Capacity", num(100));
             d

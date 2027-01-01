@@ -2,7 +2,8 @@ use super::classic::{Classic, SAMPLERS};
 use super::desc::*;
 use super::format::*;
 use super::memory::{Alloc, Kind};
-use super::sync::{self, Track, Trash};
+use super::sync::{self, Trash};
+use super::track::{self, Track, GENERAL};
 use super::*;
 
 #[derive(Default)]
@@ -50,7 +51,7 @@ pub unsafe fn new_buffer(len: usize, opts: usize) -> Id {
     if len == 0 {
         return 0;
     }
-    let two = opts >> 4 & 15 == 1 && !gpu().bar;
+    let two = opts >> 4 & 15 == 1 && !gpu().bar && !gpu().shares_memory;
     let k = if two { Kind::Device } else { kind(opts) };
     let Some(mem) = memory::buffer(k, len as u64, 256) else {
         return 0;
@@ -123,7 +124,7 @@ impl Drop for Buf {
 
 #[repr(C)]
 pub struct Tex {
-    pub slots: u64,
+    slots: u64,
     pub track: *mut Track,
     pub stamps: *const Stamps,
     pub image: Handle,
@@ -145,6 +146,7 @@ pub struct Tex {
     pub swap: usize,
     size: usize,
     pub texels: bool,
+    general: Mutex<u64>,
 }
 
 unsafe impl Send for Tex {}
@@ -190,10 +192,44 @@ impl Tex {
             ..Default::default()
         };
         if vk::CreateImageView(gpu().dev, &i, 0, &mut h) != 0 {
-            eprintln!("yx: Metal: no view of a render target");
+            eprintln!("yx: Vulkan: no view of a render target");
         }
         views.push((key, h));
         h
+    }
+}
+
+impl Tex {
+    #[inline(always)]
+    pub unsafe fn bound(&self) -> u64 {
+        if !self.track.is_null() && (*self.track).read_while_drawn_on() {
+            return self.in_general();
+        }
+        self.slots
+    }
+
+    #[cold]
+    unsafe fn in_general(&self) -> u64 {
+        let mut general = self.general.lock().unwrap();
+        if *general == 0 && self.slots != 0 {
+            let range = vk::ImageSubresourceRange {
+                aspect: self.format.aspect,
+                level: self.level,
+                levels: self.desc.levels as u32,
+                layer: self.layer,
+                layers: self.layers,
+            };
+            const ONLY_SAMPLED: u32 = 4;
+            *general = describe(
+                &self.desc,
+                &self.format,
+                self.image,
+                range,
+                ONLY_SAMPLED,
+                GENERAL,
+            );
+        }
+        *general
     }
 }
 
@@ -205,12 +241,13 @@ impl Drop for Tex {
                 .map(|v| v.1)
                 .collect::<Vec<_>>();
             let own = self.parent.0 == 0 && self.swap == 0;
-            if self.slots != 0 || !views.is_empty() || own {
+            let slots = self.slots | *self.general.lock().unwrap() << 32;
+            if slots != 0 || !views.is_empty() || own {
                 sync::trash(Trash::Tex {
                     image: if own { self.image } else { 0 },
                     views,
                     mem: if own { self.mem } else { Alloc::default() },
-                    slots: self.slots,
+                    slots,
                     track: if own {
                         self.track
                     } else {
@@ -259,6 +296,7 @@ unsafe fn describe(
     image: Handle,
     range: vk::ImageSubresourceRange,
     used: u32,
+    layout: u32,
 ) -> u64 {
     let g = gpu();
     let mut out = 0;
@@ -297,7 +335,8 @@ unsafe fn describe(
             ..Default::default()
         };
         let slot = g.heaps.slot();
-        g.heaps.image(slot, 2 + number, &v);
+        let layout = if number == 0 { layout } else { GENERAL };
+        g.heaps.image(slot, 2 + number, &v, layout);
         out |= (slot as u64) << (32 * number);
     }
     out
@@ -395,7 +434,7 @@ pub unsafe fn new_texture(desc: &TexDesc) -> Id {
         return 0;
     };
     let track = if desc.usage & 6 != 0 || desc.usage == 0 {
-        Box::into_raw(Box::new(Track::default()))
+        Track::new(image, f.aspect, desc, 0)
     } else {
         std::ptr::null_mut()
     };
@@ -407,7 +446,8 @@ pub unsafe fn new_texture(desc: &TexDesc) -> Id {
         layers: i.layers,
     };
     sync::fresh(image, f, vk::ImageCreateInfo { next: 0, ..i });
-    let slots = describe(desc, &f, image, image_subresource_range, i.usage);
+    let layout = track::sampled(track);
+    let slots = describe(desc, &f, image, image_subresource_range, i.usage, layout);
     finish(make(
         "YXMetalTexture",
         Tex {
@@ -433,6 +473,7 @@ pub unsafe fn new_texture(desc: &TexDesc) -> Id {
             heap: Obj(0),
             swap: 0,
             texels: false,
+            general: Mutex::default(),
         },
     ))
 }
@@ -469,14 +510,13 @@ pub unsafe fn swap_texture(
         layer: 0,
         layers: 1,
     };
+    let track = Track::new(image, f.aspect, &desc, swap);
+    let layout = track::sampled(track);
     finish(make(
         "YXMetalTexture",
         Tex {
-            slots: describe(&desc, &f, image, image_subresource_range, used),
-            track: Box::into_raw(Box::new(Track {
-                swap,
-                ..Default::default()
-            })),
+            slots: describe(&desc, &f, image, image_subresource_range, used, layout),
+            track,
             stamps: std::ptr::null(),
             image,
             format: f,
@@ -497,25 +537,9 @@ pub unsafe fn swap_texture(
             heap: Obj(0),
             swap,
             texels: false,
+            general: Mutex::default(),
         },
     ))
-}
-
-pub unsafe fn stand_in(format: usize, w: usize, h: usize, swap: usize) -> (Id, Handle) {
-    let texture = new_texture(&TexDesc {
-        format,
-        width: w,
-        height: h,
-        usage: 5,
-        storage: 2,
-        ..Default::default()
-    });
-    if texture == 0 {
-        return (0, 0);
-    }
-    let tex = &mut *data_of::<Tex>(texture);
-    (*tex.track).swap = swap;
-    (texture, tex.image)
 }
 
 unsafe fn view(me: Id, desc: TexDesc, level: usize, slice: usize) -> Id {
@@ -543,6 +567,7 @@ unsafe fn view(me: Id, desc: TexDesc, level: usize, slice: usize) -> Id {
             layers,
         },
         used,
+        track::sampled(texture.track),
     );
     make(
         "YXMetalTexture",
@@ -573,6 +598,7 @@ unsafe fn view(me: Id, desc: TexDesc, level: usize, slice: usize) -> Id {
             heap: Obj(0),
             swap: texture.swap,
             texels: false,
+            general: Mutex::default(),
         },
     )
 }
@@ -891,12 +917,12 @@ impl Heaps {
         );
     }
 
-    unsafe fn image(&self, slot: u32, kind: u32, info: &vk::ImageViewCreateInfo) {
+    unsafe fn image(&self, slot: u32, kind: u32, info: &vk::ImageViewCreateInfo, layout: u32) {
         if slot == 0 {
             return;
         }
         if let Some(k) = &self.classic {
-            k.image(slot, kind, info);
+            k.image(slot, kind, info, layout);
             return;
         }
         self.write(
@@ -904,7 +930,7 @@ impl Heaps {
             kind,
             &raw const *&vk::ImageDescriptorInfoEXT {
                 view: info,
-                layout: 1,
+                layout,
                 ..Default::default()
             } as usize,
         );
@@ -1115,6 +1141,7 @@ crate::classes! {
                     heap: Obj(0),
                     swap: 1,
                     texels: true,
+                    general: Mutex::default(),
                 },
             )
         }
@@ -1453,6 +1480,7 @@ impl Default for Tex {
             swap: 1,
             size: 0,
             texels: false,
+            general: Mutex::default(),
         }
     }
 }
@@ -1512,6 +1540,7 @@ unsafe fn put(
     std::ptr::copy_nonoverlapping(pointer as *const u8, buffer.map() as *mut u8, n);
     sync::upload(
         texture.image,
+        texture.track,
         buffer,
         vk::BufferImageCopy {
             offset: buffer.off,
@@ -1559,7 +1588,7 @@ unsafe fn get(
     let Some(buffer) = memory::buffer(Kind::Host, n as u64, 256) else {
         return;
     };
-    sync::now(|c| {
+    sync::now(texture.track, |c| {
         vk::CmdCopyImageToBuffer(
             c,
             texture.image,

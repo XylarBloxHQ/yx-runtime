@@ -21,6 +21,47 @@ pub struct Block {
     empty_since: f64,
 }
 
+pub struct Room {
+    pub budget: u64,
+    used: u64,
+}
+
+pub fn room() -> Option<Room> {
+    static LIMIT: OnceLock<u64> = OnceLock::new();
+    let limit = *LIMIT.get_or_init(|| {
+        let limit = std::env::var("YX_CARD_MEMORY").ok();
+        let megabytes: Option<u64> = limit.and_then(|limit| limit.parse().ok());
+        megabytes.map_or(u64::MAX, |megabytes| megabytes << 20)
+    });
+    if !gpu().has.budget {
+        return None;
+    }
+    let mut about = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
+    let mut memory = vk::PhysicalDeviceMemoryProperties2 {
+        next: &raw mut about as usize,
+        ..Default::default()
+    };
+    unsafe { vk::GetPhysicalDeviceMemoryProperties2(gpu().phys, &mut memory) };
+    let heaps = &memory.p.heaps[..memory.p.heap_count as usize];
+    let own = (0..heaps.len()).filter(|heap| heaps[*heap].flags & 1 != 0);
+    let largest = own.max_by_key(|heap| heaps[*heap].size)?;
+    let budget = about.budget[largest].min(limit);
+    (budget > 0).then_some(Room {
+        budget,
+        used: about.used[largest],
+    })
+}
+
+const FEWEST_FOR_TARGETS: u64 = 64 << 20;
+const MOST_FOR_TARGETS: u64 = 256 << 20;
+
+fn only_targets_fit(more: u64) -> bool {
+    room().is_some_and(|room| {
+        let kept = (room.budget / 8).clamp(FEWEST_FOR_TARGETS, MOST_FOR_TARGETS);
+        room.used + more + kept > room.budget
+    })
+}
+
 impl Block {
     unsafe fn destroy(self) {
         if self.buffer != 0 {
@@ -272,10 +313,6 @@ impl Pool {
             if block.buffer != 0 {
                 vk::DestroyBuffer(g.dev, block.buffer, 0);
             }
-            eprintln!(
-                "yx: no graphics memory left for {} MB ({result})",
-                size >> 20
-            );
             return None;
         }
         if buffers {
@@ -333,7 +370,7 @@ impl Pool {
                 } else {
                     16 << 20
                 };
-                let s = if one.is_some() {
+                let mut s = if one.is_some() {
                     size
                 } else if alone || large {
                     need.next_multiple_of(1 << 16)
@@ -343,7 +380,26 @@ impl Pool {
                         .clamp(first, max)
                         .max(need)
                 };
-                let (b, of) = self.block(s, alone, types, one)?;
+                let on_the_card = (0..gpu().memory.type_count)
+                    .filter(|t| gpu().memory.types[*t as usize].flags & 1 != 0)
+                    .fold(0, |all, t| all | 1 << t);
+                let picture_to_look_at = self.kind == Kind::Image && one.is_none();
+                let tries = if picture_to_look_at && only_targets_fit(s) {
+                    once!("the graphics card is nearly full, so new textures go into main memory");
+                    [(s, !on_the_card), (s, 0), (s, !0)]
+                } else {
+                    let least = s.min(need.next_multiple_of(1 << 16));
+                    [(s, on_the_card), (least, on_the_card), (s, !0)]
+                };
+                let found = tries.into_iter().find_map(|(size, among)| {
+                    let possible = self.types.iter().any(|t| (types & among) >> *t & 1 != 0);
+                    s = size;
+                    possible.then(|| self.block(size, alone, types & among, one))?
+                });
+                if found.is_none() {
+                    eprintln!("yx: no graphics memory left for {} MB", s >> 20);
+                }
+                let (b, of) = found?;
                 self.piece(Piece {
                     block: b,
                     memory_type: of,

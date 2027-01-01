@@ -24,7 +24,6 @@ use std::arch::asm;
 pub const NAME: &str = "arm64";
 pub const MAC_PROCESSOR: usize = 0x0100_000c;
 pub const NOT_FOR_US: &str = "this Mac program is for Intel Macs only";
-pub const LINUX_LOADER: &str = "ld-linux-aarch64.so.1";
 
 pub unsafe fn code_changed(address: usize, size: usize) {
     let sizes: usize;

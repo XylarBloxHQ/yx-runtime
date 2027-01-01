@@ -9,6 +9,7 @@ from PIL import Image
 STEP = 8
 BLACK = 0.027
 MILLISECONDS = 50
+SINGLE_TABS = ("graphics", "speed")
 
 
 class Layout(NamedTuple):
@@ -76,9 +77,12 @@ class Scene:
         return Image.fromarray(numpy.uint8(numpy.round(picture * 255)))
 
 
-def animated(files, target, quality):
-    options = ["-loop", "0", "-min_size", "-d", str(MILLISECONDS), "-lossy", "-q", str(quality)]
-    command = ["img2webp", *options, "-m", "4", *map(str, files), "-o", str(target)]
+def animated(files, target, quality, durations=None):
+    options = ["-loop", "0", "-min_size", "-lossy", "-q", str(quality), "-m", "4"]
+    shown = []
+    for file, milliseconds in zip(files, durations or [MILLISECONDS] * len(files)):
+        shown += ["-d", str(milliseconds), str(file)]
+    command = ["img2webp", *options, *shown, "-o", str(target)]
     subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
 
 
@@ -95,8 +99,14 @@ def cover(frames, art, out):
 
 
 def launcher(frames, _, out):
-    shown = [as_png(Image.open(frame), frame) for frame in pictures(frames, "launcher")]
-    animated(shown, out / "launcher.webp", 55)
+    files = pictures(frames, "launcher")
+    durations = [int(file.stem.split("-")[2]) for file in files]
+    shown = [as_png(Image.open(file), file) for file in files]
+    animated(shown, out / "launcher.webp", 30, durations)
+    for file in pictures(frames, "tab"):
+        name = file.stem.removeprefix("tab-")
+        if name in SINGLE_TABS:
+            Image.open(file).save(out / f"tab-{name}.webp", quality=80, method=6)
 
 
 def preview(frames, art, out):
@@ -106,5 +116,6 @@ def preview(frames, art, out):
 
 makers = {"cover": cover, "launcher": launcher, "preview": preview}
 frames, art, out = map(Path, sys.argv[1:4])
-for name in sys.argv[4:] or makers:
+without_the_drawing = ["launcher"] if str(art) == "-" else makers
+for name in sys.argv[4:] or without_the_drawing:
     makers[name](frames, art, out)

@@ -224,7 +224,6 @@ unsafe fn line_up(count: u64, cmd: Id) {
     if !q.1 {
         q.1 = true;
         sync::thread("Metal pace", || {
-            #[cfg(target_os = "linux")]
             prctl(29, 1, 0, 0, 0);
             loop {
                 let (number, cmd) = {
@@ -274,7 +273,6 @@ pub fn hurry<R>(f: impl FnOnce() -> R) -> R {
     r
 }
 
-#[cfg(target_os = "linux")]
 extern "C" {
     fn prctl(what: i32, ...) -> i32;
 }

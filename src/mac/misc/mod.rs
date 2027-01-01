@@ -7,7 +7,6 @@ use crate::call_block;
 
 mod absent;
 mod notes;
-mod servers;
 pub mod web;
 
 pub use notes::tell;
@@ -90,6 +89,5 @@ pub fn list(v: &mut HashMap<&'static str, usize>) {
 pub fn register() {
     absent::register();
     notes::register();
-    servers::register();
     web::register();
 }

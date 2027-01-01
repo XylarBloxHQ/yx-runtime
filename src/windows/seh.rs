@@ -741,12 +741,7 @@ unsafe extern "C" fn on_signal(s: c_int, info: *const u8, uc: *mut u8) {
 }
 
 pub unsafe fn init() {
-    let action = SigAction {
-        handler: on_signal as *const () as usize,
-        mask: [0; 16],
-        flags: 0x4800_0004u32 as i32,
-        restorer: 0,
-    };
+    let action = SigAction::new(on_signal as *const () as usize, 0, 0x4800_0004);
     for s in [4, 5, 7, 8, 11] {
         sigaction(s, &action, std::ptr::null_mut());
     }

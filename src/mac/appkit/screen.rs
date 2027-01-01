@@ -1,6 +1,9 @@
+use std::sync::atomic::AtomicU32;
+
 use super::base::*;
 use super::{app, ui};
 use crate::mac::foundation;
+use crate::order::*;
 
 #[derive(Default)]
 pub struct Screen(Cell<u32>);
@@ -12,19 +15,29 @@ thread_local! {
     static LIST: RefCell<Vec<(u32, Id)>> = const { RefCell::new(vec![]) };
 }
 
+pub fn all() -> Vec<(i32, i32, f64, f64)> {
+    let screens = outputs();
+    let one = |screen: &ui::Output| {
+        let rate = screen.mhz as f64 / 1000.0;
+        (
+            screen.pixel_width,
+            screen.pixel_height,
+            screen.factor(),
+            rate,
+        )
+    };
+    screens.iter().map(one).collect()
+}
+
 pub fn sizes() -> Vec<String> {
-    outputs()
-        .iter()
-        .map(|screen| {
-            let (wide, high) = (screen.pixel_width, screen.pixel_height);
-            format!("{wide}x{high} at {:.0} Hz", screen.mhz as f64 / 1000.0)
-        })
-        .collect()
+    let text =
+        |(wide, high, _, rate): (i32, i32, f64, f64)| format!("{wide}x{high} at {rate:.0} Hz");
+    all().into_iter().map(text).collect()
 }
 
 fn outputs() -> Vec<ui::Output> {
     if ui::start() {
-        ui::with(|u| u.guest_outputs().collect())
+        ui::with(|u| u.outputs.clone())
     } else {
         vec![]
     }
@@ -104,6 +117,62 @@ pub fn wish() -> f64 {
     })
 }
 
+static RENDER_SCALE: AtomicU32 = AtomicU32::new(0);
+const LEAST_PERCENT: u32 = 50;
+
+fn wanted_scale() -> &'static (bool, u32) {
+    static WANTED: std::sync::OnceLock<(bool, u32)> = std::sync::OnceLock::new();
+    WANTED.get_or_init(|| {
+        let text = std::env::var("YX_SCALE").unwrap_or_default();
+        let (moves, start) = match text.strip_prefix("auto") {
+            Some(start) => (true, start.trim_start_matches(',')),
+            None => (false, text.as_str()),
+        };
+        let percent: u32 = start.parse().unwrap_or(100);
+        if crate::mac::vr::wanted() {
+            return (false, 100);
+        }
+        if let Some(percent) = std::env::var("YX_RENDER_SCALE")
+            .ok()
+            .and_then(|value| value.parse::<u32>().ok())
+            .filter(|percent| (LEAST_PERCENT..=100).contains(percent))
+        {
+            return (false, percent);
+        }
+        (moves, percent.clamp(LEAST_PERCENT, 100))
+    })
+}
+
+pub fn sharpness_moves() -> bool {
+    wanted_scale().0
+}
+
+pub fn may_be_smaller() -> bool {
+    sharpness_moves() || render_percent() < 100
+}
+
+pub fn render_percent() -> u32 {
+    match RENDER_SCALE.load(Relaxed) {
+        0 => wanted_scale().1,
+        percent => percent,
+    }
+}
+
+pub fn change_render_percent(percent: u32) {
+    crate::mac::dispatch::on_main(move || {
+        RENDER_SCALE.store(percent.clamp(LEAST_PERCENT, 100), Relaxed);
+        for window in ui::with(|ui| ui.wins.iter().map(|win| win.key).collect::<Vec<_>>()) {
+            unsafe {
+                super::window::fit_content(window);
+            }
+        }
+    });
+}
+
+pub fn render_scale() -> f64 {
+    render_percent() as f64 / 100.0
+}
+
 pub fn rate(output: &ui::Output) -> f64 {
     if wish() > 0.0 {
         wish()
@@ -162,7 +231,7 @@ classes! {
 
         - "backingScaleFactor" "d@:"
         fn(me: Id, s: Sel) -> f64 {
-            super::screen::output_of(me).factor()
+            super::screen::output_of(me).factor() * super::screen::render_scale()
         }
 
         - "depth" "i@:"
@@ -237,7 +306,7 @@ classes! {
 
         - "convertRectToBacking:" "{CGRect={CGPoint=dd}{CGSize=dd}}@:{CGRect={CGPoint=dd}{CGSize=dd}}"
         fn(me: Id, s: Sel, r: Rect) -> Rect {
-            let factor = super::screen::output_of(me).factor();
+            let factor = super::screen::output_of(me).factor() * super::screen::render_scale();
             Rect {
                 x: r.x * factor,
                 y: r.y * factor,

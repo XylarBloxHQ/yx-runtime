@@ -64,6 +64,11 @@ fn is_newer(version: &str) -> bool {
     numbers(version) > numbers(THIS)
 }
 
+fn is_wanted(version: &str) -> bool {
+    let is_same = numbers(version) == numbers(THIS);
+    is_newer(version) || is_same && program::has_a_better_kind()
+}
+
 fn own_place() -> Option<PathBuf> {
     if !READY_MADE && std::env::var_os("YX_FROM").is_none() {
         return None;
@@ -123,7 +128,7 @@ pub fn files_in(tape: &[u8]) -> Option<Vec<Packed<'_>>> {
 }
 
 fn bring(version: &str) -> Fallible<Vec<u8>> {
-    let place = format!("{}/download/v{version}/{}", releases(), program::ARCHIVE);
+    let place = format!("{}/download/v{version}/{}", releases(), program::archive());
     let sum = String::from_utf8(fetch(&format!("{place}.sha256"))?).unwrap_or_default();
     let packed = fetch(&place)?;
     if sum.split_whitespace().next() != Some(&sha256(&packed)) {
@@ -160,11 +165,11 @@ pub fn look(now: bool) -> Fallible<Option<News>> {
     let version = newest()?;
     fs::create_dir_all(data_dir()).ok();
     fs::write(note(), &version).ok();
-    if !is_newer(&version) {
+    if !is_wanted(&version) {
         return Ok(None);
     }
     let Some(place) = own_place() else {
-        return Ok(Some(News::Elsewhere(version)));
+        return Ok(is_newer(&version).then_some(News::Elsewhere(version)));
     };
     let tape = bring(&version)?;
     let files = files_in(&tape).ok_or("The new yx cannot be unpacked.")?;

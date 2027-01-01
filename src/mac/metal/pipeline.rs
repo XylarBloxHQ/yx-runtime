@@ -494,7 +494,6 @@ pub struct Disk(Mutex<DiskState>);
 struct DiskState {
     map: HashMap<u128, (u64, u32)>,
     files: Option<(std::fs::File, std::fs::File)>,
-    end: u64,
 }
 
 impl DiskState {
@@ -563,23 +562,18 @@ impl Disk {
         Some(DiskState {
             map,
             files: Some((i, data)),
-            end,
         })
     }
 
     pub fn get(&self, k: u128) -> Option<Vec<u8>> {
         use std::os::unix::fs::FileExt;
-        let disk_state = self.0.lock().unwrap();
+        let mut disk_state = self.0.lock().unwrap();
         let (at_, number) = *disk_state.map.get(&k)?;
         let mut bytes = vec![0; number as usize + 8];
-        disk_state
-            .files
-            .as_ref()?
-            .1
-            .read_exact_at(&mut bytes, at_)
-            .ok()?;
+        let read = disk_state.files.as_ref()?.1.read_exact_at(&mut bytes, at_);
         let sum = Hash::new().bytes(&bytes[8..]).end() as u64;
-        if bytes[..8] != sum.to_le_bytes() {
+        if read.is_err() || bytes[..8] != sum.to_le_bytes() {
+            disk_state.map.remove(&k);
             return None;
         }
         bytes.drain(..8);
@@ -587,12 +581,11 @@ impl Disk {
     }
 
     pub fn put(&self, k: u128, bytes: Vec<u8>) {
-        use std::io::Write;
+        use std::io::{Seek, Write};
         let mut disk_state = self.0.lock().unwrap();
         if disk_state.map.contains_key(&k) {
             return;
         }
-        let at_ = disk_state.end;
         let number = bytes.len() as u32;
         let Some((_, file)) = &mut disk_state.files else {
             return;
@@ -601,12 +594,11 @@ impl Disk {
             .to_le_bytes()
             .to_vec();
         end.extend(bytes);
-        if file.write_all(&end).is_err() {
-            disk_state.files = None;
-            return;
+        let written = file.write_all(&end).and_then(|_| file.stream_position());
+        match written {
+            Ok(position) => disk_state.enter(k, (position - end.len() as u64, number)),
+            Err(_) => disk_state.files = None,
         }
-        disk_state.end += end.len() as u64;
-        disk_state.enter(k, (at_, number));
     }
 
     fn also(&self, k: u128, of: u128) {
@@ -635,7 +627,7 @@ fn driver_key() -> [u8; 32] {
     key.key
 }
 
-struct Work {
+pub struct Work {
     state: State,
     vk: AtomicU64,
     taken: AtomicBool,
@@ -664,7 +656,26 @@ impl Drop for Work {
     }
 }
 
+pub const NEVER: Handle = !0;
+
 impl Work {
+    #[inline(always)]
+    pub fn ready(&self) -> Handle {
+        self.vk.load(Acquire)
+    }
+
+    pub fn ready_or_hurry(&self) -> Handle {
+        let pipeline = self.ready();
+        if pipeline == 0 && !self.taken.load(Acquire) {
+            let mut waiting = WORK.0.lock().unwrap();
+            let place = waiting.0.iter().position(|w| std::ptr::eq(&**w, self));
+            if let Some(work) = place.and_then(|place| waiting.0.remove(place)) {
+                waiting.0.push_front(work);
+            }
+        }
+        pipeline
+    }
+
     unsafe fn run(&self) {
         if self.taken.swap(true, AcqRel) {
             return;
@@ -675,8 +686,8 @@ impl Work {
             |b, keep| self.state.build(b, keep),
         )
         .unwrap_or_else(|e| {
-            eprintln!("yx: Metal: {}: {e}", self.state.vertex.name);
-            !0
+            eprintln!("yx: Vulkan: {}: {e}", self.state.vertex.name);
+            NEVER
         });
         let _l = WORK.0.lock().unwrap();
         self.vk.store(p, Release);
@@ -684,7 +695,7 @@ impl Work {
     }
 
     #[cold]
-    unsafe fn wait(&self) -> Handle {
+    pub unsafe fn wait(&self) -> Handle {
         self.run();
         let mut l = WORK.0.lock().unwrap();
         while self.vk.load(Acquire) == 0 {
@@ -755,18 +766,17 @@ pub struct Pipe {
 }
 
 impl Pipe {
+    pub unsafe fn finish(&self) {
+        if let Some(work) = &self.work {
+            work.wait();
+        }
+    }
+
     #[inline(always)]
-    pub fn handle(&self) -> Handle {
-        let Some(w) = &self.work else { return 0 };
-        let mut p = w.vk.load(Acquire);
-        if p == 0 {
-            p = unsafe { w.wait() };
-        }
-        if p == !0 {
-            0
-        } else {
-            p
-        }
+    pub unsafe fn bind(&self, commands: usize, may_miss: bool) -> bool {
+        self.work
+            .as_ref()
+            .is_some_and(|work| tape::bind_pipeline(commands, work, may_miss))
     }
 }
 
@@ -835,7 +845,7 @@ impl Comp {
         let p = match compute(code, s) {
             Ok(p) => p,
             Err(error) => {
-                eprintln!("yx: Metal: {}: {error}", code.name);
+                eprintln!("yx: Vulkan: {}: {error}", code.name);
                 0
             }
         };

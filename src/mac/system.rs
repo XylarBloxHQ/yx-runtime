@@ -6,8 +6,9 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::cpu::caller::madvise;
-use super::cpu::{block, clock, linux, signals};
+use super::cpu::{block, clock, signals};
 use super::foundation::temporary;
+use super::host::{self, Lock, Stat, EMPTY_STAT};
 use super::{image_at, images, native, pages};
 use crate::sys::{self, futex_wait, futex_wake, gettid};
 use crate::util::*;
@@ -15,27 +16,11 @@ use crate::util::*;
 pub static ARGS: OnceLock<[usize; 4]> = OnceLock::new();
 
 extern "C" {
-    static environ: *mut *mut c_char;
-    #[cfg(target_os = "linux")]
-    fn stat(p: *const c_char, s: *mut u8) -> c_int;
-    #[cfg(target_os = "linux")]
-    fn lstat(p: *const c_char, s: *mut u8) -> c_int;
-    #[cfg(target_os = "linux")]
-    fn fstat(f: c_int, s: *mut u8) -> c_int;
-    #[cfg(target_os = "linux")]
-    fn fstatat(d: c_int, p: *const c_char, s: *mut u8, f: c_int) -> c_int;
-    #[cfg(target_os = "linux")]
+    fn stat(p: *const c_char, s: *mut Stat) -> c_int;
+    fn lstat(p: *const c_char, s: *mut Stat) -> c_int;
+    fn fstat(f: c_int, s: *mut Stat) -> c_int;
+    fn fstatat(d: c_int, p: *const c_char, s: *mut Stat, f: c_int) -> c_int;
     fn readdir(d: usize) -> *const u8;
-    #[cfg(target_os = "linux")]
-    fn pthread_attr_destroy(a: *mut u64) -> c_int;
-    #[cfg(target_os = "linux")]
-    fn pthread_getattr_np(t: usize, a: *mut u64) -> c_int;
-    fn pthread_attr_getstack(a: *const u64, b: *mut usize, n: *mut usize) -> c_int;
-    #[cfg_attr(target_os = "freebsd", link_name = "__error")]
-    fn __errno_location() -> *mut c_int;
-    #[cfg_attr(target_os = "freebsd", link_name = "strerror_r")]
-    fn __xpg_strerror_r(e: c_int, b: *mut u8, n: usize) -> c_int;
-    fn __cxa_thread_atexit_impl(f: usize, o: usize, d: usize) -> c_int;
 }
 
 #[macro_export]
@@ -214,27 +199,12 @@ pub fn tid() -> u32 {
     })
 }
 
-#[cfg(target_os = "linux")]
 pub fn is_main() -> bool {
-    static M: AtomicU32 = AtomicU32::new(0);
-    let m = M.load(Relaxed);
-    tid()
-        == if m != 0 {
-            m
-        } else {
-            let p = unsafe { sys::getpid() } as u32;
-            M.store(p, Relaxed);
-            p
-        }
-}
-
-#[cfg(target_os = "freebsd")]
-pub fn is_main() -> bool {
-    unsafe { libc::pthread_main_np() == 1 }
+    sys::is_main_thread(tid())
 }
 
 pub unsafe fn sleep_on(a: usize, value: u32, until: Option<u64>) -> bool {
-    crate::host::wait_until(a, value, until, false)
+    sys::wait_at(a, value, until.map(sys::Limit::Until), false)
 }
 
 static END: Mutex<Vec<(usize, usize)>> = Mutex::new(vec![]);
@@ -287,71 +257,8 @@ fn leave(code: i32) -> ! {
     unsafe { sys::_exit(code) }
 }
 
-const ERR: &[(i32, i32)] = &[
-    (11, 35),
-    (35, 11),
-    (36, 63),
-    (37, 77),
-    (38, 78),
-    (39, 66),
-    (40, 62),
-    (42, 91),
-    (43, 90),
-    (60, 99),
-    (61, 96),
-    (62, 101),
-    (63, 98),
-    (66, 71),
-    (67, 97),
-    (71, 100),
-    (72, 95),
-    (74, 94),
-    (75, 84),
-    (84, 92),
-    (87, 68),
-    (88, 38),
-    (89, 39),
-    (90, 40),
-    (91, 41),
-    (92, 42),
-    (93, 43),
-    (94, 44),
-    (95, 102),
-    (96, 46),
-    (97, 47),
-    (98, 48),
-    (99, 49),
-    (100, 50),
-    (101, 51),
-    (102, 52),
-    (103, 53),
-    (104, 54),
-    (105, 55),
-    (106, 56),
-    (107, 57),
-    (108, 58),
-    (109, 59),
-    (110, 60),
-    (111, 61),
-    (112, 64),
-    (113, 65),
-    (114, 37),
-    (115, 36),
-    (116, 70),
-    (122, 69),
-    (125, 89),
-    (130, 105),
-    (131, 104),
-];
-
 pub fn to_mac(e: i32) -> i32 {
-    #[cfg(target_os = "freebsd")]
-    return match e {
-        libc::ENOTSUP => 45,
-        _ => e,
-    };
-    #[cfg(target_os = "linux")]
-    ERR.iter().find(|x| x.0 == e).map_or(e, |x| x.1)
+    host::error_to_mac(e)
 }
 
 thread_local! {
@@ -359,78 +266,22 @@ thread_local! {
 }
 
 pub unsafe fn fail(e: i32) -> i32 {
-    *__errno_location() = 0;
+    *host::place_of_the_error() = 0;
     E.set(e);
     -1
 }
 
-pub fn to_linux(e: i32) -> i32 {
-    #[cfg(target_os = "freebsd")]
-    return match e {
-        45 => libc::ENOTSUP,
-        102 => libc::EOPNOTSUPP,
-        _ => e,
-    };
-    #[cfg(target_os = "linux")]
-    {
-        if e == 45 {
-            return 95;
-        }
-        if e == 93 {
-            return 61;
-        }
-        ERR.iter().find(|x| x.1 == e).map_or(e, |x| x.0)
-    }
+pub fn from_mac(e: i32) -> i32 {
+    host::error_from_mac(e)
 }
-
-#[cfg(target_os = "freebsd")]
-const OPEN_FLAGS: &[(i32, i32)] = &[
-    (4, libc::O_NONBLOCK),
-    (8, libc::O_APPEND),
-    (0x80, libc::O_SYNC),
-    (0x100, libc::O_NOFOLLOW),
-    (0x200, libc::O_CREAT),
-    (0x400, libc::O_TRUNC),
-    (0x800, libc::O_EXCL),
-    (0x2_0000, libc::O_NOCTTY),
-    (0x10_0000, libc::O_DIRECTORY),
-    (0x100_0000, libc::O_CLOEXEC),
-];
-
-#[cfg(target_os = "linux")]
-const OPEN_FLAGS: &[(i32, i32)] = &[
-    (4, 0x800),
-    (8, 0x400),
-    (0x80, 0x10_1000),
-    (0x100, linux::NO_FOLLOW),
-    (0x200, 0x40),
-    (0x400, 0x200),
-    (0x800, 0x80),
-    (0x2_0000, 0x100),
-    (0x10_0000, linux::DIRECTORY),
-    (0x100_0000, 0x8_0000),
-];
 
 pub fn open_flags(flags: i32) -> i32 {
-    OPEN_FLAGS
-        .iter()
-        .filter(|(mac, _)| flags & mac != 0)
-        .fold(flags & 3, |flags, (_, host)| flags | host)
-}
-
-fn from_flags(flags: i32) -> i32 {
-    (flags & 3)
-        | if flags & open_flags(4) != 0 { 4 } else { 0 }
-        | if flags & open_flags(8) != 0 { 8 } else { 0 }
+    host::open_flags(flags)
 }
 
 pub fn folder_fd(d: i32) -> i32 {
-    #[cfg(target_os = "freebsd")]
-    const CURRENT: i32 = libc::AT_FDCWD;
-    #[cfg(target_os = "linux")]
-    const CURRENT: i32 = -100;
     if d == -2 {
-        CURRENT
+        host::THIS_FOLDER
     } else {
         d
     }
@@ -440,57 +291,32 @@ fn is_uptime(clock: i32) -> bool {
     matches!(clock, 8 | 9)
 }
 
-#[cfg(target_os = "freebsd")]
-fn clock_number(c: i32) -> i32 {
-    match c {
-        0 => libc::CLOCK_REALTIME,
-        12 => libc::CLOCK_PROCESS_CPUTIME_ID,
-        16 => libc::CLOCK_THREAD_CPUTIME_ID,
-        _ => libc::CLOCK_MONOTONIC,
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn clock_number(c: i32) -> i32 {
-    match c {
-        0 => 0,
-        4 | 5 => 4,
-        6 => 7,
-        12 => 2,
-        16 => 3,
-        _ => 1,
-    }
-}
-
-pub unsafe fn put_stat(result: i32, list: &[u64; 18], pointer: usize) -> i32 {
+pub unsafe fn put_stat(result: i32, stat: &Stat, pointer: usize) -> i32 {
     if result != 0 {
         return result;
     }
-    let owner = linux::owner(list);
+    let about = host::about(stat);
     std::ptr::write_bytes(pointer as *mut u8, 0, 144);
-    write_at(pointer, list[0] as u32);
-    write_at(pointer + 4, owner.mode as u16);
-    write_at(pointer + 6, owner.links as u16);
-    write_at(pointer + 8, list[1]);
-    write_at(pointer + 16, owner.user);
-    write_at(pointer + 20, owner.group);
-    write_at(pointer + 24, owner.device as u32);
+    write_at(pointer, about.device as u32);
+    write_at(pointer + 4, [about.mode as u16, about.links as u16]);
+    write_at(pointer + 8, about.inode);
+    write_at(
+        pointer + 16,
+        [about.user, about.group, about.special as u32],
+    );
     write_at(
         pointer + 32,
-        [
-            list[9], list[10], list[11], list[12], list[13], list[14], list[13], list[14],
-        ],
+        [about.read, about.written, about.changed, about.born],
     );
-    write_at(pointer + 96, list[6]);
-    write_at(pointer + 104, list[8]);
-    write_at(pointer + 112, list[7] as u32);
+    write_at(pointer + 96, [about.size, about.blocks]);
+    write_at(pointer + 112, [about.block_size, about.flags]);
     0
 }
 
 pub fn uptime() -> u64 {
     let mut t = [0; 2];
     unsafe {
-        ext::clock_gettime(sys::CLOCK_MONOTONIC, &mut t);
+        ext::clock_gettime(sys::STEADY_TIME, &mut t);
     }
     t[0] as u64 * 1_000_000_000 + t[1] as u64
 }
@@ -641,43 +467,17 @@ pub unsafe extern "C" fn madvise_from(a: usize, count: usize, w: c_int, from: us
     };
     let k = match w {
         0..=3 => w,
-        4 if own() => 4,
-        5 | 7 => 4,
-        10 => 21,
+        4 if own() => host::MEMORY_IS_FREE,
+        5 | 7 => host::MEMORY_IS_FREE,
+        10 => host::MEMORY_IS_SELDOM_USED,
         _ => return 0,
     };
     ext::madvise(a, count, k)
 }
 
-unsafe fn host_stack(thread: usize) -> (usize, usize) {
-    #[cfg(target_os = "linux")]
-    {
-        let mut attrs = [0u64; 8];
-        let (mut base, mut size) = (0, 0);
-        if pthread_getattr_np(thread, attrs.as_mut_ptr()) == 0 {
-            pthread_attr_getstack(attrs.as_ptr(), &mut base, &mut size);
-            pthread_attr_destroy(attrs.as_mut_ptr());
-        }
-        (base, size)
-    }
-    #[cfg(target_os = "freebsd")]
-    {
-        let mut attrs = std::mem::MaybeUninit::uninit();
-        let (mut base, mut size) = (std::ptr::null_mut(), 0);
-        if libc::pthread_attr_init(attrs.as_mut_ptr()) == 0 {
-            let mut attrs = attrs.assume_init();
-            if libc::pthread_attr_get_np(thread as libc::pthread_t, &mut attrs) == 0 {
-                libc::pthread_attr_getstack(&attrs, &mut base, &mut size);
-            }
-            libc::pthread_attr_destroy(&mut attrs);
-        }
-        (base as usize, size)
-    }
-}
-
 apis_c! {
     fn __error() -> *mut c_int {
-        let errno = __errno_location();
+        let errno = host::place_of_the_error();
         if *errno != 0 {
             E.set(to_mac(*errno));
             *errno = 0;
@@ -686,7 +486,7 @@ apis_c! {
     }
 
     fn strerror_r(e: c_int, b: *mut u8, n: usize) -> c_int {
-        __xpg_strerror_r(to_linux(e), b, n)
+        host::describe_error(from_mac(e), b, n)
     }
 
     fn _NSGetArgc() -> usize {
@@ -735,7 +535,7 @@ apis_c! {
     }
 
     fn _tlv_atexit(f: usize, o: usize) {
-        __cxa_thread_atexit_impl(f, o, &ARGS as *const _ as usize);
+        host::at_the_end_of_the_thread(f, o);
     }
 
     fn __cxa_atexit(f: usize, a: usize, d: usize) -> c_int {
@@ -862,26 +662,18 @@ apis_c! {
     }
 
     fn open(p: *const c_char, f: c_int, m: u32) -> c_int {
-        sys::open(p, open_flags(f), m)
+        host::open(host::THIS_FOLDER, p, open_flags(f), m)
     }
 
     fn openat(d: c_int, p: *const c_char, f: c_int, m: u32) -> c_int {
-        ext::openat(folder_fd(d), p, open_flags(f), m)
+        host::open(folder_fd(d), p, open_flags(f), m)
     }
 
     fn unlinkat(d: c_int, p: *const c_char, f: c_int) -> c_int {
-        #[cfg(target_os = "linux")]
-        const REMOVE_DIRECTORY: i32 = 0x200;
-        #[cfg(target_os = "freebsd")]
-        const REMOVE_DIRECTORY: i32 = libc::AT_REMOVEDIR;
-        ext::unlinkat(folder_fd(d), p, if f & 0x80 != 0 { REMOVE_DIRECTORY } else { 0 })
+        ext::unlinkat(folder_fd(d), p, if f & 0x80 != 0 { host::A_FOLDER } else { 0 })
     }
 
     fn fcntl(fd: c_int, c: c_int, a: usize) -> c_int {
-        #[cfg(target_os = "linux")]
-        let (duplicate_cloexec, get_owner, set_owner) = (1030, 9, 8);
-        #[cfg(target_os = "freebsd")]
-        let (duplicate_cloexec, get_owner, set_owner) = (libc::F_DUPFD_CLOEXEC, libc::F_GETOWN, libc::F_SETOWN);
         match c {
             0 | 1 => ext::fcntl(fd, c, a),
             2 => ext::fcntl(fd, 2, a),
@@ -890,12 +682,12 @@ apis_c! {
                 if result < 0 {
                     result
                 } else {
-                    from_flags(result)
+                    host::flags_of_an_open_file(result)
                 }
             }
             4 => ext::fcntl(fd, 4, open_flags(a as i32)),
             51 => sys::fsync(fd),
-            67 => ext::fcntl(fd, duplicate_cloexec, a),
+            67 => ext::fcntl(fd, host::COPY_FROM, a),
             50 => match sys::name_of(fd) {
                 Ok(link) => {
                     put_ansi(&link.to_string_lossy(), a as *mut u8, 1024);
@@ -903,9 +695,9 @@ apis_c! {
                 }
                 Err(_) => -1,
             },
-            5 => ext::fcntl(fd, get_owner, a),
-            6 => ext::fcntl(fd, set_owner, a),
-            7..=9 => record_lock(fd, c - 2, a),
+            5 => ext::fcntl(fd, host::OWNER_OF, a),
+            6 => ext::fcntl(fd, host::SET_OWNER_OF, a),
+            7..=9 => record_lock(fd, c - 7, a),
             42 => preallocate(fd, a),
             85 => ext::fsync(fd),
             44 | 45 | 48 | 55 | 73 | 74 => 0,
@@ -919,9 +711,7 @@ apis_c! {
             a,
             n,
             p,
-            (f & (0x03 | sys::MAP_FIXED))
-                | if anon { sys::MAP_ANON } else { 0 }
-                | if f & 0x40 != 0 { sys::MAP_NORESERVE } else { 0 },
+            host::map_flags(f),
             if anon { -1 } else { fd },
             o,
         );
@@ -943,66 +733,13 @@ apis_c! {
     }
 
     fn sysconf(n: c_int) -> i64 {
-        #[cfg(target_os = "freebsd")]
-        {
-            if n == 200 {
-                return (super::posix::info::memory() / sys::page_size() as u64) as i64;
-            }
-            let key = match n {
-                1 => libc::_SC_ARG_MAX,
-                2 => libc::_SC_CHILD_MAX,
-                3 => libc::_SC_CLK_TCK,
-                4 => libc::_SC_NGROUPS_MAX,
-                5 => libc::_SC_OPEN_MAX,
-                6 => libc::_SC_JOB_CONTROL,
-                7 => libc::_SC_SAVED_IDS,
-                8 => libc::_SC_VERSION,
-                26 => libc::_SC_STREAM_MAX,
-                27 => libc::_SC_TZNAME_MAX,
-                29 => libc::_SC_PAGESIZE,
-                56 => libc::_SC_IOV_MAX,
-                57 => libc::_SC_NPROCESSORS_CONF,
-                58 => libc::_SC_NPROCESSORS_ONLN,
-                70 => libc::_SC_GETGR_R_SIZE_MAX,
-                71 => libc::_SC_GETPW_R_SIZE_MAX,
-                72 => libc::_SC_HOST_NAME_MAX,
-                85 => libc::_SC_LOGIN_NAME_MAX,
-                86 => libc::_SC_THREAD_DESTRUCTOR_ITERATIONS,
-                93 => libc::_SC_THREAD_STACK_MIN,
-                _ => return fail(22) as i64,
-            };
-            return libc::sysconf(key) as i64;
-        }
-        #[cfg(target_os = "linux")]
-        {
-        let k = match n {
-            1 => 0,
-            2 => 1,
-            3 => 2,
-            4 => 3,
-            5 => 4,
-            6 => return 1,
-            7 => return 1,
-            8 => return 200112,
-            26 => 5,
-            27 => 6,
-            29 => 30,
-            56 => 60,
-            57 => 83,
-            58 => 84,
-            70 => 69,
-            71 => 70,
-            72 => 180,
-            85 => 73,
-            86 => 74,
-            93 => 75,
-            200 => 85,
-            _ => {
-                fail(22);
-                return -1;
-            }
-        };
-        ext::sysconf(k)
+        match n {
+            6 | 7 => 1,
+            8 => 200112,
+            _ => match host::second(n, host::LIMITS_OF_THE_SYSTEM) {
+                Some(limit) => ext::sysconf(limit),
+                None => fail(22) as i64,
+            },
         }
     }
 
@@ -1012,7 +749,7 @@ apis_c! {
             *t = [(now / 1_000_000_000) as i64, (now % 1_000_000_000) as i64];
             return 0;
         }
-        ext::clock_gettime(clock_number(c), t)
+        ext::clock_gettime(host::clock(c), t)
     }
 
     fn clock_gettime_nsec_np(c: c_int) -> u64 {
@@ -1020,7 +757,7 @@ apis_c! {
             return clock::mac_uptime();
         }
         let mut t = [0; 2];
-        ext::clock_gettime(clock_number(c), &mut t);
+        ext::clock_gettime(host::clock(c), &mut t);
         t[0] as u64 * 1_000_000_000 + t[1] as u64
     }
 
@@ -1030,7 +767,7 @@ apis_c! {
 
     fn mach_continuous_time() -> u64 {
         let mut t = [0; 2];
-        ext::clock_gettime(clock_number(6), &mut t);
+        ext::clock_gettime(host::CLOCK_WITH_SLEEP, &mut t);
         clock::from_uptime(t[0] as u64 * 1_000_000_000 + t[1] as u64)
     }
 
@@ -1101,12 +838,12 @@ apis_c! {
     }
 
     fn pthread_get_stackaddr_np(t: usize) -> usize {
-        let (base, size) = host_stack(t);
-        base.saturating_add(size)
+        let (start, size) = host::stack_of(t);
+        start + size
     }
 
     fn pthread_get_stacksize_np(t: usize) -> usize {
-        host_stack(t).1
+        host::stack_of(t).1
     }
 
     fn pthread_main_np() -> c_int {
@@ -1262,7 +999,7 @@ apis_c! {
 
     fn pthread_setcanceltype(t: c_int, o: *mut c_int) -> c_int {
         let mut value = 0;
-        let result = ext::pthread_setcanceltype((t == 0) as c_int, &mut value);
+        let result = ext::pthread_setcanceltype(if t == 0 { host::AT_ONCE } else { 0 }, &mut value);
         if !o.is_null() {
             *o = if value == 0 { 2 } else { 0 };
         }
@@ -1279,13 +1016,7 @@ apis_c! {
     }
 
     fn pthread_atfork(a: usize, b: usize, c: usize) -> c_int {
-        #[cfg(target_os = "linux")]
-        return ext::__register_atfork(a, b, c, 0);
-        #[cfg(target_os = "freebsd")]
-        {
-            let callback = |p: usize| (p != 0).then(|| std::mem::transmute::<usize, unsafe extern "C" fn()>(p));
-            libc::pthread_atfork(callback(a), callback(b), callback(c))
-        }
+        host::before_and_after_a_copy(a, b, c)
     }
 
     fn pthread_cpu_number_np(o: *mut usize) -> c_int {
@@ -1294,7 +1025,7 @@ apis_c! {
     }
 
     fn pthread_kill(t: usize, s: c_int) -> c_int {
-        to_mac(ext::pthread_kill(t, super::posix::signal::to_linux(s)))
+        to_mac(ext::pthread_kill(t, super::posix::signal::from_mac(s)))
     }
 
     fn pthread_yield_np() {
@@ -1594,108 +1325,39 @@ apis_c! {
     }
 }
 
-#[cfg(target_os = "freebsd")]
-unsafe fn record_lock(fd: c_int, command: c_int, a: usize) -> c_int {
-    let kind: i16 = read_at(a + 20);
-    let mut lock: libc::flock = std::mem::zeroed();
-    lock.l_type = match kind {
-        1 => libc::F_RDLCK as i16,
-        2 => libc::F_UNLCK as i16,
-        3 => libc::F_WRLCK as i16,
-        _ => return fail(22),
-    };
-    lock.l_start = read_at(a);
-    lock.l_len = read_at(a + 8);
-    lock.l_pid = read_at(a + 16);
-    lock.l_whence = read_at(a + 22);
-    let native = match command {
-        5 => libc::F_GETLK,
-        6 => libc::F_SETLK,
-        _ => libc::F_SETLKW,
-    };
-    let result = libc::fcntl(fd, native, &mut lock as *mut libc::flock);
-    if result == 0 && command == 5 {
-        write_at(a, lock.l_start);
-        write_at(a + 8, lock.l_len);
-        write_at(a + 16, lock.l_pid);
-        let kind: i16 = match lock.l_type {
-            libc::F_RDLCK => 1,
-            libc::F_WRLCK => 3,
-            _ => 2,
-        };
-        write_at(a + 20, [kind, lock.l_whence]);
-    }
-    result
-}
-
-#[cfg(target_os = "linux")]
 unsafe fn record_lock(fd: c_int, c: c_int, a: usize) -> c_int {
-    let (start, len, pid, kind, base): (i64, i64, i32, i16, i16) = (
-        read_at(a),
-        read_at(a + 8),
-        read_at(a + 16),
-        read_at(a + 20),
-        read_at(a + 22),
-    );
+    const LOOK: c_int = 0;
+    let [start, length]: [i64; 2] = read_at(a);
+    let [kind, from]: [i16; 2] = read_at(a + 20);
     if !(1..=3).contains(&kind) {
         return fail(22);
     }
-    let mut list = [0i64; 4];
-    let p = list.as_mut_ptr() as usize;
-    write_at(p, [[0i16, 2, 1][kind as usize - 1], base]);
-    list[1] = start;
-    list[2] = len;
-    write_at(p + 24, pid);
-    let result = ext::fcntl(fd, c, p);
-    if result == 0 && c == 5 {
-        write_at(a, [list[1], list[2]]);
-        write_at(a + 16, read_at::<i32>(p + 24));
-        write_at(
-            a + 20,
-            [
-                [1i16, 3, 2][(read_at::<i16>(p) as usize).min(2)],
-                read_at::<i16>(p + 2),
-            ],
-        );
+    let mut lock = Lock {
+        start,
+        length,
+        process: read_at(a + 16),
+        kind,
+        from,
+    };
+    let result = host::lock(fd, c, &mut lock);
+    if result == 0 && c == LOOK {
+        write_at(a, [lock.start, lock.length]);
+        write_at(a + 16, lock.process);
+        write_at(a + 20, [lock.kind, lock.from]);
     }
     result
 }
 
-#[cfg(target_os = "freebsd")]
 unsafe fn preallocate(fd: c_int, a: usize) -> c_int {
-    let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
-    if libc::fstat(fd, stat.as_mut_ptr()) != 0 {
+    const FROM_THE_END: i32 = 3;
+    let mut stat = EMPTY_STAT;
+    if fstat(fd, &mut stat) != 0 {
         return -1;
     }
-    let size = stat.assume_init().st_size;
-    let (place, start, count): (i32, i64, i64) = (read_at(a + 4), read_at(a + 8), read_at(a + 16));
-    let offset = if place == 3 {
-        size.checked_add(start)
-    } else {
-        Some(start)
-    };
-    let Some(offset) = offset else {
-        return fail(libc::EOVERFLOW);
-    };
-    if offset.checked_add(count).is_none_or(|end| end > size) {
-        return fail(45);
-    }
-    let error = libc::posix_fallocate(fd, offset, count);
-    if error != 0 {
-        return fail(to_mac(error));
-    }
-    write_at(a + 24, count);
-    0
-}
-
-#[cfg(target_os = "linux")]
-unsafe fn preallocate(fd: c_int, a: usize) -> c_int {
-    let mut list = [0; 18];
-    if fstat(fd, list.as_mut_ptr() as *mut u8) != 0 {
-        return -1;
-    }
+    let size = host::about(&stat).size as i64;
     let (place, off, n): (i32, i64, i64) = (read_at(a + 4), read_at(a + 8), read_at(a + 16));
-    if ext::fallocate(fd, 1, off + if place == 3 { list[6] as i64 } else { 0 }, n) != 0 {
+    let start = off + if place == FROM_THE_END { size } else { 0 };
+    if host::reserve(fd, start, n) != 0 {
         return -1;
     }
     write_at(a + 24, n);
@@ -1704,104 +1366,42 @@ unsafe fn preallocate(fd: c_int, a: usize) -> c_int {
 
 use super::ext;
 
-#[cfg(target_os = "linux")]
 unsafe extern "C" fn mac_stat(p: *const c_char, o: usize) -> c_int {
-    let mut l = [0; 18];
-    put_stat(stat(p, l.as_mut_ptr() as *mut u8), &l, o)
+    let mut l = EMPTY_STAT;
+    put_stat(stat(p, &mut l), &l, o)
 }
 
-#[cfg(target_os = "linux")]
 unsafe extern "C" fn mac_lstat(p: *const c_char, o: usize) -> c_int {
-    let mut l = [0; 18];
-    put_stat(lstat(p, l.as_mut_ptr() as *mut u8), &l, o)
+    let mut l = EMPTY_STAT;
+    put_stat(lstat(p, &mut l), &l, o)
 }
 
-#[cfg(target_os = "linux")]
 unsafe extern "C" fn mac_fstat(f: c_int, o: usize) -> c_int {
-    let mut l = [0; 18];
-    put_stat(fstat(f, l.as_mut_ptr() as *mut u8), &l, o)
+    let mut l = EMPTY_STAT;
+    put_stat(fstat(f, &mut l), &l, o)
 }
 
-#[cfg(target_os = "linux")]
 unsafe extern "C" fn mac_fstatat(
     d: c_int,
     pointer: *const c_char,
     o: usize,
     flags: c_int,
 ) -> c_int {
-    let mut list = [0; 18];
+    let mut list = EMPTY_STAT;
     put_stat(
         fstatat(
             folder_fd(d),
             pointer,
-            list.as_mut_ptr() as *mut u8,
-            if flags & 0x20 != 0 { 0x100 } else { 0 },
+            &mut list,
+            if flags & 0x20 != 0 {
+                host::THE_LINK_ITSELF
+            } else {
+                0
+            },
         ),
         &list,
         o,
     )
-}
-
-#[cfg(target_os = "freebsd")]
-unsafe fn freebsd_stat(call: impl FnOnce(*mut libc::stat) -> c_int, out: usize) -> c_int {
-    let mut buffer = std::mem::MaybeUninit::uninit();
-    let result = call(buffer.as_mut_ptr());
-    if result != 0 {
-        return result;
-    }
-    let stat = buffer.assume_init();
-    std::ptr::write_bytes(out as *mut u8, 0, 144);
-    write_at(out, stat.st_dev as u32);
-    write_at(out + 4, stat.st_mode as u16);
-    write_at(out + 6, stat.st_nlink as u16);
-    write_at(out + 8, stat.st_ino as u64);
-    write_at(out + 16, stat.st_uid);
-    write_at(out + 20, stat.st_gid);
-    write_at(out + 24, stat.st_rdev as u32);
-    write_at(
-        out + 32,
-        [
-            stat.st_atime as i64,
-            stat.st_atime_nsec as i64,
-            stat.st_mtime as i64,
-            stat.st_mtime_nsec as i64,
-            stat.st_ctime as i64,
-            stat.st_ctime_nsec as i64,
-            stat.st_birthtime as i64,
-            stat.st_birthtime_nsec as i64,
-        ],
-    );
-    write_at(out + 96, stat.st_size as i64);
-    write_at(out + 104, stat.st_blocks as i64);
-    write_at(out + 112, stat.st_blksize as u32);
-    write_at(out + 116, stat.st_flags);
-    write_at(out + 120, stat.st_gen as u32);
-    0
-}
-
-#[cfg(target_os = "freebsd")]
-unsafe extern "C" fn mac_stat(p: *const c_char, out: usize) -> c_int {
-    freebsd_stat(|s| libc::stat(p, s), out)
-}
-
-#[cfg(target_os = "freebsd")]
-unsafe extern "C" fn mac_lstat(p: *const c_char, out: usize) -> c_int {
-    freebsd_stat(|s| libc::lstat(p, s), out)
-}
-
-#[cfg(target_os = "freebsd")]
-unsafe extern "C" fn mac_fstat(fd: c_int, out: usize) -> c_int {
-    freebsd_stat(|s| libc::fstat(fd, s), out)
-}
-
-#[cfg(target_os = "freebsd")]
-unsafe extern "C" fn mac_fstatat(fd: c_int, p: *const c_char, out: usize, flags: c_int) -> c_int {
-    let flags = if flags & 0x20 != 0 {
-        libc::AT_SYMLINK_NOFOLLOW
-    } else {
-        0
-    };
-    freebsd_stat(|s| libc::fstatat(folder_fd(fd), p, s, flags), out)
 }
 
 pub unsafe extern "C" fn mac_readdir(d: usize) -> usize {
@@ -1809,55 +1409,24 @@ pub unsafe extern "C" fn mac_readdir(d: usize) -> usize {
         static B: std::cell::UnsafeCell<[u64; 132]> =
             const { std::cell::UnsafeCell::new([0; 132]) };
     }
-    #[cfg(target_os = "linux")]
-    let (inode, offset, kind, name, len) = {
-        let e = readdir(d) as usize;
-        if e == 0 {
-            return 0;
-        }
-        let name = (e + 19) as *const u8;
-        (
-            read_at::<u64>(e),
-            read_at::<u64>(e + 8),
-            read_at::<u8>(e + 18),
-            name,
-            slen(name),
-        )
-    };
-    #[cfg(target_os = "freebsd")]
-    let (inode, offset, kind, name, len) = {
-        let entry = libc::readdir(d as *mut libc::DIR);
-        let Some(e) = entry.as_ref() else {
-            return 0;
-        };
-        (
-            e.d_fileno as u64,
-            e.d_off as u64,
-            e.d_type,
-            e.d_name.as_ptr().cast(),
-            e.d_namlen as usize,
-        )
-    };
+    let e = readdir(d) as usize;
+    if e == 0 {
+        return 0;
+    }
     let o = B.with(|b| b.get() as usize);
-    let len = len.min(1023);
-    write_at(o, inode);
-    write_at(o + 8, offset);
+    let n = slen((e + host::NAME_IN_A_FOLDER) as *const u8).min(1023);
+    write_at(o, read_at::<u64>(e));
+    write_at(o + 8, read_at::<u64>(e + 8));
     write_at(o + 16, 1048u16);
-    write_at(o + 18, len as u16);
-    write_at(o + 20, kind);
-    std::ptr::copy_nonoverlapping(name, (o + 21) as *mut u8, len);
-    write_at(o + 21 + len, 0u8);
+    write_at(o + 18, n as u16);
+    write_at(o + 20, read_at::<u8>(e + 18));
+    std::ptr::copy_nonoverlapping(
+        (e + host::NAME_IN_A_FOLDER) as *const u8,
+        (o + 21) as *mut u8,
+        n,
+    );
+    write_at(o + 21 + n, 0u8);
     o
-}
-
-#[cfg(target_os = "freebsd")]
-unsafe extern "C" fn exp10(value: f64) -> f64 {
-    10.0_f64.powf(value)
-}
-
-#[cfg(target_os = "freebsd")]
-unsafe extern "C" fn exp10f(value: f32) -> f32 {
-    10.0_f32.powf(value)
 }
 
 pub fn table() -> HashMap<&'static str, usize> {
@@ -1873,11 +1442,6 @@ pub fn table() -> HashMap<&'static str, usize> {
         if a != 0 {
             map.insert(message, a);
         }
-    }
-    #[cfg(target_os = "freebsd")]
-    {
-        map.insert("__exp10", exp10 as *const () as usize);
-        map.insert("__exp10f", exp10f as *const () as usize);
     }
     list(&mut map);
     super::unwind::list(&mut map);
@@ -1901,6 +1465,17 @@ pub fn table() -> HashMap<&'static str, usize> {
     };
     map.insert("__stack_chk_guard", set(3, 0x5bd1_e995_9e37_7900));
     map.insert("vm_page_size", set(4, sys::page_size()));
-    map.insert("environ", &raw const environ as usize);
+    map.insert("environ", host::place_of_the_environment());
     map
+}
+
+#[cfg(test)]
+#[test]
+fn every_function_that_is_the_same_exists() {
+    let own = host::own_functions();
+    let own: Vec<&str> = own.iter().map(|own| own.0).collect();
+    let alias = ALIAS.iter().filter(|(name, _)| !own.contains(name));
+    let names = SAME.split_whitespace().chain(alias.map(|(_, name)| *name));
+    let missing: Vec<&str> = names.filter(|name| native(name) == 0).collect();
+    assert_eq!(missing, Vec::<&str>::new());
 }

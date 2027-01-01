@@ -96,7 +96,7 @@ pub unsafe fn to_mac(context: usize, machine: usize) {
     }
 }
 
-pub unsafe fn to_linux(machine: usize, context: usize) {
+pub unsafe fn from_mac(machine: usize, context: usize) {
     std::ptr::copy_nonoverlapping(
         (machine + MAC_REGISTERS) as *const u8,
         (context + REGISTERS) as *mut u8,

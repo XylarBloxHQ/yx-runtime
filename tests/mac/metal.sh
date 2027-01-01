@@ -11,6 +11,7 @@ trap 'stop_screen; rm -rf "$work"' EXIT
 python3 metal_lib.py "$work/lib"
 compile_objc "$name.m" "$work/$name"
 
+export DBUS_SESSION_BUS_ADDRESS="$NO_SESSION_BUS"
 export __GL_SHADER_DISK_CACHE=0
 export METAL_LIB="$work/lib"
 export YX_METAL=1
@@ -24,14 +25,34 @@ if [ "$name" = metalwin ]; then
 fi
 
 run() {
-    nice -n 19 timeout "$1" "$yx" "$work/$name"
+    local limit=$1
+    shift
+    nice -n 19 timeout "$limit" "$yx" "$work/$name" "$@"
 }
+
+if [ "$name" = tape ]; then
+    run 60 "${SECONDS_EACH:-6}"
+    for moment in 4 25 60 110 180 260; do
+        status=0
+        run 20 9 $moment > "$work/log" 2>&1 || status=$?
+        if [ $status != 7 ]; then
+            cat "$work/log"
+            echo "FAIL: leaving after $moment ms ended with $status"
+            exit 1
+        fi
+    done
+    [ -z "${BLIND:-}" ] || exit 0
+    export WLR_RENDERER="${WLR_RENDERER:-vulkan}"
+    start_screen
+    WINDOWS=1 run 60 "${SECONDS_EACH:-6}"
+    exit
+fi
 
 if [ "$name" = metalwin ]; then
     status=0
     YX_STATS=30 run "${LIMIT:-50}" > "$work/log" 2>&1 || status=$?
     cat "$work/log"
-    if ! tail -n 2 "$work/log" | grep -q "pictures a second"; then
+    if ! tail -n 3 "$work/log" | grep -q "pictures a second"; then
         echo "FAIL: the log does not end with how the program ran"
         status=1
     fi

@@ -1,11 +1,11 @@
 # XylarBlox runtime integration
 
-This distribution is based on yx v0.1.3, upstream revision
-`8e4abf5d6fe8e96491887be12bd0bd7ab68452d0`. The original developer is
+This distribution is based on yx v0.1.4, upstream revision
+`c0354770fd54fcccfef1ecbc0a8037937c3b30fd`. The original developer is
 [yx (usbstarzz-ux)](https://github.com/usbstarzz-ux/yx), a member of the
 XylarBlox team. Preserve the upstream copyright and MIT license.
 
-## Launcher contract (Linux)
+## Runtime contract (Linux and FreeBSD)
 
 - Runtime executable: `yx` (build with `cargo build --release --locked`).
 - Official XylarBlox distribution: `https://github.com/XylarBloxHQ/yx-runtime`.
@@ -14,7 +14,7 @@ XylarBlox team. Preserve the upstream copyright and MIT license.
 - `yx check`: host dependency diagnostics; `yx report`: diagnostic report.
 - `yx play [roblox-player:…]`: yx-managed Roblox install/update and launch.
 - `yx /absolute/path/Roblox.app [roblox-player:…]`: run an already-installed
-  macOS application on Linux; the caller must manage the client installation.
+  macOS application. The caller manages the client installation.
 - `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `YX_HOME`: installation and user-data
   locations. By default Linux uses `$XDG_DATA_HOME/yx/home` (or
   `~/.local/share/yx/home`). These are storage settings, not a sandbox or
@@ -23,13 +23,12 @@ XylarBlox team. Preserve the upstream copyright and MIT license.
 - `YX_ALLOW_MICROPHONE=0`: the emulated CoreAudio layer excludes input devices
   and refuses capture streams. Output is unchanged.
 - Both privacy switches default to the upstream behavior when absent. Set before
-  launch. These switches are not an OS-level security boundary, are Linux-only,
-  and must be validated before advertising them as consumer privacy guarantees.
+  launch. They apply inside yx.
 - `YX_VIDEO_MEMORY_LIMIT_MIB`: optional budget cap, never raises detected memory.
-- `YX_RENDER_SCALE`: Wayland render resolution as a percentage of the native resolution.
-  Accepts 50 to 100 and defaults to 100. With `wp_viewporter`, yx scales the
-  guest display and pointer coordinates together and fits the entire buffer
-  to the compositor's window.
+- `YX_RENDER_SCALE`: render resolution as a percentage of the native resolution.
+  Valid values from 50 through 100 override `YX_SCALE` on Wayland and X11.
+  yx fits the image to the full window and keeps the desktop and input
+  coordinates at their original size.
 - `YX_SYNC=on|off`: requests synchronized or unsynchronized presentation on Metal and OpenGL, with compositor/driver constraints.
 - Keep yx's own existing `YX_METAL`, `YX_FPS`, `YX_BOOST` and `YX_MENUS` settings;
   do not pass Rosemary-only variables or reuse its prefix as a yx home.

@@ -727,21 +727,11 @@ extern "C" {
     fn fflush(f: usize) -> i32;
     fn getc(f: usize) -> i32;
     fn ungetc(c: i32, f: usize) -> i32;
-
-    #[cfg_attr(target_os = "freebsd", link_name = "__stdinp")]
-    static stdin: usize;
-    #[cfg_attr(target_os = "freebsd", link_name = "__stdoutp")]
-    static stdout: usize;
-    #[cfg_attr(target_os = "freebsd", link_name = "__stderrp")]
-    static stderr: usize;
 }
 
 unsafe fn file(p: usize) -> usize {
-    match read_at::<usize>(p + 64) {
-        0 => stdin,
-        1 => stdout,
-        _ => stderr,
-    }
+    let which: usize = read_at(p + 64);
+    crate::mac::host::standard_streams()[which.min(2)]
 }
 
 unsafe extern "C" fn std_put(p: usize, s: *const u8, n: i64) -> i64 {

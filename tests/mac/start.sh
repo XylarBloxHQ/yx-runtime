@@ -92,6 +92,11 @@ click() {
     sleep 0.3
 }
 
+open_tab() {
+    tell key "$2"
+    picture "$1"
+}
+
 picture() {
     sleep 0.4
     grim "$pictures/start-$1.png"
@@ -137,13 +142,18 @@ only_the_launcher() {
     sleep 2
     picture launcher
     check app_says begun
-    click 640 430
-    click 640 430
-    click 580 532
-    click 640 388
-    grep -E "^(graphics|vr) " "$HOME/.config/yx/settings"
-    click 640 496
-    grep -E "^(graphics|fps|vr|start) " "$HOME/.config/yx/settings"
+    open_tab graphics 3
+    click 777 480
+    open_tab system 6
+    click 555 180
+    grep -E "^(graphics|vr|start) " "$HOME/.config/yx/settings"
+    click 721 321
+    open_tab speed 4
+    click 525 175
+    grep -E "^(graphics|fps|vr) " "$HOME/.config/yx/settings"
+    open_tab online 5
+    click 710 180
+    grep -E "^servers " "$HOME/.config/yx/settings"
     picture chosen
     tell quit
     check wait_until 100 launcher_ends
@@ -152,8 +162,34 @@ only_the_launcher() {
 back_to_the_last_game() {
     open_yx
     sleep 2
-    click 545 251
+    click 372 258
     check wait_until 160 app_says "link roblox://placeId=4242"
+    check wait_until 100 launcher_ends
+}
+
+title_is_bright() {
+    local brightest='import sys; sys.exit(max(sys.stdin.buffer.read()[15:]) < 240)'
+    grim -t ppm -g "728,292 120x32" - | python3 -I -c "$brightest"
+}
+
+sleeps() {
+    local before
+    before=$(cut -d ' ' -f 14 "/proc/$(pgrep -P "$launcher")/stat")
+    sleep 2
+    [ $(($(cut -d ' ' -f 14 "/proc/$(pgrep -P "$launcher")/stat") - before)) -lt 10 ]
+}
+
+pages_that_slide_in() {
+    unset YX_STILL
+    open_yx launcher
+    sleep 2
+    for number in 3 4 5 6; do
+        tell key $number
+        sleep 0.8
+        check title_is_bright
+    done
+    check sleeps
+    tell quit
     check wait_until 100 launcher_ends
 }
 
@@ -185,6 +221,7 @@ prepare_home both both
 prepare_home roblox roblox
 prepare_home launcher both
 prepare_home last launcher
+prepare_home slide launcher
 in_own_home both both > "$work/both.errors" 2>&1 &
 first=$!
 in_own_home roblox only_roblox > "$work/roblox.errors" 2>&1 &
@@ -193,9 +230,11 @@ in_own_home launcher only_the_launcher > "$work/launcher.errors" 2>&1 &
 third=$!
 in_own_home last back_to_the_last_game > "$work/last.errors" 2>&1 &
 fourth=$!
+in_own_home slide pages_that_slide_in > "$work/slide.errors" 2>&1 &
+fifth=$!
 renew good
 renew damaged
-for job in $first $second $third $fourth; do
+for job in $first $second $third $fourth $fifth; do
     wait "$job" || true
 done
 
@@ -215,12 +254,19 @@ rbx-storage"
 expect launcher "app_says begun: no
 graphics = opengl
 vr = off
-graphics = metal
+start = roblox
+graphics = auto
 fps = 60
 vr = on
-start = roblox
+servers = any
 wait_until 100 launcher_ends: yes"
 expect last "wait_until 160 app_says link roblox://placeId=4242: yes
+wait_until 100 launcher_ends: yes"
+expect slide "title_is_bright: yes
+title_is_bright: yes
+title_is_bright: yes
+title_is_bright: yes
+sleeps: yes
 wait_until 100 launcher_ends: yes"
 expect good "yx 99.0.0 is installed.
 yx 99.0.0"

@@ -106,6 +106,8 @@ struct ifa {
 };
 
 int getifaddrs(struct ifa **);
+unsigned if_nametoindex(const char *);
+char *strcpy(char *, const char *);
 void freeifaddrs(struct ifa *);
 const char *inet_ntop(int, const void *, char *, u32);
 int inet_pton(int, const char *, void *);
@@ -651,7 +653,8 @@ static void sockets(void) {
     freeifaddrs(il);
 
     {
-        u8 q[288] = "lo";
+        u8 q[288] = "";
+        strcpy((char *)q, if_nametoindex("lo0") ? "lo0" : "lo");
         q[16] = 28;
         q[17] = 30;
         q[39] = 1;

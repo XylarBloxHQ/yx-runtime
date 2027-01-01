@@ -128,6 +128,13 @@ pub unsafe fn scale_of(object: Id) -> f64 {
     }
 }
 
+pub unsafe fn drawn_size(object: Id) -> (i32, i32) {
+    let bounds = msg!(object, "bounds", () -> Rect);
+    let scale = scale_of(object);
+    let side = |points: f64| ((points * scale) as i32).max(1);
+    (side(bounds.w), side(bounds.h))
+}
+
 pub unsafe fn is_shown(object: Id) -> bool {
     let mut o = object;
     while o != 0 {
@@ -233,7 +240,7 @@ unsafe fn enter(object: Id, win: Id) {
     if win != 0 {
         let layer = view.layer.get();
         if layer != 0 && view.wants.get() {
-            layer::set_scale(layer, window::scale(win));
+            layer::set_scale(layer, window::real_scale(win));
         }
     }
     for s in view.subs.borrow().clone() {
@@ -1090,8 +1097,8 @@ mod inner {
             fn(me: Id, s: Sel, z: Size) -> Size {
                 let scale = scale_of(me);
                 Size {
-                    w: whole(z.w * scale),
-                    h: whole(z.h * scale),
+                    w: z.w * scale,
+                    h: z.h * scale,
                 }
             }
 

@@ -1,5 +1,6 @@
 use std::sync::OnceLock;
 
+use super::codec::Pic;
 use super::draw::{Canvas, Path, Rgba, State, Step};
 use super::{font, Matrix, Point, Rect};
 
@@ -10,7 +11,7 @@ pub const SOFT: Rgba = gray(0.56);
 pub const TEXT: Rgba = gray(0.93);
 pub const FULL: Rgba = gray(1.0);
 
-const fn gray(level: f64) -> Rgba {
+pub const fn gray(level: f64) -> Rgba {
     [level, level, level, 1.0]
 }
 
@@ -95,6 +96,19 @@ impl<'a> Pen<'a> {
         self.state.clip(canvas, path);
     }
 
+    pub fn pixels(&self, length: f64) -> i32 {
+        (length * self.scale).round().max(1.0) as i32
+    }
+
+    pub fn picture(&mut self, place: Rect, round: f64, picture: &Pic) {
+        let before = self.state.clip.clone();
+        self.clip(&Path::rounded(place, round));
+        let (wide, high) = (picture.w, picture.h);
+        self.state
+            .image(self.canvas, &picture.pixels, wide, high, place, false);
+        self.state.clip = before;
+    }
+
     fn letters(&self, size: f64, bold: bool) -> f64 {
         size * self.scale * shrink_wide_letters(bold)
     }
@@ -135,13 +149,12 @@ impl<'a> Pen<'a> {
     }
 
     pub fn wrapped(&self, size: f64, text: &str, most: f64) -> Vec<String> {
-        font::wrap(
-            FONT,
-            false,
-            self.letters(size, false),
-            text,
-            most * self.scale,
-        )
+        self.lines(size, false, text, most)
+    }
+
+    pub fn lines(&self, size: f64, bold: bool, text: &str, most: f64) -> Vec<String> {
+        let size = self.letters(size, bold);
+        font::wrap(FONT, bold, size, text, most * self.scale)
     }
 }
 

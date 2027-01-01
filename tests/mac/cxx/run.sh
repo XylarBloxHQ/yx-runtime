@@ -33,6 +33,9 @@ else
     cp stream.txt "$work/stream.txt"
 fi
 
+cp text.txt "$work/text.txt"
+[ "$(uname)" != FreeBSD ] || sed -i '' 's/-nan/nan/' "$work/text.txt"
+
 for name in throw text thread stream lib file rest; do
     for kind in 0 2 _own; do
         rm -rf "$work/files"
@@ -41,7 +44,7 @@ for name in throw text thread stream lib file rest; do
             *) run "out/$name$kind" ;;
         esac
         wanted=$name.txt
-        [ "$name" = stream ] && wanted=$work/stream.txt
+        [ "$name" != stream ] && [ "$name" != text ] || wanted=$work/$name.txt
         check "$name$kind" 0 "$wanted"
     done
 done

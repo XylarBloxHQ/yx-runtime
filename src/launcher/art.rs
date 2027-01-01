@@ -152,13 +152,41 @@ fn drawn_icon(size: i32, margin: f64) -> Pic {
         h: ICON,
     };
     pen.fill(whole, ROUND, BACK);
+    draw_heap(&mut pen, Point { x: 0.0, y: 0.0 }, 1.0);
+    drop(pen);
+    picture
+}
+
+pub fn draw_heap(pen: &mut Pen, corner: Point, size: f64) {
+    let place = |point: Point| Point {
+        x: corner.x + point.x * size,
+        y: corner.y + point.y * size,
+    };
     for face in faces() {
-        let [first, rest @ ..] = face.corners;
+        let [first, rest @ ..] = face.corners.map(place);
         let steps = std::iter::once(Step::Move(first)).chain(rest.map(Step::Line));
         pen.shape(&Path(steps.collect()), mix(BACK, FULL, face.light));
     }
-    drop(pen);
-    picture
+}
+
+pub fn draw_name(pen: &mut Pen, corner: Point, size: f64) {
+    let thick = THICK * size;
+    for [x0, y0, x1, y1] in NAME {
+        let ends = [(x0, y0), (x1, y1)].map(|(x, y)| Point {
+            x: corner.x + x * size,
+            y: corner.y + y * size,
+        });
+        pen.line(ends[0], ends[1], thick, FULL);
+        for end in ends {
+            let dot = Rect {
+                x: end.x - thick / 2.0,
+                y: end.y - thick / 2.0,
+                w: thick,
+                h: thick,
+            };
+            pen.fill(dot, thick / 2.0, FULL);
+        }
+    }
 }
 
 pub fn vector_icon() -> String {

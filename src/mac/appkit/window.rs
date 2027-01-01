@@ -4,6 +4,7 @@ use std::sync::Mutex;
 
 use super::base::*;
 use super::event::{self, EventData};
+use super::screen::render_scale;
 use super::view::{self, view_of, Area};
 use super::{app, layout, text, ui};
 use crate::mac::graphics::cg;
@@ -41,6 +42,7 @@ pub struct Window {
     geo: Cell<bool>,
     stale: RefCell<Vec<Own>>,
     dirty: Cell<bool>,
+    factor: Cell<f64>,
     full: Cell<bool>,
     told: Cell<bool>,
     pub mini: Cell<bool>,
@@ -102,6 +104,7 @@ impl Default for Window {
             geo: zero(),
             stale: zero(),
             dirty: zero(),
+            factor: Default::default(),
             full: zero(),
             told: zero(),
             mini: zero(),
@@ -167,15 +170,115 @@ pub fn delegate(o: Id) -> Id {
     window_of(o).delegate.get()
 }
 
-pub fn main_scale() -> f64 {
+fn screen_scale() -> f64 {
     if !ui::start() {
         return 1.0;
     }
     ui::with(|u| u.outputs.first().map_or(1.0, |o| o.factor()))
 }
 
-pub fn scale(o: Id) -> f64 {
-    ui::with(|u| u.win(o).map(|w| w.area.scale())).unwrap_or_else(main_scale)
+pub fn main_scale() -> f64 {
+    screen_scale() * render_scale()
+}
+
+pub fn real_scale(window: Id) -> f64 {
+    ui::with(|u| u.win(window).map(|w| w.area.scale())).unwrap_or_else(screen_scale)
+}
+
+pub fn scale(window: Id) -> f64 {
+    grid(window).map_or_else(main_scale, |grid| grid.factor)
+}
+
+#[derive(Debug, PartialEq)]
+struct Grid {
+    factor: f64,
+    points: Size,
+}
+
+impl Grid {
+    fn smaller(points: Size, pixels: (u32, u32), scale: f64) -> Grid {
+        let both = |side: u32| {
+            let part = side as f64 * scale;
+            [part.floor(), part.ceil()].map(|side| (side as u32).max(1))
+        };
+        let (wide, high) = (both(pixels.0), both(pixels.1));
+        let grids =
+            [(0, 0), (1, 1), (0, 1), (1, 0)].map(|(w, h)| Grid::new(points, (wide[w], high[h])));
+        let cost = |grid: &Grid| {
+            let stretched = (grid.points.w - points.w).abs() + (grid.points.h - points.h).abs();
+            stretched + if grid.leaves_an_edge() { 100.0 } else { 0.0 }
+        };
+        let best = grids.into_iter().min_by(|a, b| cost(a).total_cmp(&cost(b)));
+        best.unwrap()
+    }
+
+    fn leaves_an_edge(&self) -> bool {
+        let side = |points: f64| points.fract() * self.factor > 0.45;
+        side(self.points.w) || side(self.points.h)
+    }
+
+    fn new(points: Size, (wide, high): (u32, u32)) -> Grid {
+        const HAIR: f64 = 0.01;
+        let factors = (wide as f64 / points.w, high as f64 / points.h);
+        let least = factors.0.min(factors.1);
+        let near = least as f32;
+        if factors.0 == factors.1 && near as f64 == least {
+            return Grid {
+                factor: least,
+                points,
+            };
+        }
+        let factor = if near as f64 > least {
+            near.next_down()
+        } else {
+            near
+        } as f64;
+        let side = |pixels: u32| (pixels as f64 + HAIR) / factor;
+        Grid {
+            factor,
+            points: Size {
+                w: side(wide),
+                h: side(high),
+            },
+        }
+    }
+}
+
+fn grid(window: Id) -> Option<Grid> {
+    let (points, pixels) = ui::with(|ui| {
+        let win = ui.win(window)?;
+        Some(((win.w.max(1), win.h.max(1)), win.area.size()))
+    })?;
+    let points = Size {
+        w: points.0 as f64,
+        h: points.1 as f64,
+    };
+    Some(Grid::smaller(points, pixels, render_scale()))
+}
+
+pub unsafe fn fit_content(window: Id) {
+    let content = content(window);
+    if content == 0 {
+        return;
+    }
+    let own = window_of(window);
+    let grid = grid(window).unwrap_or_else(|| Grid {
+        factor: own.factor.get(),
+        points: own.frame.get().size(),
+    });
+    let frame = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: grid.points.w,
+        h: grid.points.h,
+    };
+    if msg!(content, "frame", () -> Rect) != frame {
+        msg!(content, "setFrame:", (Rect) -> (), frame);
+        view::place(window);
+    }
+    if own.factor.get() != grid.factor {
+        rescaled(window);
+    }
 }
 
 pub unsafe fn back(object: Id) -> [f64; 4] {
@@ -240,22 +343,8 @@ pub unsafe fn news(object: Id, what: &str) {
 unsafe fn apply(object: Id, new: Rect) {
     let window = window_of(object);
     let old = window.frame.replace(new);
-    let c = content(object);
     if old.size() != new.size() {
-        if c != 0 {
-            msg!(
-                c,
-                "setFrame:",
-                (Rect) -> (),
-                Rect {
-                    x: 0.0,
-                    y: 0.0,
-                    w: new.w,
-                    h: new.h
-                }
-            );
-            view::place(object);
-        }
+        fit_content(object);
         touch(object);
         dirty(object);
         if window.visible.get() {
@@ -268,7 +357,7 @@ unsafe fn apply(object: Id, new: Rect) {
 }
 
 fn screen_height() -> f64 {
-    ui::with(|u| u.guest_outputs().next().map_or(1080.0, |o| o.h as f64))
+    ui::with(|u| u.outputs.first().map_or(1080.0, |o| o.h as f64))
 }
 
 pub unsafe fn sync(object: Id) {
@@ -328,6 +417,7 @@ pub unsafe fn woken(object: Id) {
 }
 
 pub unsafe fn rescaled(object: Id) {
+    window_of(object).factor.set(scale(object));
     unsafe fn all(o: Id, list: &mut Vec<Id>) {
         list.push(o);
         for s in view_of(o).subs.borrow().iter() {
@@ -341,7 +431,7 @@ pub unsafe fn rescaled(object: Id) {
     for x in list {
         let y = view_of(x).layer.get();
         if y != 0 && !is_kind(y, "CAMetalLayer") {
-            super::layer::set_scale(y, scale(object));
+            super::layer::set_scale(y, real_scale(object));
         }
         msg!(x, "viewDidChangeBackingProperties", () -> ());
     }
@@ -381,6 +471,9 @@ pub unsafe fn show(object: Id) {
     };
     let title = text(window.title.get());
     let title = if title.is_empty() { app::name() } else { title };
+    if ui::start() {
+        super::wl::collect_from_now_on();
+    }
     if ui::open(ui::Wish {
         key: object,
         title: &title,
@@ -394,7 +487,7 @@ pub unsafe fn show(object: Id) {
     }) {
         let h = screen_height();
         ui::with(|ui| {
-            let outputs = ui.guest_outputs().next().unwrap_or_default();
+            let outputs = ui.outputs.first().cloned().unwrap_or_default();
             if let Some(w) = ui.win(object) {
                 if !w.full && !w.max {
                     w.x = (frame.x as i32)
@@ -1913,5 +2006,76 @@ unsafe fn limit(object: Id, min: Size, max: Size) {
     };
     if size != rect.size() {
         msg!(object, "setContentSize:", (Size) -> (), size);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREENS: [(u32, u32); 8] = [
+        (1366, 768),
+        (1364, 770),
+        (1920, 1080),
+        (1920, 1200),
+        (2256, 1504),
+        (2560, 1440),
+        (2880, 1800),
+        (3840, 2160),
+    ];
+
+    fn points_on(pixels: (u32, u32), desktop: f64) -> Size {
+        Size {
+            w: (pixels.0 as f64 / desktop).floor(),
+            h: (pixels.1 as f64 / desktop).floor(),
+        }
+    }
+
+    fn drawn(grid: &Grid) -> (u32, u32) {
+        let factor = grid.factor as f32 as f64;
+        let side = |points: f64| (points * factor) as u32;
+        (side(grid.points.w), side(grid.points.h))
+    }
+
+    fn uncovered(pixels: u32, factor: f64) -> f64 {
+        pixels as f64 - (pixels as f64 / factor).floor() * factor
+    }
+
+    #[test]
+    fn the_picture_ends_at_the_last_pixel() {
+        for screen in SCREENS {
+            for desktop in [1.0, 1.25, 1.5, 1.75, 2.0] {
+                for percent in [100, 85, 75, 65, 50] {
+                    let scale = percent as f64 / 100.0;
+                    let points = points_on(screen, desktop);
+                    let grid = Grid::smaller(points, screen, scale);
+                    let what = format!("{screen:?} {desktop} {percent} {grid:?}");
+                    let (wide, high) = drawn(&grid);
+                    assert!(
+                        (wide as f64 - screen.0 as f64 * scale).abs() < 1.0,
+                        "{what}"
+                    );
+                    assert!(
+                        (high as f64 - screen.1 as f64 * scale).abs() < 1.0,
+                        "{what}"
+                    );
+                    assert!((grid.points.w - points.w).abs() < 1.6, "{what}");
+                    assert!((grid.points.h - points.h).abs() < 1.6, "{what}");
+                    let edge = uncovered(wide, grid.factor).max(uncovered(high, grid.factor));
+                    let whole = points.w * desktop == screen.0 as f64
+                        && points.h * desktop == screen.1 as f64;
+                    assert!(edge <= 0.5 || !whole, "{what}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn whole_factors_change_nothing() {
+        let points = Size { w: 801.0, h: 603.0 };
+        for factor in [1, 2, 3] {
+            let grid = Grid::new(points, (801 * factor, 603 * factor));
+            assert_eq!((grid.factor, grid.points), (factor as f64, points));
+        }
     }
 }

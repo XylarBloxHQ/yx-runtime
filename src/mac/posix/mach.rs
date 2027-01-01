@@ -100,23 +100,16 @@ unsafe extern "C" fn note(_: c_int, _: usize, uc: usize) {
 }
 
 unsafe fn registers(t: u32) -> bool {
-    const SIG: i32 = 47;
-
     static ON: std::sync::Once = std::sync::Once::new();
     ON.call_once(|| {
         sys::sigaction(
-            SIG,
-            &sys::SigAction {
-                handler: note as *const () as usize,
-                mask: [0; 16],
-                flags: 0x1800_0004,
-                restorer: 0,
-            },
+            sys::FREE_SIGNAL,
+            &sys::SigAction::new(note as *const () as usize, 0, sys::SIGNAL_WITH_FACTS),
             std::ptr::null_mut(),
         );
     });
     DONE.store(0, SeqCst);
-    if sys::signal_thread(t, SIG) != 0 {
+    if !sys::signal_thread(t, sys::FREE_SIGNAL) {
         return false;
     }
     let end = uptime() + 200_000_000;
@@ -130,53 +123,20 @@ unsafe fn registers(t: u32) -> bool {
 
 fn thread_times(t: u32) -> Option<(u64, u64, char, String)> {
     let name = system::thread_name(t);
-    let Ok(text) = std::fs::read_to_string(format!("/proc/self/task/{t}/stat")) else {
-        let time = time_used_by(t)? / 1000;
-        return Some((time, 0, 'R', name.unwrap_or_default()));
-    };
-    let (a, b) = text.rsplit_once(") ")?;
-    let list: Vec<&str> = b.split(' ').collect();
-    let n = |i: usize| list.get(i).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0) * 10_000;
-    let state = list[0].chars().next()?;
-    let short_name = || a.split_once('(').map(|(_, name)| name.to_string());
-    Some((n(11), n(12), state, name.or_else(short_name)?))
-}
-
-fn time_used_by(thread: u32) -> Option<u64> {
-    const ONE_THREAD: i32 = 4;
-    const ALL_TIME: i32 = 2;
-    let clock = !(thread as i32) << 3 | ONE_THREAD | ALL_TIME;
-    let mut time = [0; 2];
-    let known = unsafe { crate::mac::ext::clock_gettime(clock, &mut time) == 0 };
-    known.then(|| time[0] as u64 * 1_000_000_000 + time[1] as u64)
+    let thread = sys::thread(t)?;
+    let name = name.unwrap_or(thread.name);
+    Some((thread.own, thread.system, thread.state, name))
 }
 
 unsafe fn region(a: usize) -> Option<(usize, usize, i32, usize, bool)> {
-    std::fs::read_to_string("/proc/self/maps")
-        .ok()?
-        .lines()
-        .find_map(|line| {
-            let mut words = line.split_whitespace();
-            let (text, e) = words.next()?.split_once('-')?;
-            let (s, e) = (
-                usize::from_str_radix(text, 16).ok()?,
-                usize::from_str_radix(e, 16).ok()?,
-            );
-            if e <= a {
-                return None;
-            }
-            let bytes = words.next()?.as_bytes().to_vec();
-            let off = usize::from_str_radix(words.next()?, 16).unwrap_or(0);
-            Some((
-                s,
-                e,
-                (bytes[0] == b'r') as i32
-                    | ((bytes[1] == b'w') as i32) << 1
-                    | ((bytes[2] == b'x') as i32) << 2,
-                off,
-                bytes[3] == b's',
-            ))
-        })
+    let found = sys::mapping_at_or_after(a)?;
+    Some((
+        found.start,
+        found.end,
+        found.protection,
+        found.offset as usize,
+        found.is_shared,
+    ))
 }
 
 fn no_kernel(n: &str) -> c_int {
@@ -738,7 +698,7 @@ crate::apis_c! {
                 | if any {
                     0
                 } else if over {
-                    sys::MAP_FIXED
+                    0x10
                 } else {
                     sys::MAP_FIXED_NOREPLACE
                 },
@@ -1123,8 +1083,12 @@ crate::apis_c! {
             sys::futex_wake(w.as_ptr() as usize, i32::MAX);
             return 0;
         }
-        let result = crate::host::wake_waiters(a, number, op & 0xff == 3);
-        if result == 0 {
+        let woken = if op & 0xff == 3 {
+            sys::wake_shared(a, number)
+        } else {
+            sys::futex_wake(a, number)
+        };
+        if !woken {
             if op & 0x100_0000 != 0 {
                 return -2;
             }
@@ -1147,7 +1111,7 @@ unsafe fn ulock(op: u32, address: usize, value: u64, until: Option<u64>) -> c_in
             (*(address as *const std::sync::atomic::AtomicU64)).load(SeqCst) != value
                 || sleep_on(w.as_ptr() as usize, s, until)
         }
-        3 => crate::host::wait_until(address, value as u32, until, true),
+        3 => sys::wait_at(address, value as u32, until.map(sys::Limit::Until), true),
         _ => sleep_on(address, value as u32, until),
     };
     if ok {

@@ -1,14 +1,14 @@
 use crate::order::*;
 use std::cell::Cell;
-use std::ffi::{c_char, CString};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use super::direct::Sound;
 use super::pipewire;
-use crate::library::{c, library, symbol};
 use crate::mac::cpu::clock;
+use crate::mac::media::microphone;
 use crate::mac::system::{thread_start, uptime};
 use crate::sys;
 
@@ -142,6 +142,12 @@ pub enum End {
     None,
     Pipe(pipewire::Out),
     Thread(Arc<AtomicBool>),
+}
+
+pub enum Moved {
+    InTime,
+    Late,
+    Gone,
 }
 
 pub fn enter() {
@@ -282,21 +288,51 @@ impl Stream {
             End::Thread(_) => return,
             End::None => {}
         }
-        let dev = super::hal::output();
-        *end = if let (None, Some(p)) = (&dev, pipewire::get()) {
-            p.stream(self, target).map_or(End::None, End::Pipe)
-        } else {
-            let quit = Arc::new(AtomicBool::new(false));
-            let (stream, q, d) = (self.clone(), quit.clone(), dev.unwrap_or("default".into()));
-            std::thread::Builder::new()
-                .name("sound".into())
-                .spawn(move || unsafe {
-                    thread_start();
-                    sink(&stream, &q, &d)
-                })
-                .ok();
-            End::Thread(quit)
-        };
+        if !self.spec.input || microphone::is_allowed() {
+            *end = self.connected(target);
+            return;
+        }
+        let quit = self.thread(Some("null".into()), None);
+        *end = End::Thread(quit.clone());
+        drop(end);
+        if microphone::is_open() {
+            let stream = Arc::downgrade(self);
+            let then = move |allowed: bool| {
+                let Some(stream) = stream.upgrade().filter(|_| allowed) else {
+                    return;
+                };
+                let mut end = stream.end.lock().unwrap();
+                if !quit.swap(true, SeqCst) {
+                    *end = stream.connected(target);
+                }
+            };
+            unsafe { microphone::ask(then) };
+        }
+    }
+
+    fn connected(self: &Arc<Self>, target: Option<u32>) -> End {
+        let device = super::hal::output();
+        if let (None, Some(pipewire)) = (&device, pipewire::get()) {
+            return pipewire.stream(self, target).map_or(End::None, End::Pipe);
+        }
+        End::Thread(self.thread(device, target))
+    }
+
+    fn thread(self: &Arc<Self>, device: Option<String>, target: Option<u32>) -> Arc<AtomicBool> {
+        let quit = Arc::new(AtomicBool::new(false));
+        let (stream, asked_to_quit) = (self.clone(), quit.clone());
+        std::thread::Builder::new()
+            .name("sound".into())
+            .spawn(move || unsafe {
+                thread_start();
+                if stream.spec.input {
+                    source(&stream, &asked_to_quit, device.as_deref(), target);
+                } else {
+                    sink(&stream, &asked_to_quit, device.as_deref(), target);
+                }
+            })
+            .ok();
+        quit
     }
 
     pub fn stop(self: &Arc<Self>) {
@@ -341,145 +377,176 @@ impl Stream {
     }
 }
 
-unsafe fn open_alsa(alsa: usize, name: &str, spec: &Spec, time: u32) -> Option<usize> {
-    const TO_PLAY: i32 = 0;
-    const TAKES_TURNS: i32 = 3;
-    let format = match spec.kind {
-        Kind::U8 => 1,
-        Kind::S16 => 2,
-        Kind::S24 => 32,
-        Kind::S32 => 10,
-        Kind::F32 => 14,
-        Kind::F64 => 16,
-    };
-    let (mut pcm, name) = (0usize, CString::new(name).unwrap());
-    let opened = c!(
-        symbol(alsa, "snd_pcm_open"),
-        (*mut usize, *const c_char, i32, i32) -> i32,
-        &mut pcm,
-        name.as_ptr(),
-        TO_PLAY,
-        0
-    );
-    if opened < 0 {
-        return None;
-    }
-    let ready = c!(
-        symbol(alsa, "snd_pcm_set_params"),
-        (usize, i32, i32, u32, u32, i32, u32) -> i32,
-        pcm,
-        format,
-        TAKES_TURNS,
-        spec.channels,
-        spec.rate,
-        1,
-        time
-    );
-    if ready < 0 {
-        c!(symbol(alsa, "snd_pcm_close"), (usize) -> i32, pcm);
-        return None;
-    }
-    Some(pcm)
-}
-
-unsafe fn sink(stream: &Arc<Stream>, quit: &AtomicBool, dev: &str) {
+unsafe fn silence(stream: &Arc<Stream>, quit: &AtomicBool) {
     let spec = stream.spec;
     let count = spec.block as usize;
-    let mut planes: Vec<Vec<u8>> = vec![vec![0; count * spec.step()]; spec.planes()];
-    let at: Vec<usize> = planes.iter_mut().map(|p| p.as_mut_ptr() as usize).collect();
-    let frame = spec.kind.size() * spec.channels as usize;
-    let mut flat = vec![0u8; if spec.planar { count * frame } else { 0 }];
-    let pack = |flat: &mut [u8]| {
-        if spec.planar {
-            let size = spec.kind.size();
-            for f in 0..count {
-                for (c, p) in planes.iter().enumerate() {
-                    flat[f * frame + c * size..][..size].copy_from_slice(&p[f * size..][..size]);
-                }
-            }
-        }
-    };
-    let whole = if spec.planar {
-        flat.as_ptr()
-    } else {
-        at[0] as *const u8
-    };
-    let ns = count as u64 * 1_000_000_000 / spec.rate as u64;
-    if spec.input {
-        return;
-    }
-    if dev == "null" || dev.starts_with("file:") {
-        let mut file = dev
-            .strip_prefix("file:")
-            .and_then(|p| std::fs::File::create(p).ok());
-        let mut due = uptime();
-        while !quit.load(Relaxed) {
-            stream.cycle(&at, count, due + ns);
-            if let Some(f) = &mut file {
-                pack(&mut flat);
-                let _ = f.write_all(std::slice::from_raw_parts(whole, count * frame));
-            }
-            due += ns;
-            let now = uptime();
-            if now < due {
-                std::thread::sleep(Duration::from_nanos(due - now));
-            } else {
-                if now > due + ns {
-                    due = now;
-                }
-                stream.late.fetch_add(1, Relaxed);
-            }
-        }
-        return;
-    }
-    let l = library("libasound.so.2");
-    let without_a_default = dev == "default" && sys::freebsd().is_some();
-    let other = without_a_default.then_some("oss");
-    let names = [Some(dev), other].into_iter().flatten();
-    let time = (ns / 500) as u32;
-    let Some(pcm) = names
-        .filter(|_| l != 0)
-        .find_map(|name| open_alsa(l, name, &spec, time))
-    else {
-        eprintln!("yx: no sound device, playing silently");
-        return sink(stream, quit, "null");
-    };
-    let (put, fix, delay) = (
-        symbol(l, "snd_pcm_writei"),
-        symbol(l, "snd_pcm_recover"),
-        symbol(l, "snd_pcm_delay"),
-    );
+    let middle = if spec.kind == Kind::U8 { 128 } else { 0 };
+    let planes: Vec<Vec<u8>> = vec![vec![middle; count * spec.step()]; spec.planes()];
+    let at: Vec<usize> = planes.iter().map(|plane| plane.as_ptr() as usize).collect();
+    let time = count as u64 * 1_000_000_000 / spec.rate as u64;
+    let mut due = uptime() + time;
     while !quit.load(Relaxed) {
-        let mut wait = 0i64;
-        if c!(delay, (usize, *mut i64) -> i32, pcm, &mut wait) < 0 {
-            wait = 0;
+        let now = uptime();
+        if now < due {
+            std::thread::sleep(Duration::from_nanos(due - now));
         }
-        stream.cycle(
-            &at,
-            count,
-            uptime() + wait.max(0) as u64 * 1_000_000_000 / spec.rate as u64,
-        );
-        pack(&mut flat);
-        let mut d = 0;
-        while d < count && !quit.load(Relaxed) {
-            let result = c!(
-                put,
-                (usize, *const u8, u64) -> i64,
-                pcm,
-                whole.add(d * frame),
-                (count - d) as u64
-            );
-            if result < 0 {
+        stream.cycle(&at, count, due - time);
+        due = (due + time).max(now);
+    }
+}
+
+fn split(flat: &[u8], planes: &mut [Vec<u8>], size: usize) {
+    let frame = size * planes.len();
+    for (channel, plane) in planes.iter_mut().enumerate() {
+        for (to, from) in plane.chunks_exact_mut(size).zip(flat.chunks_exact(frame)) {
+            to.copy_from_slice(&from[channel * size..][..size]);
+        }
+    }
+}
+
+fn joined(planes: &[Vec<u8>], flat: &mut [u8], size: usize) {
+    let frame = size * planes.len();
+    for (channel, plane) in planes.iter().enumerate() {
+        for (from, to) in plane.chunks_exact(size).zip(flat.chunks_exact_mut(frame)) {
+            to[channel * size..][..size].copy_from_slice(from);
+        }
+    }
+}
+
+unsafe fn source(
+    stream: &Arc<Stream>,
+    quit: &AtomicBool,
+    device: Option<&str>,
+    target: Option<u32>,
+) {
+    let spec = stream.spec;
+    let count = spec.block as usize;
+    let size = spec.kind.size();
+    let time = count as u64 * 1_000_000_000 / spec.rate as u64;
+    if device.is_some_and(|name| name == "null" || name.starts_with("file:")) {
+        return silence(stream, quit);
+    }
+    let Some(mut sound) = Sound::open(&spec, device, target) else {
+        eprintln!("yx: no microphone, recording silence");
+        return silence(stream, quit);
+    };
+    let mut flat = vec![0u8; count * size * spec.channels as usize];
+    let mut planes: Vec<Vec<u8>> = vec![vec![0; count * spec.step()]; spec.planes()];
+    while !quit.load(Relaxed) {
+        match sound.record(&mut flat) {
+            Moved::InTime => {}
+            Moved::Late => {
                 stream.late.fetch_add(1, Relaxed);
-                if c!(fix, (usize, i32, i32) -> i32, pcm, result as i32, 1) < 0 {
-                    c!(symbol(l, "snd_pcm_close"), (usize) -> i32, pcm);
-                    eprintln!("yx: the sound device is gone, playing silently");
-                    return sink(stream, quit, "null");
+            }
+            Moved::Gone => {
+                eprintln!("yx: the microphone is gone, recording silence");
+                drop(sound);
+                return silence(stream, quit);
+            }
+        }
+        if spec.planar {
+            split(&flat, &mut planes, size);
+        } else {
+            planes[0].copy_from_slice(&flat);
+        }
+        let at: Vec<usize> = planes.iter().map(|plane| plane.as_ptr() as usize).collect();
+        stream.cycle(&at, count, uptime().saturating_sub(time));
+    }
+}
+
+unsafe fn play_to_nobody(stream: &Arc<Stream>, quit: &AtomicBool, file: Option<&str>) {
+    let spec = stream.spec;
+    let count = spec.block as usize;
+    let size = spec.kind.size();
+    let mut planes: Vec<Vec<u8>> = vec![vec![0; count * spec.step()]; spec.planes()];
+    let at: Vec<usize> = planes
+        .iter_mut()
+        .map(|plane| plane.as_mut_ptr() as usize)
+        .collect();
+    let mut flat = vec![0u8; count * size * spec.channels as usize];
+    let time = count as u64 * 1_000_000_000 / spec.rate as u64;
+    let mut file = file.and_then(|path| std::fs::File::create(path).ok());
+    let mut due = uptime();
+    while !quit.load(Relaxed) {
+        stream.cycle(&at, count, due + time);
+        if let Some(file) = &mut file {
+            joined(
+                &planes,
+                &mut flat,
+                size * spec.channels as usize / planes.len(),
+            );
+            file.write_all(&flat).ok();
+        }
+        due += time;
+        let now = uptime();
+        if now < due {
+            std::thread::sleep(Duration::from_nanos(due - now));
+        } else {
+            if now > due + time {
+                due = now;
+            }
+            stream.late.fetch_add(1, Relaxed);
+        }
+    }
+}
+
+unsafe fn sink(stream: &Arc<Stream>, quit: &AtomicBool, device: Option<&str>, target: Option<u32>) {
+    let spec = stream.spec;
+    let count = spec.block as usize;
+    let size = spec.kind.size();
+    let file = device.and_then(|name| name.strip_prefix("file:"));
+    if file.is_some() || device == Some("null") {
+        return play_to_nobody(stream, quit, file);
+    }
+    let Some(mut sound) = Sound::open(&spec, device, target) else {
+        eprintln!("yx: no sound device, playing silently");
+        return play_to_nobody(stream, quit, None);
+    };
+    let mut planes: Vec<Vec<u8>> = vec![vec![0; count * spec.step()]; spec.planes()];
+    let at: Vec<usize> = planes
+        .iter_mut()
+        .map(|plane| plane.as_mut_ptr() as usize)
+        .collect();
+    let mut flat = vec![
+        0u8;
+        if spec.planar {
+            count * size * planes.len()
+        } else {
+            0
+        }
+    ];
+    while !quit.load(Relaxed) {
+        stream.cycle(&at, count, uptime() + sound.nanoseconds_until_heard());
+        if spec.planar {
+            joined(&planes, &mut flat, size);
+        }
+        match sound.play(if spec.planar { &flat } else { &planes[0] }) {
+            Moved::InTime => {}
+            Moved::Late => {
+                stream.late.fetch_add(1, Relaxed);
+            }
+            Moved::Gone => {
+                drop(sound);
+                if let Some(other) = Sound::open(&spec, None, None) {
+                    eprintln!("yx: the sound device is gone, playing on another one");
+                    sound = other;
+                    continue;
                 }
-            } else {
-                d += result as usize;
+                eprintln!("yx: the sound device is gone, playing silently");
+                return play_to_nobody(stream, quit, None);
             }
         }
     }
-    c!(symbol(l, "snd_pcm_close"), (usize) -> i32, pcm);
+}
+
+#[cfg(test)]
+#[test]
+fn channels_apart_and_together() {
+    let flat: Vec<u8> = (0..12).collect();
+    let mut planes = vec![vec![0; 6]; 2];
+    split(&flat, &mut planes, 2);
+    assert_eq!(planes, [[0, 1, 4, 5, 8, 9], [2, 3, 6, 7, 10, 11]]);
+    let mut back = vec![0; 12];
+    joined(&planes, &mut back, 2);
+    assert_eq!(back, flat);
 }

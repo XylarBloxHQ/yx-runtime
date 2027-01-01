@@ -1,6 +1,5 @@
-use super::cookies::{self, Cookie};
 use crate::json::Json;
-use crate::net::game::{self, site};
+use crate::mac::site::Service;
 
 const MOST_PAGES: usize = 4;
 
@@ -75,25 +74,6 @@ impl Server {
     }
 }
 
-fn ask(path: &str, more: &[Cookie]) -> Result<Json, String> {
-    let url = site() + path;
-    let known = unsafe { cookies::jar(cookies::shared()) }.matching(&url);
-    ask_with(&url, known, more)
-}
-
-fn ask_with(url: &str, mut known: Vec<Cookie>, more: &[Cookie]) -> Result<Json, String> {
-    for cookie in more.iter().filter(|cookie| cookie.fits(url)) {
-        if known.iter().all(|other| other.name != cookie.name) {
-            known.push(cookie.clone());
-        }
-    }
-    let mut headers = vec![];
-    if !known.is_empty() {
-        headers.push(("Cookie".into(), cookies::header(&known)));
-    }
-    game::ask(url, headers)
-}
-
 pub fn best_first(mut servers: Vec<Server>) -> Vec<Server> {
     servers.sort_by(|a, b| {
         b.signal
@@ -104,7 +84,7 @@ pub fn best_first(mut servers: Vec<Server>) -> Vec<Server> {
     servers
 }
 
-pub fn servers(place: u64, kind: Kind, more: &[Cookie]) -> Result<Vec<Server>, String> {
+pub fn servers(service: &Service, place: u64, kind: Kind) -> Result<Vec<Server>, String> {
     let (path, cursor) = match kind {
         Kind::Private => ("private-servers?", "exclusiveStartKeyCursor"),
         Kind::Friends => ("servers/Friend?limit=25", "cursor"),
@@ -114,7 +94,7 @@ pub fn servers(place: u64, kind: Kind, more: &[Cookie]) -> Result<Vec<Server>, S
         ),
     };
     let path = format!("/v1/games/{place}/{path}");
-    let mut answer = ask(&path, more)?;
+    let mut answer = service.get("games", &path)?;
     let mut servers = vec![];
     for page in 1.. {
         servers.extend(answer.get("data").list().iter().map(Server::read));
@@ -123,7 +103,7 @@ pub fn servers(place: u64, kind: Kind, more: &[Cookie]) -> Result<Vec<Server>, S
             break;
         }
         let mark = next.replace('+', "%2B").replace('=', "%3D");
-        match ask(&format!("{path}&{cursor}={mark}"), more) {
+        match service.get("games", &format!("{path}&{cursor}={mark}")) {
             Ok(more) => answer = more,
             Err(_) => break,
         }
@@ -131,42 +111,9 @@ pub fn servers(place: u64, kind: Kind, more: &[Cookie]) -> Result<Vec<Server>, S
     Ok(servers)
 }
 
-pub fn universe_of(page: &str) -> Option<u64> {
-    let rest = page
-        .split(['?', '#'])
-        .next()?
-        .trim_end_matches('/')
-        .strip_prefix("https://www.roblox.com/games/")?;
-    let (section, number) = rest.split_once('/')?;
-    matches!(
-        section,
-        "servers-section" | "servers-section-preopen-create-vip"
-    )
-    .then(|| number.parse().ok())?
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn pages_of_servers() {
-        let site = "https://www.roblox.com/games/";
-        for (page, universe) in [
-            ("servers-section/123", Some(123)),
-            ("servers-section/123?theme=dark#top", Some(123)),
-            ("servers-section-preopen-create-vip/9/", Some(9)),
-            ("store-section/123", None),
-            ("123/name", None),
-            ("servers-section/x", None),
-        ] {
-            assert_eq!(universe_of(&format!("{site}{page}")), universe, "{page}");
-        }
-        assert_eq!(
-            universe_of("https://example.org/games/servers-section/1"),
-            None
-        );
-    }
 
     #[test]
     fn servers_and_their_links() {

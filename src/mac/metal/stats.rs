@@ -2,6 +2,8 @@ use std::fmt::Write;
 
 use super::sync::{self, Pass};
 use super::*;
+use crate::mac::appkit::screen;
+use crate::sys::{self, facts::Thread};
 
 struct Tally {
     process: u32,
@@ -15,6 +17,17 @@ struct Tally {
     cpu_before: Option<f64>,
     threads: Vec<Thread>,
     steps: [u32; 96],
+    without_card: bool,
+}
+
+static SIZE: AtomicU64 = AtomicU64::new(0);
+
+pub fn drawn_size(wide: u32, high: u32) {
+    SIZE.store((wide as u64) << 32 | high as u64, Relaxed);
+}
+
+pub fn is_drawn_size(wide: u32, high: u32) -> bool {
+    SIZE.load(Relaxed) == (wide as u64) << 32 | high as u64
 }
 
 static TALLY: Mutex<Tally> = Mutex::new(Tally {
@@ -29,34 +42,8 @@ static TALLY: Mutex<Tally> = Mutex::new(Tally {
     cpu_before: None,
     threads: vec![],
     steps: [0; 96],
+    without_card: false,
 });
-
-struct Thread {
-    id: u32,
-    name: String,
-    own: u64,
-    system: u64,
-    faults: u64,
-}
-
-fn threads() -> Vec<Thread> {
-    let folder = std::fs::read_dir("/proc/self/task");
-    let ids = folder.into_iter().flatten().flatten();
-    ids.filter_map(|entry| {
-        let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
-        let (start, rest) = stat.rsplit_once(") ")?;
-        let (id, name) = start.split_once(" (")?;
-        let mut numbers = rest.split(' ').map(|word| word.parse().unwrap_or(0));
-        Some(Thread {
-            id: id.parse().ok()?,
-            name: name.into(),
-            faults: numbers.nth(7)?,
-            own: numbers.nth(3)?,
-            system: numbers.next()?,
-        })
-    })
-    .collect()
-}
 
 fn every() -> f64 {
     static E: OnceLock<f64> = OnceLock::new();
@@ -80,6 +67,11 @@ fn used() -> f64 {
     t[0] as f64 + t[1] as f64 * 1e-9
 }
 
+pub fn picture_through_opengl(time: f64) {
+    TALLY.lock().unwrap().without_card = true;
+    picture(time, time, false);
+}
+
 pub fn picture(start: f64, time: f64, waited: bool) {
     let mut tally = TALLY.lock().unwrap();
     if tally.last == 0.0 {
@@ -88,6 +80,7 @@ pub fn picture(start: f64, time: f64, waited: bool) {
     }
     let step = time - tally.last;
     tally.last = time;
+    live::add(step, time - start, waited, ASIDE.load(Relaxed));
     if ASIDE.load(Relaxed) {
         tally.aside += step;
         tally.cpu_before.get_or_insert_with(used);
@@ -121,8 +114,9 @@ impl Tally {
             waited: 0,
             cpu: used(),
             cpu_before: None,
-            threads: threads(),
+            threads: sys::own_threads(),
             steps: [0; 96],
+            without_card: self.without_card,
         };
     }
 
@@ -149,21 +143,42 @@ impl Tally {
 
     fn say(&self) {
         let (time, n) = (self.watched(), self.pictures.max(1) as f64);
-        let pages = std::fs::read_to_string("/proc/self/statm")
-            .ok()
-            .and_then(|s| s.split(' ').nth(1)?.parse::<f64>().ok())
-            .unwrap_or(0.0);
+        let minutes = time / 60.0;
+        let pictures = n / time;
+        let slow = self.slow();
+        let card = self.card / n * 1e3;
+        let waited = self.waited as f64 / n;
+        let processors = (self.cpu_before.unwrap_or_else(used) - self.cpu) / time;
+        let megabytes = sys::resident_bytes() as f64 / 1e6;
+        let percent = screen::render_percent();
+        let about_the_card = if self.without_card {
+            String::new()
+        } else {
+            format!(
+                " The card needed {card:.2} ms for each and was the slow part for {:.0} %.",
+                waited * 100.0
+            )
+        };
         eprintln!(
-            "yx: {:.1} minutes: {:.0} pictures a second, 1 in 100 took longer than {:.1} ms. The \
-             card needed {:.2} ms for each and was the slow part for {:.0} %. {:.1} processors, \
-             {:.0} MB",
-            time / 60.0,
-            n / time,
-            self.slow(),
-            self.card / n * 1e3,
-            self.waited as f64 / n * 100.0,
-            (self.cpu_before.unwrap_or_else(used) - self.cpu) / time,
-            pages * crate::sys::page_size() as f64 / 1e6
+            "yx: {minutes:.1} minutes: {pictures:.0} pictures a second, 1 in 100 took longer than \
+             {slow:.1} ms.{about_the_card} {processors:.1} processors, {megabytes:.0} MB"
+        );
+        if percent < 100 {
+            eprintln!("yx: drawn at {percent} % of the window's size and made larger by yx");
+        }
+        let size = SIZE.load(Relaxed);
+        let (wide, high) = (size >> 32, size & 0xffff_ffff);
+        let low = 1000.0 / slow.max(0.1);
+        let of_the_card = if self.without_card {
+            String::new()
+        } else {
+            format!(" card={card:.4} slow={waited:.3}")
+        };
+        let heat = crate::heat::share_since_the_last_question().unwrap_or(0.0);
+        eprintln!(
+            "yx: numbers: minutes={minutes:.2} pictures={pictures:.1} low={low:.1}{of_the_card} \
+             processors={processors:.2} memory={megabytes:.0} size={wide}x{high} \
+             sharpness={percent} hot={heat:.2}"
         );
         self.say_where();
     }
@@ -171,10 +186,13 @@ impl Tally {
     fn say_where(&self) {
         let seconds = self.last - self.from;
         let (mut system, mut faults) = (0, 0);
-        let mut busy: Vec<_> = threads()
+        let mut busy: Vec<_> = sys::own_threads()
             .into_iter()
             .map(|now| {
-                let before = self.threads.iter().find(|before| before.id == now.id);
+                let before = self
+                    .threads
+                    .iter()
+                    .find(|before| before.number == now.number);
                 let since =
                     |now: u64, get: fn(&Thread) -> u64| now - before.map_or(0, get).min(now);
                 let in_system = since(now.system, |thread| thread.system);
@@ -184,13 +202,13 @@ impl Tally {
             })
             .collect();
         busy.sort_by(|a, b| b.cmp(a));
-        let share = |ticks: u64| ticks as f64 / seconds;
+        let share = |microseconds: u64| microseconds as f64 / 1e4 / seconds;
         let mut text = String::new();
-        for (ticks, name) in busy.iter().take(6) {
-            let _ = write!(text, "{name} {:.0} %, ", share(*ticks));
+        for (time, name) in busy.iter().take(6) {
+            let _ = write!(text, "{name} {:.0} %, ", share(*time));
         }
         eprintln!(
-            "yx: busiest threads: {text}{:.0} % of a processor in Linux itself, {:.0} new pages a \
+            "yx: busiest threads: {text}{:.0} % of a processor in the system itself, {:.0} new pages a \
              second. For the card: {} MB",
             share(system),
             faults as f64 / seconds,

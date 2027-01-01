@@ -233,6 +233,7 @@ typedef struct {
 - (void)setFragmentBytes:(const void *)p length:(NSUInteger)n atIndex:(NSUInteger)i;
 - (void)setFragmentTexture:(id<Tex>)t atIndex:(NSUInteger)i;
 - (void)setFragmentSamplerState:(id)t atIndex:(NSUInteger)i;
+- (void)textureBarrier;
 - (void)drawPrimitives:(NSUInteger)p vertexStart:(NSUInteger)v vertexCount:(NSUInteger)n;
 - (void)drawPrimitives:(NSUInteger)p
            vertexStart:(NSUInteger)v

@@ -4,13 +4,47 @@ mod freetype;
 #[cfg(target_os = "macos")]
 pub use crate::apple::font::{advances, draw, width};
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-pub use freetype::{advances, draw, metrics, width};
+pub use freetype::{advances, can_draw, draw, metrics, width};
+
+const NEVER_FIRST: &str =
+    "、。，．！？：；）」』】〉》”’…％ー々ぁぃぅぇぉっゃゅょァィゥェォッャュョ";
+const NEVER_LAST: &str = "（「『【〈《“‘";
+
+fn is_written_without_spaces(letter: char) -> bool {
+    matches!(letter, '\u{2e80}'..='\u{30ff}' | '\u{31f0}'..='\u{31ff}'
+        | '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
+        | '\u{ff00}'..='\u{ffef}' | '\u{20000}'..='\u{3ffff}')
+}
+
+fn may_break_between(before: char, after: char) -> bool {
+    if before == ' ' || after == ' ' {
+        return after != ' ';
+    }
+    (is_written_without_spaces(before) || is_written_without_spaces(after))
+        && !NEVER_LAST.contains(before)
+        && !NEVER_FIRST.contains(after)
+}
+
+fn pieces(text: &str) -> Vec<&str> {
+    let mut pieces = vec![];
+    let mut start = 0;
+    let mut before = None;
+    for (at, letter) in text.char_indices() {
+        if before.is_some_and(|before| may_break_between(before, letter)) {
+            pieces.push(&text[start..at]);
+            start = at;
+        }
+        before = Some(letter);
+    }
+    pieces.push(&text[start..]);
+    pieces
+}
 
 pub fn wrap(name: &str, bold: bool, size: f64, text: &str, most: f64) -> Vec<String> {
     let mut out = vec![];
     for path in text.split('\n') {
         let mut line = String::new();
-        for w in path.split_inclusive(' ') {
+        for w in pieces(path) {
             let t = format!("{line}{w}");
             if !line.is_empty() && width(name, bold, size, t.trim_end()) > most {
                 out.push(line.trim_end().into());
@@ -33,6 +67,18 @@ pub fn wrap(name: &str, bold: bool, size: f64, text: &str, most: f64) -> Vec<Str
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn places_where_a_line_may_end() {
+        let pieces = |text| super::pieces(text).join("|");
+        assert_eq!(pieces("two words"), "two |words");
+        assert_eq!(pieces("a  b "), "a  |b ");
+        assert_eq!(pieces(""), "");
+        assert_eq!(pieces("你好，世界。"), "你|好，|世|界。");
+        assert_eq!(pieces("点“开始”会 yx"), "点|“开|始”|会 |yx");
+        assert_eq!(pieces("サーバー"), "サー|バー");
+        assert_eq!(pieces("그래픽 카드"), "그래픽 |카드");
+    }
+
     #[test]
     fn text() {
         use crate::graphics::codec;

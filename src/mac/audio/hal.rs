@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::pipewire;
 use super::stream::{self, Kind, List, Spec, Stamp, Stream};
+use super::{direct, pipewire};
 use crate::mac::cpu::clock;
 use crate::mac::objc::{self, cfstr};
 use crate::mac::system::uptime;
@@ -97,6 +97,17 @@ pub struct Device {
     pub bus: u32,
 }
 
+pub fn by_default(name: &str, title: &str, input: bool) -> Device {
+    Device {
+        name: name.into(),
+        title: title.into(),
+        input,
+        channels: 2,
+        bus: four_letters("virt"),
+        ..Default::default()
+    }
+}
+
 pub fn output() -> Option<String> {
     std::env::var("YX_AUDIO")
         .ok()
@@ -122,23 +133,17 @@ struct Model {
 
 fn model() -> Model {
     let Some(pipewire) = pipewire::get() else {
-        let title = match output().as_deref() {
-            Some("null") => "No sound".into(),
-            Some(o) => o.to_string(),
-            None => "ALSA default output".into(),
+        let devices = match output().as_deref() {
+            Some("null") => vec![by_default("default", "No sound", false)],
+            Some(name) => vec![by_default("default", name, false)],
+            None => direct::devices(),
         };
-        let device = Device {
-            name: "default".into(),
-            title,
-            channels: 2,
-            bus: four_letters("virt"),
-            ..Default::default()
-        };
-        let n = number("default");
+        let list: Vec<_> = devices.into_iter().map(|d| (number(&d.name), d)).collect();
+        let first = |input| list.iter().find(|x| x.1.input == input).map_or(0, |x| x.0);
         return Model {
-            list: vec![(n, device)],
-            out: n,
-            inp: 0,
+            out: first(false),
+            inp: first(true),
+            list,
             rate: 48000,
         };
     };
@@ -161,6 +166,14 @@ fn model() -> Model {
         inp,
         rate,
     }
+}
+
+pub fn microphones() -> (Vec<Device>, String) {
+    let model = model();
+    let usual = model.list.iter().find(|x| x.0 == model.inp);
+    let usual = usual.map_or(String::new(), |x| x.1.name.clone());
+    let all = model.list.into_iter().map(|x| x.1);
+    (all.filter(|device| device.input).collect(), usual)
 }
 
 static BLOCK: Mutex<Option<HashMap<u32, u32>>> = Mutex::new(None);

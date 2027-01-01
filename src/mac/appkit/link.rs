@@ -2,7 +2,7 @@ use super::base::*;
 use super::layer::Rates;
 use super::ui;
 use crate::mac::{foundation, metal};
-use crate::sys::*;
+use crate::sys::{self, *};
 
 const USUAL_MOST: f64 = 1000.0;
 const SECONDS_BETWEEN_LOOKS: f64 = 0.25;
@@ -43,11 +43,6 @@ impl Default for Link {
             }),
         }
     }
-}
-
-extern "C" {
-    fn timerfd_create(c: i32, f: i32) -> i32;
-    fn timerfd_settime(t: i32, f: i32, n: *const [i64; 4], o: *mut [i64; 4]) -> i32;
 }
 
 fn link_of(o: Id) -> &'static Link {
@@ -102,9 +97,12 @@ unsafe fn arm(object: Id) {
         return;
     }
     let run = link.on.get() && !link.off.get();
-    let n = (link.every.get() * 1e9).round() as i64;
-    let t = if run { [0, n, 0, n] } else { [0; 4] };
-    timerfd_settime(link.fd.get(), 0, &t, std::ptr::null_mut());
+    let every = if run {
+        (link.every.get() * 1e9).round() as u64
+    } else {
+        0
+    };
+    sys::set_timer(link.fd.get(), false, every, every);
 }
 
 unsafe fn tick(object: Id) {
@@ -153,7 +151,7 @@ classes! {
             if link.fd.get() >= 0 {
                 return;
             }
-            link.fd.set(timerfd_create(crate::sys::CLOCK_MONOTONIC, crate::sys::CLOSE_ON_START_AND_NEVER_WAIT));
+            link.fd.set(sys::new_timer(false));
             link.on.set(true);
             objc_retain(me);
             link.last.set(ui::now());

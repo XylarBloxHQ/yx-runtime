@@ -3,7 +3,6 @@ use std::ffi::c_int;
 use std::sync::{OnceLock, RwLock};
 
 use super::cpu::unwind::*;
-use super::cpu::LINUX_LOADER;
 use crate::util::*;
 
 extern "C" {
@@ -372,10 +371,7 @@ unsafe fn ask_loader(find: usize, pc: usize) -> Option<Object> {
 
 fn loader_function() -> usize {
     static FIND: OnceLock<usize> = OnceLock::new();
-    *FIND.get_or_init(|| {
-        let loader = crate::library::library(LINUX_LOADER);
-        crate::library::symbol(loader, "_dl_find_object")
-    })
+    *FIND.get_or_init(|| crate::mac::native("_dl_find_object"))
 }
 
 unsafe fn object(pc: usize) -> Option<Object> {
@@ -385,7 +381,7 @@ unsafe fn object(pc: usize) -> Option<Object> {
     }
 }
 
-unsafe fn linux(pc: usize) -> Option<Frame> {
+unsafe fn outside(pc: usize) -> Option<Frame> {
     static OWN: OnceLock<usize> = OnceLock::new();
     let Object { start, table: t } = object(pc)?;
     if t == 0 || read_at::<[u8; 4]>(t) != [1, 0x1b, 3, 0x3b] {
@@ -398,7 +394,7 @@ unsafe fn linux(pc: usize) -> Option<Frame> {
     if pc >= frame.end {
         return None;
     }
-    if *OWN.get_or_init(|| object(linux as *const () as usize).map_or(0, |o| o.start)) != start
+    if *OWN.get_or_init(|| object(outside as *const () as usize).map_or(0, |o| o.start)) != start
         || cfg!(panic = "abort") && frame.person == rust_eh_personality as *const () as usize
     {
         frame.person = 0;
@@ -417,7 +413,7 @@ unsafe fn find(pc: usize) -> Option<Frame> {
         return i.find(pc);
     }
     let made = search(&MADE.read().unwrap(), pc);
-    made.or_else(|| linux(pc))
+    made.or_else(|| outside(pc))
 }
 
 #[derive(Clone, Copy)]
@@ -1004,14 +1000,20 @@ mod tests {
     use crate::sys;
 
     fn rss() -> usize {
-        std::fs::read_to_string("/proc/self/statm")
-            .unwrap()
-            .split(' ')
-            .nth(1)
-            .unwrap()
-            .parse::<usize>()
-            .unwrap()
-            * 4
+        sys::resident_bytes() as usize / 1024
+    }
+
+    #[test]
+    fn finds_the_functions_around_the_program() {
+        unsafe {
+            for name in ["malloc", "sin", "dlopen", "_Unwind_Resume"] {
+                let pc = crate::mac::native(name) + 4;
+                let frame = outside(pc).expect(name);
+                assert!(frame.start < pc && pc < frame.end, "{name}");
+            }
+            let own = finds_the_functions_around_the_program as *const () as usize;
+            assert_eq!(outside(own + 4).map(|frame| frame.start), Some(own));
+        }
     }
 
     #[test]

@@ -1,11 +1,15 @@
-use crate::order::*;
 use std::ffi::{c_char, CString};
-use std::sync::atomic::AtomicU64;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use super::ui::x11;
 use crate::library::{c, library, symbol};
+use crate::sys;
 use crate::util::*;
+
+extern "C" {
+    fn poll(files: *mut [i32; 2], count: usize, milliseconds: i32) -> i32;
+}
 
 #[repr(C)]
 pub struct Iface {
@@ -448,15 +452,13 @@ macro_rules! wl_req {
     };
 }
 
-static HANDLED: AtomicU64 = AtomicU64::new(0);
-
-fn pending() {
+fn pending() -> bool {
     let lib = loaded();
-    let n = unsafe { c!(lib.pending, (usize) -> i32, lib.dpy) };
-    if n < 0 {
+    let handled = unsafe { c!(lib.pending, (usize) -> i32, lib.dpy) };
+    if handled < 0 {
         lost();
     }
-    HANDLED.fetch_add(n as u64, Relaxed);
+    handled > 0
 }
 
 fn lost() -> ! {
@@ -502,6 +504,67 @@ pub fn after_sleep(readable: bool) {
     pending();
 }
 
+const TIME_BETWEEN_LOOKS: Duration = Duration::from_micros(500);
+
+pub fn collect_from_now_on() {
+    if x11::on().is_none() {
+        collector();
+    }
+}
+
+pub fn collector() -> i32 {
+    static BELL: OnceLock<i32> = OnceLock::new();
+    *BELL.get_or_init(|| {
+        let bell = sys::new_bell();
+        std::thread::Builder::new()
+            .name("desktop".into())
+            .stack_size(64 << 10)
+            .spawn(move || unsafe { collect(bell) })
+            .expect("no more threads");
+        bell
+    })
+}
+
+unsafe fn ring_if_something_waits(bell: i32) {
+    let lib = loaded();
+    if c!(lib.prepare, (usize) -> i32, lib.dpy) == 0 {
+        c!(lib.cancel, (usize) -> (), lib.dpy);
+    } else {
+        sys::ring(bell);
+    }
+}
+
+unsafe fn collect(bell: i32) {
+    let lib = loaded();
+    let queue = c!(symbol(lib.lib, "wl_display_create_queue"), (usize) -> usize, lib.dpy);
+    let prepare_queue = symbol(lib.lib, "wl_display_prepare_read_queue");
+    let mut desktop = [connection_fd(), 1];
+    loop {
+        c!(prepare_queue, (usize, usize) -> i32, lib.dpy, queue);
+        ring_if_something_waits(bell);
+        poll(&mut desktop, 1, -1);
+        if c!(lib.read, (usize) -> i32, lib.dpy) < 0 {
+            return sys::ring(bell);
+        }
+        ring_if_something_waits(bell);
+        std::thread::sleep(TIME_BETWEEN_LOOKS);
+    }
+}
+
+pub fn nothing_collected() -> bool {
+    let handled = pending();
+    flush();
+    !handled
+}
+
+pub fn take_collected(rung: bool) {
+    if rung {
+        let mut count = 0u64;
+        unsafe { sys::read(collector(), &raw mut count as *mut _, 8) };
+    }
+    pending();
+}
+
 pub struct Eye {
     queue: usize,
     surface: usize,
@@ -539,36 +602,12 @@ impl Eye {
     pub fn sees(&mut self, time: f64) -> bool {
         const LATE: f64 = 0.25;
 
-        static F: OnceLock<[usize; 2]> = OnceLock::new();
+        static DISPATCH: OnceLock<usize> = OnceLock::new();
         let lib = loaded();
-        let f = F.get_or_init(|| {
-            [
-                "wl_display_dispatch_queue_pending",
-                "wl_display_prepare_read_queue",
-            ]
-            .map(|n| symbol(lib.lib, n))
-        });
-        let answers = || unsafe {
-            if c!(f[0], (usize, usize) -> i32, lib.dpy, self.queue) < 0 {
-                lost();
-            }
-        };
-        answers();
-
-        if self.call != 0 && time - self.since > LATE {
-            unsafe {
-                if c!(f[1], (usize, usize) -> i32, lib.dpy, self.queue) == 0 {
-                    extern "C" {
-                        fn poll(p: *mut [i32; 2], n: usize, ms: i32) -> i32;
-                    }
-                    if poll(&mut [connection_fd(), 1], 1, 0) > 0 {
-                        c!(lib.read, (usize) -> i32, lib.dpy);
-                    } else {
-                        c!(lib.cancel, (usize) -> (), lib.dpy);
-                    }
-                }
-            }
-            answers();
+        let dispatch =
+            *DISPATCH.get_or_init(|| symbol(lib.lib, "wl_display_dispatch_queue_pending"));
+        if unsafe { c!(dispatch, (usize, usize) -> i32, lib.dpy, self.queue) } < 0 {
+            lost();
         }
         if self.call == 0 && time - self.since > 0.1 {
             self.call = make(

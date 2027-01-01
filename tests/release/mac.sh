@@ -75,9 +75,16 @@ echo "== the window"
 open_launcher
 sleep 5
 screencapture -x "$pictures/launcher.png"
-tell click 545 258
+for tab in graphics:19 speed:20 online:21 system:23; do
+    tell key "${tab#*:}"
+    sleep 1
+    screencapture -x "$pictures/${tab%:*}.png"
+done
+tell click 90 178
+sleep 1
+tell click 720 264
 expect "$settings" "mode = balanced"
-tell click 635 258
+tell click 387 359
 expect "$settings" "mode = fps"
 sleep 1
 screencapture -x "$pictures/max-fps.png"

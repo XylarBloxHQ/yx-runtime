@@ -1,5 +1,6 @@
 pub mod capture;
 pub mod decode;
+pub mod microphone;
 pub mod pixels;
 pub mod samples;
 

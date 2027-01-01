@@ -1,12 +1,55 @@
 # Changes
 
-## 0.1.4 (XylarBloxHQ experimental integration)
+## 0.1.4 (31 December 2026)
 
-- XylarBlox runtime capability handshake and dedicated release endpoints.
-- Process-local clipboard and microphone blocking options.
-- X11 and Wayland portal-parent support, pointer-lock focus handling, optional OpenGL synchronization and video-memory budget cap.
-- XDG emulated-home handling and private-write concurrency fix.
-- Experimental: these changes require build and runtime testing before publication.
+The biggest update so far, for every kind of PC.
+
+**Made for your PC**
+
+- **Auto mode, the new default.** yx draws a test picture and measures the processor once, which takes about a second, and picks Roblox's graphics level and the size of the picture for your PC: smooth first, then as pretty as it gets. It starts carefully, so that a heavy game still runs well. After every game it looks at what your graphics card and processor really needed, and learns. A lower level you choose in Roblox's own menu counts as a wish.
+- **Quality, Balanced and Max FPS** go by the same measurement and no longer only by the size of the card's memory. "Roblox's menu" is a mode of its own now: yx changes nothing.
+- **Vulkan or OpenGL: Auto chooses,** and next to every option it says what it is for. If Roblox does not start with Vulkan, yx goes on with OpenGL. On AMD and Intel cards whose games stay slow, it tries OpenGL once and compares. What was called Metal in the launcher is called Vulkan now, because that is what your PC draws with.
+- **Sharpness.** For weak graphics cards and large screens: Roblox draws a smaller picture, and yx makes it large and sharpens it with a filter of its own. On Auto, the size follows your graphics card while you play, between 50 and 100 %.
+- **Laptops.** yx takes the strong one of two graphics cards. On battery, it aims at 60 fps, and goes on at full speed as soon as the laptop is plugged in. When a laptop got so hot that it slowed down, Auto stays at the screen's rate the next time. Full power is only asked for when it helps.
+- **Tips.** Under Speed, yx says what holds your PC back: an old driver, a screen in the wrong socket or below its best rate, heat, power saving, too little free memory, or which part is slow in your games. `yx check` and `yx report` print them, too.
+- **A counter in the game.** Shift+F8 shows fps, 1 % low and how busy the graphics card is.
+- `yx measure` tests your graphics card and processor again.
+
+**New**
+
+- **A new launcher with tabs:** Play, Graphics, Speed, Online and System, with more room, a graph of your last games, and an explanation at every option. The number keys 1 to 5 change the tab.
+- **Roblox's pages open inside Roblox.** yx draws them itself: profiles, friends, followers, requests, the search for people, inventories, favorites, games, their servers and stores, and communities. You can add friends, follow, answer requests and join and leave communities there. Buying, messages, account settings and security checks stay in your browser.
+- **Voice chat.** Roblox may listen after you have allowed it: yx asks once, and the answer can be changed under Online. Until then, Roblox hears silence. Works with PipeWire and ALSA. Tested with a test program, not yet in a real voice chat.
+- **16 more languages.** yx speaks the language of your system, or the one you choose, and Roblox gets the language of your system.
+- **Near servers before the game connects.** yx knows how far a server is before Roblox connects to it, so finding a near one takes half a second for each try, up to six. It used to take some seconds and was off at first; now it is on. It never moves you when you follow a friend, join a party, a private server or a certain server.
+- **A real FreeBSD version.** yx is a FreeBSD program there now, with code of its own for the parts of the system, instead of a Linux program in FreeBSD's layer for those. To change over from yx 0.1.3, use the install line once more.
+
+**Faster**
+
+- **The graphics driver no longer works on the game's main thread.** That thread writes short notes, and another one plays them to the driver. In a test program with 10,000 draws in a picture, one draw takes 33 to 49 ns of the main thread instead of 76 to 262.
+- **New shaders no longer stop the picture.** One that needs 680 ms to get ready used to stop everything that long; now the longest gap is 2.8 ms. What needs it appears when it is ready.
+- **AMD and Intel cards keep their pictures compressed.** yx had kept every picture in a form these cards cannot compress. That cost them memory traffic, most of all with smoothed edges on AMD cards older than the RX 7000. Seen in the commands of AMD's driver, not yet on a real card.
+- **Large memory pages only with 11 GB of memory or more.** They cost up to 90 MB, which hurts on small PCs.
+- **A nearly full graphics card stays fast.** The pictures that Roblox draws on keep their place in the card's own memory, and new textures go into main memory instead. It used to be the other way round. Tested with a card that was made small on purpose.
+- **OpenGL:** Mesa's driver may use a second thread.
+- A fast mouse no longer costs Roblox so much: movements that come thousands of times a second are added up. With 8000 a second, the runtime needs a third less processor time for them.
+
+**Fixed**
+
+- **The desktop could close Roblox while it was loading.** Whoever moved a fast mouse in those seconds filled the line between the desktop and Roblox, and the desktop gave up on it. A thread of its own listens now.
+- Max FPS chose far too much for weak PCs when "keep max distance" was on.
+- A light line at the right and lower edge on desktops with a scale such as 125 %.
+- The numbers in the log measure the graphics card from when it really starts.
+- With a VR headset, a picture could be thrown away while the card still needed it.
+- Two textures that came one after the other for the same place could end up in the wrong order on cards that copy several things at once.
+- Finished shaders were made again at every start after two yx had saved theirs at the same time, or after one was damaged.
+- When the graphics driver gives up, yx says so. The picture used to freeze without a word.
+- Graphics chips inside the processor told Roblox that they had a memory of their own. They share the main memory, and Roblox now knows.
+
+**XylarBlox runtime integration**
+
+- Retains the Blood rasterizer for Linux, XylarBlox release and capability detection, and the launcher clipboard and microphone controls.
+- Uses the upstream display scaling path for the XylarBlox render percentage on Wayland and X11.
 
 ## 0.1.3 (31 December 2026)
 
@@ -16,7 +59,7 @@
 - **ARM.** yx runs on 64-bit ARM Linux, with the version of Roblox made for Apple's own chips, so nothing has to be translated. It needs a processor of the kind Cortex-A55, Cortex-A76, Snapdragon X or Apple M1, or newer.
 - **FreeBSD** 14 and 15, through FreeBSD's own support for Linux programs.
 - **Macs.** There, yx is a launcher for Roblox's own app: the modes, the frame limit, your last game and Play links.
-- **An install line for each of them,** see the [README](https://github.com/XylarBloxHQ/yx-runtime#install).
+- **An install line for each of them,** see the [README](https://github.com/usbstarzz-ux/yx#install).
 - **You choose what yx opens:** the launcher, Roblox, or both. With both, the launcher stays open beside Roblox. A right-click on yx in your menu always offers the launcher, and so does `yx launcher`.
 - **Back to your last game** with one click. yx reads which one it was from Roblox's own log on your PC.
 - **yx updates itself.** It takes the newest version from GitHub, checks it, and starts it the next time. Packages and builds of your own stay as they are; there yx only says that a new version is out.

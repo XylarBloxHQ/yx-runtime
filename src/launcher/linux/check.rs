@@ -1,19 +1,19 @@
+use std::path::Path;
 use std::process::exit;
 
-use super::vr_software;
-use crate::library::library;
+use super::{facts, vr_software};
+use crate::library::{library, ZIP};
 use crate::mac::appkit::ui::x11;
 use crate::mac::appkit::wl;
 use crate::mac::media::decode;
 use crate::mac::metal;
-use crate::sys;
 
 const NEEDED: [(&str, &str); 6] = [
     ("libcurl.so.4", "network"),
     ("libxkbcommon.so.0", "keyboard"),
     ("libfreetype.so.6", "text"),
     ("libfontconfig.so.1", "fonts"),
-    ("libz.so.1", "pictures"),
+    (ZIP, "pictures"),
     ("libvulkan.so.1", "graphics"),
 ];
 
@@ -22,11 +22,6 @@ const USEFUL: [(&str, &str); 4] = [
     ("libwebp.so.7", "WebP pictures"),
     ("libEGL.so.1", "graphics on older cards"),
     ("libOpenGL.so.0", "graphics on older cards"),
-];
-
-const SOUND: [(&str, &str); 2] = [
-    ("libasound.so.2", "sound without PipeWire"),
-    ("libpipewire-0.3.so.0", "sound"),
 ];
 
 const WAYLAND: [(&str, &str); 2] = [
@@ -56,10 +51,18 @@ fn say(good: bool, name: &str, purpose: &str) -> bool {
     good
 }
 
-fn all_there(libraries: &[(&str, &str)]) -> bool {
-    libraries
+fn is_there(name: &str) -> bool {
+    if name.starts_with('/') {
+        Path::new(name).exists()
+    } else {
+        library(name) != 0
+    }
+}
+
+fn all_there(things: &[(&str, &str)]) -> bool {
+    things
         .iter()
-        .filter(|(name, purpose)| !say(library(name) != 0, name, purpose))
+        .filter(|(name, purpose)| !say(is_there(name), name, purpose))
         .count()
         == 0
 }
@@ -78,7 +81,7 @@ fn says_x11() -> bool {
     std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some()
 }
 
-pub fn run(for_every_desktop: bool) -> ! {
+pub fn run(for_every_desktop: bool, tips: impl Fn() -> Vec<String>) -> ! {
     let desktop = desktop();
     let (name, libraries) = desktop.unwrap_or(if says_x11() {
         ("X11 desktop", &X11)
@@ -90,12 +93,7 @@ pub fn run(for_every_desktop: bool) -> ! {
     } else {
         all_there(&NEEDED) & all_there(libraries)
     };
-    let sound = if sys::freebsd().is_some() {
-        &SOUND[..1]
-    } else {
-        &SOUND
-    };
-    let useful = all_there(&USEFUL) & all_there(sound);
+    let useful = all_there(&USEFUL) & facts::sound_is_there(all_there);
     let video = say(decode::plays_video(), "libavcodec.so.59 to 63", "video");
 
     let desktop = say(desktop.is_some(), name, "windows");
@@ -121,8 +119,15 @@ pub fn run(for_every_desktop: bool) -> ! {
     }
     if card.is_none() {
         println!("The libraries are there. Without Vulkan, Roblox runs slower, through OpenGL.");
-        exit(NO_DESKTOP_OR_CARD)
+    } else {
+        println!("Everything is there.");
     }
-    println!("Everything is there.");
-    exit(0)
+    for tip in tips() {
+        println!("Tip: {tip}");
+    }
+    exit(if card.is_none() {
+        NO_DESKTOP_OR_CARD
+    } else {
+        0
+    })
 }

@@ -293,8 +293,56 @@ pixels_of_a_buffer = Shader(
     ],
 )
 
+lit_scene = Shader(
+    "fscene",
+    "frag",
+    """
+    layout(set=1, binding=0) uniform texture2D t;
+    layout(set=1, binding=1) uniform texture2D bumps;
+    layout(set=1, binding=2) uniform texture2D shadow;
+    layout(set=1, binding=3) uniform sampler s;
+    void main() {
+        vec3 base = texture(sampler2D(t, s), uv * 4).rgb * c.rgb;
+        vec3 n = normalize(texture(sampler2D(bumps, s), uv * 4).rgb - vec3(.4, .4, 0));
+        float lit = 0;
+        for (int i = 0; i < 4; i++) {
+            vec2 step = vec2(i & 1, i >> 1) / 2048;
+            lit += texture(sampler2D(shadow, s), uv + step).r > gl_FragCoord.z ? .25 : .1;
+        }
+        vec3 sum = base * .2;
+        for (int i = 0; i < 4; i++) {
+            vec3 way = normalize(vec3(sin(i * 1.7), cos(i * 2.3), 1.5) - vec3(uv, 0));
+            float glow = pow(max(dot(n, normalize(way + vec3(0, 0, 1))), 0), 32);
+            sum += base * max(dot(n, way), 0) * lit + glow * u.k.rgb;
+        }
+        o = vec4(sum, u.k.a);
+    }
+    """,
+    buffers=[Buffer(0, 96, "u", "vec4 k;")],
+    resources=[texture(0, 0), texture(1, 1), texture(2, 2), sampler(0, 3)],
+)
+
+blurred = Shader(
+    "fblur",
+    "frag",
+    """
+    layout(set=1, binding=0) uniform texture2D t;
+    layout(set=1, binding=1) uniform sampler s;
+    void main() {
+        vec2 step = 1.5 / vec2(textureSize(t, 0));
+        o = vec4(0);
+        for (int y = -1; y <= 1; y++)
+            for (int x = -1; x <= 1; x++)
+                o += textureLod(sampler2D(t, s), uv + vec2(x, y) * step, 0) / 9;
+    }
+    """,
+    resources=[texture(0, 0), sampler(0, 1)],
+)
+
 SHADERS = [
     vertex,
+    lit_scene,
+    blurred,
     plain_color,
     one_texture,
     constant_color,

@@ -19,6 +19,10 @@ INTERFACES = """
       <arg type="i" direction="in"/>
       <arg type="i" direction="out"/>
     </method>
+    <method name="UnregisterGame">
+      <arg type="i" direction="in"/>
+      <arg type="i" direction="out"/>
+    </method>
   </interface>
 </node>
 """

@@ -10,8 +10,8 @@ mod files;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod gl;
 mod graphics;
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-mod host;
+#[cfg(not(target_os = "macos"))]
+mod heat;
 mod json;
 mod launcher;
 mod library;
@@ -19,6 +19,8 @@ mod library;
 mod mac;
 mod net;
 mod order;
+#[cfg_attr(target_os = "freebsd", path = "power/freebsd.rs")]
+mod power;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod programs;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -26,6 +28,7 @@ mod sys;
 mod util;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod windows;
+mod words;
 
 use std::process::exit;
 
@@ -58,7 +61,7 @@ fn main() {
         launcher::run(&args);
     }
     match args.first().map(String::as_str) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         Some("--xylarblox-capabilities") => println!("xylarblox-yx-v1 microphone clipboard"),
         Some("--version") => println!("yx {} ({})", env!("CARGO_PKG_VERSION"), build_name()),
         Some("--licenses") => {
@@ -68,13 +71,13 @@ fn main() {
         }
         #[cfg(target_os = "macos")]
         Some("--bundle") if args.len() > 1 => launcher::write_bundle(args[1].as_ref()),
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        #[cfg(not(target_os = "macos"))]
         Some("--check") if args.len() > 1 => programs::list_missing(args[1].as_ref()),
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        #[cfg(not(target_os = "macos"))]
         Some(word) if !word.starts_with("--") => programs::run(&args),
         _ => {
             eprintln!("{USAGE}");
-            if cfg!(any(target_os = "linux", target_os = "freebsd")) {
+            if !cfg!(target_os = "macos") {
                 eprintln!("{USAGE_FOR_PROGRAMS}");
             }
             exit(2)

@@ -1,17 +1,24 @@
 mod art;
+mod auto;
 mod board;
 mod hardware;
+mod history;
 mod last;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod measure;
+mod picked;
 mod renew;
 mod report;
 mod roblox;
 mod settings;
 mod sha256;
+mod tips;
 mod tune;
+#[cfg(test)]
+mod typical;
 mod wall;
 mod window;
 mod zip;
@@ -21,8 +28,10 @@ use std::process::exit;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::words::translated;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use art::logo;
+pub use auto::least_percent;
 use board::{Act, Board, View, LOOKING, STARTING};
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use linux as system;
@@ -31,7 +40,12 @@ use macos as system;
 use renew::News;
 use roblox::Step;
 use settings::Start;
-use system::{check, hardware::print_card};
+use system::{
+    check,
+    hardware::{print_card, print_speed},
+};
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub use wall::letter;
 
 type Fallible<T> = Result<T, String>;
 
@@ -52,8 +66,8 @@ fn explain(error: &std::io::Error) -> String {
 }
 
 const CLEAR_LINE: &str = "\r\x1b[K";
-const WORDS: [&str; 7] = [
-    "launcher", "play", "update", "setup", "check", "card", "report",
+const WORDS: [&str; 8] = [
+    "launcher", "play", "update", "setup", "check", "card", "measure", "report",
 ];
 
 pub fn wanted(args: &[String]) -> bool {
@@ -77,9 +91,16 @@ pub fn run(args: &[String]) -> ! {
         }
     }
     match args.first().map(|arg| arg.as_str()) {
-        Some("check") => check::run(args.get(1).is_some_and(|arg| arg == "all")),
+        Some("check") => {
+            let tips = || Board::new(None).tips_without_measuring();
+            check::run(args.get(1).is_some_and(|arg| arg == "all"), tips)
+        }
         Some("card") => {
             print_card();
+            exit(0)
+        }
+        Some("measure") => {
+            print_speed();
             exit(0)
         }
         Some("update") if args.get(2).is_some_and(|arg| arg == "quietly") => renew::look_quietly(),
@@ -152,8 +173,8 @@ fn play(board: &'static Board) -> ! {
     let begun = Instant::now();
     loop {
         let patience = match board.look().0 {
-            View::Busy(text, None) if text == STARTING => Duration::from_secs(5),
-            View::Busy(text, None) if text == LOOKING => Duration::from_millis(1500),
+            View::Busy(text, None) if text == translated(STARTING) => Duration::from_secs(5),
+            View::Busy(text, None) if text == translated(LOOKING) => Duration::from_millis(1500),
             _ => break,
         };
         let left = patience.saturating_sub(begun.elapsed());
@@ -210,7 +231,7 @@ fn update(board: &Board) {
 }
 
 fn show_window(board: &'static Board) -> ! {
-    std::thread::spawn(|| board.read_hardware());
+    std::thread::spawn(|| board.measure(false));
     window::run(board);
     if let View::Failed(_) = board.look().0 {
         exit(1);

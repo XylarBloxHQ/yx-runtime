@@ -5,7 +5,6 @@ use crate::files::{data_dir, home, write_private};
 use crate::net::game::{self, Game};
 
 const NEWEST_LOGS: usize = 8;
-const LEAST_MINUTES: f64 = 1.0;
 
 fn universe_in(log: &str) -> Option<u64> {
     let line = log
@@ -32,6 +31,10 @@ fn newest_universe(logs: &Path) -> Option<u64> {
         .find_map(|log| universe_in(&String::from_utf8_lossy(&log)))
 }
 
+pub fn universe() -> Option<u64> {
+    newest_universe(&PathBuf::from(home()).join("Library/Logs/Roblox"))
+}
+
 fn note() -> PathBuf {
     data_dir().join("last-game")
 }
@@ -48,8 +51,7 @@ pub fn game() -> Option<Game> {
     let known = fs::read_to_string(note())
         .ok()
         .and_then(|text| read_note(&text));
-    let logs = PathBuf::from(home()).join("Library/Logs/Roblox");
-    let Some(universe) = newest_universe(&logs) else {
+    let Some(universe) = universe() else {
         return known.map(|(_, game)| game);
     };
     if let Some((_, game)) = known.filter(|(known, _)| *known == universe) {
@@ -63,37 +65,8 @@ pub fn game() -> Option<Game> {
     Some(game)
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Session {
-    pub minutes: f64,
-    pub pictures: f64,
-}
-
-fn session_in(log: &str) -> Option<Session> {
-    let (mut minutes, mut pictures) = (0.0, 0.0);
-    for line in log.lines() {
-        let part = || {
-            let (time, rest) = line.strip_prefix("yx: ")?.split_once(" minutes: ")?;
-            let (rate, _) = rest.split_once(" pictures a second")?;
-            Some((time.parse::<f64>().ok()?, rate.parse::<f64>().ok()?))
-        };
-        if let Some((time, rate)) = part() {
-            minutes += time;
-            pictures += time * rate;
-        }
-    }
-    (minutes >= LEAST_MINUTES).then(|| Session {
-        minutes,
-        pictures: pictures / minutes,
-    })
-}
-
 pub fn log_file() -> PathBuf {
     data_dir().join("logs/roblox.log")
-}
-
-pub fn session() -> Option<Session> {
-    session_in(&String::from_utf8_lossy(&fs::read(log_file()).ok()?))
 }
 
 #[cfg(test)]
@@ -124,15 +97,5 @@ mod tests {
         assert_eq!(read_note("5\n7\nA game\n"), Some((5, game)));
         assert_eq!(read_note("5\nx\n"), None);
         assert_eq!(read_note(""), None);
-    }
-
-    #[test]
-    fn the_last_session() {
-        let log = "yx: graphics\nyx: 5.0 minutes: 900 pictures a second, 1 in 100\nother\n\
-                   yx: 1.0 minutes: 300 pictures a second, 1 in 100\n";
-        let session = session_in(log).unwrap();
-        assert_eq!((session.minutes, session.pictures), (6.0, 800.0));
-        assert_eq!(session_in("yx: 0.5 minutes: 60 pictures a second"), None);
-        assert_eq!(session_in(""), None);
     }
 }

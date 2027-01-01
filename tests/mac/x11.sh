@@ -20,7 +20,9 @@ finish() {
 trap finish EXIT INT TERM
 
 compile_objc x11.m "$work/x11"
-cc -O1 -w x11_clip.c -o "$work/clip" -lX11
+packages=
+[ "$(uname)" != FreeBSD ] || packages="-I/usr/local/include -L/usr/local/lib"
+cc -O1 -w x11_clip.c -o "$work/clip" $packages -lX11
 
 export DESK=x11 FLOAT=1 DBUS_SESSION_BUS_ADDRESS="$NO_SESSION_BUS"
 start_screen

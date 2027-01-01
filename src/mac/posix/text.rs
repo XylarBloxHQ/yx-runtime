@@ -48,13 +48,6 @@ mod c {
         pub fn strerror(e: c_int) -> usize;
         pub fn setlocale(c: c_int, n: *const u8) -> usize;
         pub fn srandom(s: u32);
-
-        #[cfg_attr(target_os = "freebsd", link_name = "__stdinp")]
-        pub static stdin: usize;
-        #[cfg_attr(target_os = "freebsd", link_name = "__stdoutp")]
-        pub static stdout: usize;
-        #[cfg_attr(target_os = "freebsd", link_name = "__stderrp")]
-        pub static stderr: usize;
     }
 }
 
@@ -80,7 +73,7 @@ unsafe fn wrap(r: usize) -> usize {
 
 unsafe fn standard(i: usize) -> usize {
     static F: OnceLock<[usize; 3]> = OnceLock::new();
-    F.get_or_init(|| [wrap(c::stdin), wrap(c::stdout), wrap(c::stderr)])[i]
+    F.get_or_init(|| mac::host::standard_streams().map(|stream| wrap(stream)))[i]
 }
 
 unsafe fn drop_file(f: usize) {
@@ -567,7 +560,7 @@ crate::apis_c! {
     }
 
     fn strerror(e: c_int) -> usize {
-        c::strerror(mac::system::to_linux(e))
+        c::strerror(mac::system::from_mac(e))
     }
 
     fn srandomdev() {
@@ -642,7 +635,7 @@ crate::apis_c! {
             if matches!(cat, 0 | 2) {
                 let u = name.contains("UTF-8");
                 UTF8.store(u, Relaxed);
-                c::setlocale(0, if u { c"C.UTF-8" } else { c"C" }.as_ptr() as *const u8);
+                c::setlocale(mac::host::LANGUAGE_OF_LETTERS, if u { c"C.UTF-8" } else { c"C" }.as_ptr() as *const u8);
             }
         }
         let value = now[cat as usize];

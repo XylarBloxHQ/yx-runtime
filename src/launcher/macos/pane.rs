@@ -20,6 +20,8 @@ const DRAGGED: usize = 6;
 pub const KEY_PRESSED: usize = 10;
 const KEY_RELEASED: usize = 11;
 const OURS: usize = 15;
+const SCROLLED: usize = 22;
+const A_NOTCH: f64 = 20.0;
 const SHIFT: usize = 1 << 17;
 const COMMAND: usize = 1 << 20;
 
@@ -351,6 +353,11 @@ impl Pane {
                 }
                 std::mem::take(&mut self.inside).then_some(Input::Leave)
             }
+            SCROLLED => unsafe {
+                let precise = send!(event, "hasPreciseScrollingDeltas", () -> i8) != 0;
+                let by = send!(event, "scrollingDeltaY", () -> f64);
+                Some(Input::Wheel(-by * if precise { 1.0 } else { A_NOTCH }))
+            },
             KEY_PRESSED => unsafe {
                 let flags = send!(event, "modifierFlags", () -> usize);
                 let again = send!(event, "isARepeat", () -> i8) != 0;
