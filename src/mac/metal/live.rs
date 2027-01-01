@@ -20,6 +20,7 @@ struct Tally {
     waited: u32,
     steps: Vec<f32>,
     before: [Vec<f32>; BLOCKS_FOR_LOWS],
+    sorted_steps: Vec<f32>,
     turn: usize,
     numbers: Option<Numbers>,
     sharpness: Option<Sharpness>,
@@ -31,12 +32,14 @@ static TALLY: Mutex<Tally> = Mutex::new(Tally {
     waited: 0,
     steps: vec![],
     before: [const { vec![] }; BLOCKS_FOR_LOWS],
+    sorted_steps: vec![],
     turn: 0,
     numbers: None,
     sharpness: None,
 });
 
 static SHOWN: AtomicBool = AtomicBool::new(false);
+static ADAPTIVE: AtomicBool = AtomicBool::new(false);
 
 pub fn start() {
     let on = |name: &str| std::env::var(name).as_deref() == Ok("on");
@@ -45,7 +48,9 @@ pub fn start() {
         let lines = screen::all().iter().map(|(_, lines, ..)| *lines).max();
         let least = least_percent(lines.unwrap_or(0).max(0) as u32);
         let percent = screen::render_percent().max(least);
-        TALLY.lock().unwrap().sharpness = Some(Sharpness::new(goal(), percent, least));
+        let mut tally = TALLY.lock().unwrap();
+        tally.sharpness = Some(Sharpness::new(goal(), percent, least));
+        ADAPTIVE.store(true, Relaxed);
     }
 }
 
@@ -68,7 +73,11 @@ pub fn is_slower_than_the_screen() -> bool {
 }
 
 pub fn stay_sharp() {
-    TALLY.lock().unwrap().sharpness = None;
+    {
+        let mut tally = TALLY.lock().unwrap();
+        tally.sharpness = None;
+        ADAPTIVE.store(false, Relaxed);
+    }
     screen::change_render_percent(100);
 }
 
@@ -81,6 +90,9 @@ pub fn counts() -> bool {
 }
 
 pub fn add(step: f64, card: f64, waited: bool, aside: bool) {
+    if !counts() && !ADAPTIVE.load(Relaxed) {
+        return;
+    }
     let mut tally = TALLY.lock().unwrap();
     if !counts() && tally.sharpness.is_none() {
         return;
@@ -113,7 +125,8 @@ impl Tally {
     fn finish_block(&mut self) -> Numbers {
         let count = self.steps.len().max(1) as f64;
         let turn = self.turn % BLOCKS_FOR_LOWS;
-        self.before[turn] = std::mem::take(&mut self.steps);
+        std::mem::swap(&mut self.before[turn], &mut self.steps);
+        self.steps.clear();
         self.turn += 1;
         let numbers = Numbers {
             pictures: count / self.time,
@@ -126,8 +139,12 @@ impl Tally {
         numbers
     }
 
-    fn low(&self) -> f64 {
-        let mut steps: Vec<f32> = self.before.iter().flatten().copied().collect();
+    fn low(&mut self) -> f64 {
+        let steps = &mut self.sorted_steps;
+        steps.clear();
+        for block in &self.before {
+            steps.extend_from_slice(block);
+        }
         let place = steps.len() / 100;
         if steps.is_empty() {
             return 0.0;
@@ -340,6 +357,7 @@ mod tests {
             waited: 50,
             steps: [vec![0.01; 98], vec![0.05; 2]].concat(),
             before: Default::default(),
+            sorted_steps: vec![],
             turn: 0,
             numbers: None,
             sharpness: None,
@@ -349,5 +367,13 @@ mod tests {
         assert!((numbers.low - 20.0).abs() < 0.01, "{numbers:?}");
         assert!((numbers.card - 0.005).abs() < 1e-9);
         assert_eq!(numbers.card_was_slow, 0.5);
+
+        for _ in 0..BLOCKS_FOR_LOWS {
+            assert!(tally.steps.is_empty());
+            tally.steps.extend([0.01; 100]);
+            tally.time = 1.0;
+            tally.finish_block();
+        }
+        assert!((tally.numbers.unwrap().low - 100.0).abs() < 0.01);
     }
 }

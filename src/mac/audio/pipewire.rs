@@ -120,6 +120,9 @@ pub fn get() -> Option<&'static PipeWire> {
             c"sound events".as_ptr(),
             0
         );
+        if tl == 0 {
+            return None;
+        }
         let cx = c!(
             functions.context_new,
             (usize, usize, usize) -> usize,

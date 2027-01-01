@@ -1169,6 +1169,12 @@ fn run_here(args: &[String]) -> ! {
         ));
     }
     let path = program(Path::new(&args[0])).unwrap_or_else(|e| fail(e));
+    if path.file_name().is_some_and(|name| name == "RobloxPlayer")
+        && std::env::var("YX_METAL").as_deref() == Ok("0")
+        && std::env::var_os("mesa_glthread").is_none()
+    {
+        std::env::set_var("mesa_glthread", "true");
+    }
     crate::files::use_own_temporary();
     let language = std::env::var("YX_LANGUAGE").ok();
     words::choose(language.and_then(|code| Language::with_code(&code)));

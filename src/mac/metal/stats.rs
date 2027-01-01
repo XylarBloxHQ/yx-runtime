@@ -68,41 +68,47 @@ fn used() -> f64 {
 }
 
 pub fn picture_through_opengl(time: f64) {
-    TALLY.lock().unwrap().without_card = true;
-    picture(time, time, false);
+    let mut tally = TALLY.lock().unwrap();
+    tally.without_card = true;
+    tally.picture(time, time, false);
 }
 
 pub fn picture(start: f64, time: f64, waited: bool) {
-    let mut tally = TALLY.lock().unwrap();
-    if tally.last == 0.0 {
-        tally.start(time);
-        return;
-    }
-    let step = time - tally.last;
-    tally.last = time;
-    live::add(step, time - start, waited, ASIDE.load(Relaxed));
-    if ASIDE.load(Relaxed) {
-        tally.aside += step;
-        tally.cpu_before.get_or_insert_with(used);
-        return;
-    }
-    if tally.goes_on() && tally.pictures == 0 {
-        tally.start(time);
-        return;
-    }
-    tally.pictures += 1;
-    tally.card += time - start;
-    tally.waited += waited as u32;
-    let k = ((step / 0.00025).log2() * 8.0).clamp(0.0, 95.0);
-    tally.steps[k as usize] += 1;
-    if tally.watched() > every() {
-        tally.say();
-        tally.start(time);
-        WANTED.store(true, Release);
-    }
+    TALLY.lock().unwrap().picture(start, time, waited);
 }
 
 impl Tally {
+    fn picture(&mut self, start: f64, time: f64, waited: bool) {
+        if self.last == 0.0 {
+            self.start(time);
+            return;
+        }
+        let step = time - self.last;
+        let card = time - start;
+        let aside = ASIDE.load(Relaxed);
+        self.last = time;
+        live::add(step, card, waited, aside);
+        if aside {
+            self.aside += step;
+            self.cpu_before.get_or_insert_with(used);
+            return;
+        }
+        if self.goes_on() && self.pictures == 0 {
+            self.start(time);
+            return;
+        }
+        self.pictures += 1;
+        self.card += card;
+        self.waited += waited as u32;
+        let k = ((step / 0.00025).log2() * 8.0).clamp(0.0, 95.0);
+        self.steps[k as usize] += 1;
+        if self.watched() > every() {
+            self.say();
+            self.start(time);
+            WANTED.store(true, Release);
+        }
+    }
+
     fn start(&mut self, time: f64) {
         *self = Tally {
             process: std::process::id(),
