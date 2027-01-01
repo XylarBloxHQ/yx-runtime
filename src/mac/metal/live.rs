@@ -44,8 +44,8 @@ pub fn start() {
     if screen::sharpness_moves() {
         let lines = screen::all().iter().map(|(_, lines, ..)| *lines).max();
         let least = least_percent(lines.unwrap_or(0).max(0) as u32);
-        let percent = screen::render_percent().max(least);
-        TALLY.lock().unwrap().sharpness = Some(Sharpness::new(goal(), percent, least));
+        TALLY.lock().unwrap().sharpness = Some(Sharpness::new(goal(), 100, least));
+        screen::change_render_percent(100);
     }
 }
 

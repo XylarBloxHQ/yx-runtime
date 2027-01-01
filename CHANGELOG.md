@@ -1,5 +1,12 @@
 # Changes
 
+## 0.1.6 (31 December 2026)
+
+**Changed**
+
+- Auto render scale starts at the window's full size and lowers only when the game is slow, so the Roblox home screen and menus are not drawn at a reduced scale at the start.
+- Large memory pages are no longer turned on automatically for fast modes. They can still be turned on with `YX_LARGE_PAGES=on`.
+
 ## 0.1.5 (31 December 2026)
 
 **Fixed**

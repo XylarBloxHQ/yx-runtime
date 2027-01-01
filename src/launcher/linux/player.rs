@@ -191,7 +191,7 @@ fn variables(settings: &Settings, picked: &Picked) -> Vec<(&'static str, String)
         ("YX_MICROPHONE", settings.microphone.word().into()),
         ("YX_VR", on(settings.vr).into()),
         ("YX_FULL_POWER", full_power.into()),
-        ("YX_LARGE_PAGES", on(fast && picked.plenty_of_memory).into()),
+        ("YX_LARGE_PAGES", "off".into()),
         ("YX_BATTERY", battery.into()),
         ("YX_LANGUAGE", words::chosen().code().into()),
     ];
@@ -323,7 +323,7 @@ mod tests {
             ("YX_METAL", "1"),
             ("YX_SERVERS", "near"),
             ("YX_FPS", "unlimited"),
-            ("YX_LARGE_PAGES", "on"),
+            ("YX_LARGE_PAGES", "off"),
             ("YX_FULL_POWER", "on"),
             ("YX_BATTERY", "save"),
             ("YX_COUNTER", "off"),

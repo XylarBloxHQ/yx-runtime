@@ -51,11 +51,11 @@ fn typical() -> Vec<(Pc, [&'static str; 5])> {
                 ..DESKTOP
             },
             [
-                "Vulkan 10 at 100 % for 120 fps, textures 3, large pages",
+                "Vulkan 10 at 100 % for 120 fps, textures 3",
                 "Vulkan 10 at 100 % for 60 fps, textures 3",
                 "Vulkan 7 at 100 % for 90 fps, textures as Roblox likes",
-                "Vulkan 10 at 100 % for 240 fps, textures 2, large pages",
-                "Vulkan 1 at 100 % for 240 fps, textures 2, large pages",
+                "Vulkan 10 at 100 % for 240 fps, textures 2",
+                "Vulkan 1 at 100 % for 240 fps, textures 2",
             ],
         ),
         (
@@ -67,11 +67,11 @@ fn typical() -> Vec<(Pc, [&'static str; 5])> {
                 ..DESKTOP
             },
             [
-                "Vulkan 10 at 100 % for 120 fps, textures 3, large pages",
+                "Vulkan 10 at 100 % for 120 fps, textures 3",
                 "Vulkan 10 at 100 % for 60 fps, textures 3",
                 "Vulkan 7 at 100 % for 90 fps, textures as Roblox likes",
-                "Vulkan 8 at 100 % for 240 fps, textures 2, large pages",
-                "Vulkan 1 at 100 % for 240 fps, textures 2, large pages",
+                "Vulkan 8 at 100 % for 240 fps, textures 2",
+                "Vulkan 1 at 100 % for 240 fps, textures 2",
             ],
         ),
         (
@@ -82,11 +82,11 @@ fn typical() -> Vec<(Pc, [&'static str; 5])> {
                 ..DESKTOP
             },
             [
-                "Vulkan 4 at 75 % for 60 fps, textures as Roblox likes, large pages",
                 "Vulkan 4 at 75 % for 60 fps, textures as Roblox likes",
                 "Vulkan 4 at 75 % for 60 fps, textures as Roblox likes",
-                "Vulkan 10 at 75 % for 90 fps, textures 1, large pages",
-                "Vulkan 1 at 100 % for 90 fps, textures 1, large pages",
+                "Vulkan 4 at 75 % for 60 fps, textures as Roblox likes",
+                "Vulkan 10 at 75 % for 90 fps, textures 1",
+                "Vulkan 1 at 100 % for 90 fps, textures 1",
             ],
         ),
         (
@@ -99,11 +99,11 @@ fn typical() -> Vec<(Pc, [&'static str; 5])> {
                 ..DESKTOP
             },
             [
-                "Vulkan 10 at 100 % for 120 fps, textures 3, large pages",
+                "Vulkan 10 at 100 % for 120 fps, textures 3",
                 "Vulkan 10 at 100 % for 60 fps, textures 3",
                 "Vulkan 7 at 100 % for 90 fps, textures as Roblox likes",
-                "Vulkan 10 at 100 % for 144 fps, textures 2, large pages",
-                "Vulkan 1 at 100 % for 144 fps, textures 2, large pages",
+                "Vulkan 10 at 100 % for 144 fps, textures 2",
+                "Vulkan 1 at 100 % for 144 fps, textures 2",
             ],
         ),
         (
@@ -115,11 +115,11 @@ fn typical() -> Vec<(Pc, [&'static str; 5])> {
                 ..DESKTOP
             },
             [
-                "Vulkan 6 at 100 % for 120 fps, textures as Roblox likes, large pages",
+                "Vulkan 6 at 100 % for 120 fps, textures as Roblox likes",
                 "Vulkan 10 at 100 % for 60 fps, textures 3",
                 "Vulkan 7 at 100 % for 90 fps, textures as Roblox likes",
-                "Vulkan 10 at 100 % for 144 fps, textures 2, large pages",
-                "Vulkan 1 at 100 % for 144 fps, textures 2, large pages",
+                "Vulkan 10 at 100 % for 144 fps, textures 2",
+                "Vulkan 1 at 100 % for 144 fps, textures 2",
             ],
         ),
         (
@@ -131,11 +131,11 @@ fn typical() -> Vec<(Pc, [&'static str; 5])> {
                 ..DESKTOP
             },
             [
-                "Vulkan 10 at 100 % for 60 fps, textures as Roblox likes, large pages",
+                "Vulkan 10 at 100 % for 60 fps, textures as Roblox likes",
                 "Vulkan 10 at 100 % for 60 fps, textures as Roblox likes",
                 "Vulkan 7 at 100 % for 60 fps, textures as Roblox likes",
-                "Vulkan 10 at 100 % for 90 fps, textures 1, large pages",
-                "Vulkan 1 at 100 % for 90 fps, textures 1, large pages",
+                "Vulkan 10 at 100 % for 90 fps, textures 1",
+                "Vulkan 1 at 100 % for 90 fps, textures 1",
             ],
         ),
         (
@@ -200,11 +200,11 @@ fn typical() -> Vec<(Pc, [&'static str; 5])> {
                 ..LAPTOP
             },
             [
-                "Vulkan 10 at 75 % for 120 fps, textures 3, large pages",
+                "Vulkan 10 at 75 % for 120 fps, textures 3",
                 "Vulkan 10 at 100 % for 60 fps, textures 3",
                 "Vulkan 7 at 100 % for 90 fps, textures as Roblox likes",
-                "Vulkan 10 at 100 % for 165 fps, textures 2, large pages",
-                "Vulkan 1 at 100 % for 165 fps, textures 2, large pages",
+                "Vulkan 10 at 100 % for 165 fps, textures 2",
+                "Vulkan 1 at 100 % for 165 fps, textures 2",
             ],
         ),
         (
@@ -216,11 +216,11 @@ fn typical() -> Vec<(Pc, [&'static str; 5])> {
                 ..LAPTOP
             },
             [
-                "Vulkan 3 at 100 % for 60 fps, textures as Roblox likes, large pages",
                 "Vulkan 3 at 100 % for 60 fps, textures as Roblox likes",
                 "Vulkan 3 at 100 % for 60 fps, textures as Roblox likes",
-                "Vulkan 9 at 100 % for 90 fps, textures 0, large pages",
-                "Vulkan 1 at 100 % for 90 fps, textures 0, large pages",
+                "Vulkan 3 at 100 % for 60 fps, textures as Roblox likes",
+                "Vulkan 9 at 100 % for 90 fps, textures 0",
+                "Vulkan 1 at 100 % for 90 fps, textures 0",
             ],
         ),
         (
@@ -297,11 +297,11 @@ fn typical() -> Vec<(Pc, [&'static str; 5])> {
                 ..LAPTOP
             },
             [
-                "Vulkan 6 at 100 % for 60 fps, textures as Roblox likes, large pages",
                 "Vulkan 6 at 100 % for 60 fps, textures as Roblox likes",
                 "Vulkan 6 at 100 % for 60 fps, textures as Roblox likes",
-                "Vulkan 10 at 100 % for 90 fps, textures 0, large pages",
-                "Vulkan 1 at 100 % for 90 fps, textures 0, large pages",
+                "Vulkan 6 at 100 % for 60 fps, textures as Roblox likes",
+                "Vulkan 10 at 100 % for 90 fps, textures 0",
+                "Vulkan 1 at 100 % for 90 fps, textures 0",
             ],
         ),
         (
@@ -315,11 +315,11 @@ fn typical() -> Vec<(Pc, [&'static str; 5])> {
                 ..LAPTOP
             },
             [
-                "Vulkan 6 at 75 % for 120 fps, textures as Roblox likes, large pages",
+                "Vulkan 6 at 75 % for 120 fps, textures as Roblox likes",
                 "Vulkan 10 at 85 % for 60 fps, textures as Roblox likes",
                 "Vulkan 5 at 100 % for 90 fps, textures as Roblox likes",
-                "Vulkan 10 at 100 % for 120 fps, textures 0, large pages",
-                "Vulkan 1 at 100 % for 120 fps, textures 0, large pages",
+                "Vulkan 10 at 100 % for 120 fps, textures 0",
+                "Vulkan 1 at 100 % for 120 fps, textures 0",
             ],
         ),
     ]
@@ -372,13 +372,8 @@ fn what_yx_picks(pc: &Pc, mode: Mode, far_view: bool) -> String {
         Way::Vulkan => "Vulkan",
         Way::OpenGl => "OpenGL",
     };
-    let pages = if picked.plenty_of_memory && mode != Mode::Quality && mode != Mode::Balanced {
-        ", large pages"
-    } else {
-        ""
-    };
     format!(
-        "{way} {} at {} % for {:.0} fps, textures {}{pages}",
+        "{way} {} at {} % for {:.0} fps, textures {}",
         picked.level(),
         picked.percent(&settings),
         picked.goal(),

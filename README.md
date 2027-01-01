@@ -48,7 +48,12 @@ fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.s
 
 yx is not made or endorsed by Roblox.
 
-**Contents:** [What's new](#whats-new-in-015) · [Install](#install) · [What yx opens](#what-yx-opens) · [Modes and graphics](#modes-and-graphics) · [Too slow?](#too-slow) · [Laptops](#laptops) · [Pages inside Roblox](#pages-inside-roblox) · [Voice chat](#voice-chat) · [VR](#vr) · [Languages](#languages) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [What does not work](#what-does-not-work) · [Commands](#commands) · [Update and remove](#update-and-remove)
+**Contents:** [What's new](#whats-new-in-016) · [Install](#install) · [What yx opens](#what-yx-opens) · [Modes and graphics](#modes-and-graphics) · [Too slow?](#too-slow) · [Laptops](#laptops) · [Pages inside Roblox](#pages-inside-roblox) · [Voice chat](#voice-chat) · [VR](#vr) · [Languages](#languages) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [What does not work](#what-does-not-work) · [Commands](#commands) · [Update and remove](#update-and-remove)
+
+## What's new in 0.1.6
+
+- **The Roblox home screen stays sharp.** Auto render scale now starts at the window's full size and only goes down when the game is slow, so the home screen and menus are not drawn at a reduced scale at the start.
+- **Less memory overhead on large systems.** Large memory pages are no longer turned on automatically. To turn them on, set `YX_LARGE_PAGES=on`.
 
 ## What's new in 0.1.5
 
