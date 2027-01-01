@@ -68,7 +68,7 @@ macro_rules! choices {
 
 choices!(Start { Launcher = "launcher", Roblox = "roblox", Both = "both" });
 choices!(Graphics { Auto = "auto", Vulkan = "vulkan", OpenGl = "opengl" });
-choices!(Microphone { Ask = "ask", Yes = "yes", No = "no" });
+choices!(Microphone { No = "no", Yes = "yes" });
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings {
@@ -101,9 +101,13 @@ impl Settings {
     }
 
     pub fn load() -> Settings {
-        let mut settings =
-            Settings::read(&fs::read_to_string(Settings::file()).unwrap_or_default());
-        if settings.microphone == Microphone::Ask {
+        let text = fs::read_to_string(Settings::file()).unwrap_or_default();
+        let mut settings = Settings::read(&text);
+        let told = text.lines().any(|l| {
+            l.split_once('=')
+                .is_some_and(|(k, _)| k.trim() == "microphone")
+        });
+        if !told {
             let answer = fs::read_to_string(files::microphone_answer()).unwrap_or_default();
             settings.microphone = Microphone::read(answer.trim());
         }
@@ -194,7 +198,7 @@ impl Settings {
                 either(self.near_servers, "near", "any"),
             ),
             (
-                "ask, yes or no: whether Roblox may use the microphone for voice chat",
+                "yes or no: whether Roblox may use the microphone for voice chat",
                 "microphone",
                 self.microphone.word(),
             ),

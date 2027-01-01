@@ -49,6 +49,14 @@ int atoi(const char *);
 - (NSString *)title;
 @end
 
+@interface NSNotificationCenter : NSObject
++ (id)defaultCenter;
+- (id)addObserverForName:(NSString *)name
+                  object:(id)object
+                   queue:(id)queue
+              usingBlock:(void (^)(id))block;
+@end
+
 @interface AVCaptureDevice : NSObject
 + (NSInteger)authorizationStatusForMediaType:(NSString *)type;
 + (void)requestAccessForMediaType:(NSString *)type completionHandler:(void (^)(BOOL))then;
@@ -70,7 +78,7 @@ static Format heard, wanted = {48000, 'lpcm', 12, 2, 1, 2, 1, 16, 0};
 static void *converter, *recording, *playing;
 static float ring[ROOM];
 static volatile long put, taken;
-static volatile int blocks, answers, allowed;
+static volatile int blocks, answers, allowed, sheets;
 static long played;
 static i16 voice[ROOM];
 static long length;
@@ -219,13 +227,12 @@ static void look_for_devices(void) {
 
 static void next(void) {
     static long before;
-    const char *press = getenv("PRESS");
     convert();
     switch (step++) {
     case 0:
         look_for_devices();
         OK([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] ==
-           (press ? 0 : atoi(getenv("STATUS"))));
+           atoi(getenv("STATUS")));
         [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
                                  completionHandler:^(BOOL yes) {
                                      answers++;
@@ -236,13 +243,8 @@ static void next(void) {
         break;
     case 1:
         printf("before the answer: %d blocks, loudest %d\n", blocks, loudest(0));
-        if (press) {
-            OK(blocks > 50 && !answers && loudest(0) == 0);
-            OK(button("Allow") && button("Don't allow"));
-            if (getenv("SHOT"))
-                system(getenv("SHOT"));
-            [button(press) performClick:nil];
-        }
+        OK(!sheets && !button("Allow") && !button("Don't allow"));
+        OK([[[NSApplication sharedApplication] windows] count] == 1);
         later(0.5, ^{ next(); });
         break;
     case 2:
@@ -274,6 +276,12 @@ static void next(void) {
 int main(void) {
     NSApplication *app = [NSApplication sharedApplication];
     [app setActivationPolicy:0];
+    [[NSNotificationCenter defaultCenter] addObserverForName:@"NSWindowWillBeginSheetNotification"
+                                                      object:nil
+                                                       queue:nil
+                                                  usingBlock:^(id note) {
+                                                      sheets++;
+                                                  }];
     NSWindow *window = [[NSWindow alloc] initWithContentRect:R(0, 0, 900, 600)
                                                    styleMask:15
                                                      backing:2
