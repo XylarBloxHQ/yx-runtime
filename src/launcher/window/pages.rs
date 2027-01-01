@@ -498,6 +498,12 @@ fn game_switches(painter: &mut Painter, shown: &Shown) {
             settings.saves_battery,
         );
     }
+    painter.switch(
+        &say!("Use less memory"),
+        &say!("Lower textures and a smaller picture to use less RAM. The game may look simpler."),
+        Spot::Do(Act::LowMemory(!settings.low_memory)),
+        settings.low_memory,
+    );
 }
 
 fn online(painter: &mut Painter, shown: &Shown) {

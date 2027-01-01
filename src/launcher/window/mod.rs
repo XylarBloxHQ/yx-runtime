@@ -728,6 +728,7 @@ fn toggled(act: Act) -> Option<Act> {
         Act::SavesBattery(on) => Some(Act::SavesBattery(!on)),
         Act::OwnUpdates(on) => Some(Act::OwnUpdates(!on)),
         Act::Links(on) => Some(Act::Links(!on)),
+        Act::LowMemory(on) => Some(Act::LowMemory(!on)),
         _ => None,
     }
 }

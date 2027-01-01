@@ -162,8 +162,12 @@ pub fn launch(
 fn variables(settings: &Settings, picked: &Picked) -> Vec<(&'static str, String)> {
     let on = |value: bool| if value { "on" } else { "off" };
     let fast = matches!(settings.mode, Mode::Auto | Mode::Fps);
-    let percent = picked.percent(settings);
-    let moves = settings.sharpness.is_none() && picked.choice.is_some();
+    let percent = if settings.low_memory {
+        50
+    } else {
+        picked.percent(settings)
+    };
+    let moves = !settings.low_memory && settings.sharpness.is_none() && picked.choice.is_some();
     let (metal, scale) = match picked.way {
         Way::Vulkan => ("1", if moves { "auto," } else { "" }),
         Way::OpenGl => ("0", ""),
@@ -200,6 +204,9 @@ fn variables(settings: &Settings, picked: &Picked) -> Vec<(&'static str, String)
         if std::env::var_os("DRI_PRIME").is_none() {
             variables.extend(cards::variables_for_opengl());
         }
+    }
+    if settings.low_memory {
+        variables.push(("MALLOC_ARENA_MAX", "2".into()));
     }
     variables
 }

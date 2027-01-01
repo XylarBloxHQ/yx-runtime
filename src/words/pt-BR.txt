@@ -273,3 +273,5 @@ Agora: gráficos {} de 10, nitidez {} %, para {} fps.
 A placa de vídeo parou
 O driver dela desistiu e a imagem travou. Feche o Roblox e abra de novo.
 Agora: gráficos {} de 10, para {} fps.
+Use less memory
+Lower textures and a smaller picture to use less RAM. The game may look simpler.

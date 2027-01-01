@@ -48,7 +48,12 @@ fetch -qo - https://raw.githubusercontent.com/usbstarzz-ux/yx/main/install-bsd.s
 
 yx is not made or endorsed by Roblox.
 
-**Contents:** [What's new](#whats-new-in-016) · [Install](#install) · [What yx opens](#what-yx-opens) · [Modes and graphics](#modes-and-graphics) · [Too slow?](#too-slow) · [Laptops](#laptops) · [Pages inside Roblox](#pages-inside-roblox) · [Voice chat](#voice-chat) · [VR](#vr) · [Languages](#languages) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [What does not work](#what-does-not-work) · [Commands](#commands) · [Update and remove](#update-and-remove)
+**Contents:** [What's new](#whats-new-in-017) · [Install](#install) · [What yx opens](#what-yx-opens) · [Modes and graphics](#modes-and-graphics) · [Too slow?](#too-slow) · [Laptops](#laptops) · [Pages inside Roblox](#pages-inside-roblox) · [Voice chat](#voice-chat) · [VR](#vr) · [Languages](#languages) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [What does not work](#what-does-not-work) · [Commands](#commands) · [Update and remove](#update-and-remove)
+
+## What's new in 0.1.7
+
+- **Use less memory** in the Graphics tab. It turns on lower textures, graphics level 1, a 50% render size and `MALLOC_ARENA_MAX=2` for the game process.
+- Measured off-screen with real Roblox (place 18687417158): main process RSS was about 1.86–1.91 GB after load at default settings, and about 2.00–2.02 GB with aggressive low-memory env settings. 300–400 MB was not reached in that test.
 
 ## What's new in 0.1.6
 

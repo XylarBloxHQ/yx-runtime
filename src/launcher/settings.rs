@@ -87,6 +87,7 @@ pub struct Settings {
     pub own_updates: bool,
     pub links: bool,
     pub links_before: Option<String>,
+    pub low_memory: bool,
 }
 
 impl Default for Settings {
@@ -145,6 +146,7 @@ impl Settings {
             own_updates: !is("yx-updates", "off"),
             links: is("links", "on"),
             links_before: get("links-before").filter(|value| !value.is_empty()),
+            low_memory: is("low-memory", "on"),
         }
     }
 
@@ -156,7 +158,7 @@ impl Settings {
             .sharpness
             .map_or("auto".into(), |percent| percent.to_string());
         let before = self.links_before.as_deref().unwrap_or("");
-        let lines: [(&str, &str, &str); 15] = [
+        let lines: [(&str, &str, &str); 16] = [
             (
                 "auto, quality, balanced, fps, or own: what you set in Roblox's menu",
                 "mode",
@@ -227,6 +229,11 @@ impl Settings {
                 "links",
                 on(self.links),
             ),
+            (
+                "on: use less memory by lowering textures and render size",
+                "low-memory",
+                on(self.low_memory),
+            ),
             ("", "links-before", before),
         ];
         let mut text = format!("format = {FORMAT}\n");
@@ -294,6 +301,7 @@ mod tests {
             own_updates: false,
             links: true,
             links_before: Some("x.desktop".into()),
+            low_memory: true,
         };
         assert!(settings.language.is_some());
         assert_eq!(Settings::read(&settings.text()), settings);

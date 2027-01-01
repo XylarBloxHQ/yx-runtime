@@ -1,5 +1,15 @@
 # Changes
 
+## 0.1.7 (31 December 2026)
+
+**Added**
+
+- **Use less memory** in the Graphics tab. It uses lower textures, graphics level 1, a 50% render size, and `MALLOC_ARENA_MAX=2` for the game process.
+
+**Measured**
+
+- Off-screen real Roblox test (place 18687417158, 0.1.6 binary, `YX_METAL=1 YX_SCALE=100 YX_FPS=unlimited YX_LARGE_PAGES=off`): main process RSS about 1.86–1.91 GB after load. With aggressive low-memory env (`YX_SCALE=50 YX_FPS=30 YX_LARGE_PAGES=off MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=65536`): about 2.00–2.02 GB after load. 300–400 MB was not reached in this test.
+
 ## 0.1.6 (31 December 2026)
 
 **Changed**

@@ -273,3 +273,5 @@ Vulkan швидший, але йому потрібен новіший драй�
 Відеокарта зупинилася
 Її драйвер здався, і картинка завмерла. Закрий Roblox і запусти знову.
 Зараз: графіка {} з 10, ціль {} fps.
+Use less memory
+Lower textures and a smaller picture to use less RAM. The game may look simpler.

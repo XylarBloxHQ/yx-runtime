@@ -273,3 +273,5 @@ Roblox 正在使用 OpenGL
 顯示卡停止運作
 它的驅動程式沒有回應，畫面停住了。請關閉 Roblox 再重新開啟。
 現在：畫質 {} / 10，目標 {} fps。
+Use less memory
+Lower textures and a smaller picture to use less RAM. The game may look simpler.
