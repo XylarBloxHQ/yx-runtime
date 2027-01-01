@@ -52,14 +52,9 @@ unsafe fn held_data(object: Id) -> HeldData {
     }
 }
 
-unsafe fn make_data(bytes: &[u8]) -> Id {
-    msg!(
-        class("NSData"),
-        "dataWithBytes:length:",
-        (*const u8, usize) -> Id,
-        bytes.as_ptr(),
-        bytes.len()
-    )
+fn make_data(mut bytes: Vec<u8>) -> Id {
+    bytes.shrink_to_fit();
+    crate::mac::foundation::own(bytes)
 }
 
 unsafe fn make_url(s: &str) -> Id {
@@ -819,7 +814,7 @@ unsafe fn finish(object: Id, bad: Option<(isize, String)>) {
             } else if e != 0 {
                 0
             } else {
-                make_data(&data)
+                make_data(data)
             };
             call_block!(t.handler, (Id, Id, Id) -> (), x, response, e);
         } else {
@@ -1121,7 +1116,7 @@ unsafe fn deliver(object: Id) {
             (Id, Id, Id) -> (),
             t.session,
             object,
-            make_data(&bytes)
+            make_data(bytes)
         );
     }
     if net != 0 {

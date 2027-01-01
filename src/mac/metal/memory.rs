@@ -460,7 +460,7 @@ impl Pool {
         })
     }
 
-    unsafe fn free(&mut self, mut i: u32) {
+    unsafe fn free(&mut self, mut i: u32) -> Option<f64> {
         let mut piece = self.pieces[i as usize];
         USED.fetch_sub(piece.count as u64 * UNIT, Relaxed);
         if piece.next != NO && self.pieces[piece.next as usize].free {
@@ -490,13 +490,14 @@ impl Pool {
         self.pieces[i as usize] = piece;
         if piece.prev != NO || piece.next != NO {
             self.link(i);
-            return;
+            return None;
         }
 
         if matches!(self.kind, Kind::Host | Kind::Large) {
-            self.blocks[piece.block].as_mut().unwrap().empty_since = now();
+            let empty_since = now();
+            self.blocks[piece.block].as_mut().unwrap().empty_since = empty_since;
             self.link(i);
-            return;
+            return Some((empty_since + KEPT_EMPTY).ceil());
         }
 
         let block = self.blocks[piece.block].as_ref().unwrap();
@@ -507,9 +508,10 @@ impl Pool {
         };
         if !block.alone && !another() {
             self.link(i);
-            return;
+            return None;
         }
         self.take(i, piece.block).destroy();
+        None
     }
 
     fn take(&mut self, i: u32, block: usize) -> Block {
@@ -519,31 +521,35 @@ impl Pool {
         *block
     }
 
-    fn take_unused(&mut self, now: f64) -> Vec<Block> {
-        let unused: Vec<u32> = (0..self.pieces.len() as u32)
-            .filter(|i| {
-                let piece = &self.pieces[*i as usize];
-                piece.free
-                    && piece.prev == NO
-                    && piece.next == NO
-                    && self.blocks[piece.block]
-                        .as_ref()
-                        .is_some_and(|block| now - block.empty_since > KEPT_EMPTY)
-            })
-            .collect();
-        unused
-            .into_iter()
-            .map(|i| {
+    fn take_unused(&mut self, now: f64) -> (Vec<Block>, Option<f64>) {
+        let mut unused = Vec::new();
+        let mut next: Option<f64> = None;
+        for i in 0..self.pieces.len() as u32 {
+            let piece = self.pieces[i as usize];
+            if !piece.free || piece.prev != NO || piece.next != NO {
+                continue;
+            }
+            let Some(block) = &self.blocks[piece.block] else {
+                continue;
+            };
+            let expiry = (block.empty_since + KEPT_EMPTY).ceil();
+            if expiry <= now {
                 self.unlink(i);
-                self.take(i, self.pieces[i as usize].block)
-            })
-            .collect()
+                unused.push(self.take(i, piece.block));
+            } else {
+                next = Some(next.map_or(expiry, |at| at.min(expiry)));
+            }
+        }
+        (unused, next)
     }
 }
 
 pub unsafe fn give_back_unused(now: f64) {
     for kind in [Kind::Host, Kind::Large] {
-        let unused = gpu().pools[kind as usize].lock().unwrap().take_unused(now);
+        let (unused, next) = gpu().pools[kind as usize].lock().unwrap().take_unused(now);
+        if let Some(at) = next {
+            sync::reclaim_after(at);
+        }
         for block in unused {
             block.destroy();
         }
@@ -582,10 +588,13 @@ pub unsafe fn image(i: Handle, alone: bool) -> Option<Alloc> {
 
 pub unsafe fn free(alloc: Alloc) {
     if !alloc.block.is_null() {
-        gpu().pools[alloc.kind as usize]
+        let expiry = gpu().pools[alloc.kind as usize]
             .lock()
             .unwrap()
             .free(alloc.piece);
+        if let Some(at) = expiry {
+            sync::reclaim_after(at);
+        }
     }
 }
 
@@ -642,7 +651,7 @@ fn pieces() {
             live.push(a);
         } else {
             let a = live.swap_remove(rnd(live.len() as u64) as usize);
-            unsafe { p.free(a.piece) };
+            let _ = unsafe { p.free(a.piece) };
         }
         if rnd(500) == 0 {
             live.sort_by_key(|a| a.off);
@@ -652,7 +661,7 @@ fn pieces() {
         }
     }
     for a in live {
-        unsafe { p.free(a.piece) };
+        let _ = unsafe { p.free(a.piece) };
     }
     let f: Vec<_> = p
         .pieces
@@ -665,7 +674,19 @@ fn pieces() {
 
     p.total = 1 << 24;
     let emptied = p.blocks[0].as_ref().unwrap().empty_since;
-    assert!(p.take_unused(emptied + KEPT_EMPTY / 2.0).is_empty());
-    assert_eq!(p.take_unused(emptied + KEPT_EMPTY * 2.0).len(), 1);
+    let expiry = (emptied + KEPT_EMPTY).ceil();
+    let (unused, next) = p.take_unused(expiry - 1.0);
+    assert!(unused.is_empty());
+    assert_eq!(next, Some(expiry));
+
+    let reused = unsafe { p.alloc(UNIT, UNIT, !0, None) }.unwrap();
+    let (unused, next) = p.take_unused(expiry);
+    assert!(unused.is_empty());
+    assert_eq!(next, None);
+
+    let expiry = unsafe { p.free(reused.piece) }.unwrap();
+    let (unused, next) = p.take_unused(expiry);
+    assert_eq!(unused.len(), 1);
+    assert_eq!(next, None);
     assert!(p.blocks[0].is_none() && p.total == 0 && p.find(1, 1, !0).is_none());
 }

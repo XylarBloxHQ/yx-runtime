@@ -159,7 +159,6 @@ fn example() -> (Shown, State) {
     let shown = Shown {
         view: View::Ready,
         note: say!("Roblox {} is up to date.", "0.751"),
-        news: None,
         tips: tips(&settings, &facts, &picked, &state),
         settings,
         past: Past { game, games },
@@ -339,7 +338,6 @@ fn states_of_the_window() {
             "playing",
             Shown {
                 view: View::Playing,
-                news: Some(say!("yx {} is out.", "0.1.9")),
                 ..example()
             },
             Tab::Play,

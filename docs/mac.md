@@ -140,7 +140,7 @@ Build the test programs with `tests/mac/build.sh` (Windows ones: `tests/win/buil
 | `YX_TEST_INPUT=pipe` | reads mouse and keys from a file, on a Mac `YX_TEST_EVENTS` |
 | `YX_STILL=1` | keeps the launcher's picture still |
 | `YX_FROM=address` | takes updates of yx from another place |
-| `YX_READY_MADE=1` | while building: makes a yx that updates itself |
+| `YX_READY_MADE=1` | while building: allows the release binary to be replaced by an explicit `yx update` |
 
 - The test input `scale 75` changes the size of a running program's picture.
 - **The pictures of the README:** `YX_PICTURES=folder cargo test --release -- --ignored pictures_for_the_readme`, then `tests/release/pictures.py folder drawing docs`. They show the version from `Cargo.toml`, so draw them after changing it. Without the drawing, `tests/release/pictures.py folder - docs` makes only those of the launcher. The drawing for the cover is not part of the source. `docs/preview.png` is what chats show for a link to the project. GitHub takes it only by hand: Settings, Social preview, Edit.

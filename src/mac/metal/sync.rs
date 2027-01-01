@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::time::Duration;
 
 use super::encode::Cmd;
 use super::format::{Format, COLOR};
@@ -231,6 +232,7 @@ pub struct Rec {
 unsafe impl Send for Rec {}
 
 const CHUNK: u64 = 256 << 10;
+const KEPT_COMPLETIONS: usize = 64;
 pub const QUERIES: u32 = 256;
 
 static RECS: Mutex<Vec<Box<Rec>>> = Mutex::new(vec![]);
@@ -1160,24 +1162,37 @@ impl State {
 
     unsafe fn flush(&mut self) {
         if !self.batches.is_empty() {
-            let i: Vec<_> = self
-                .batches
-                .iter()
-                .map(|b| vk::SubmitInfo2 {
-                    wait_count: (b[1] - b[0]) as u32,
-                    waits: self.waits.as_ptr().add(b[0]),
-                    count: (b[3] - b[2]) as u32,
-                    buffers: self.cbs.as_ptr().add(b[2]),
-                    signal_count: (b[5] - b[4]) as u32,
-                    signals: self.signals.as_ptr().add(b[4]),
-                    ..Default::default()
-                })
-                .collect();
+            let submit_info = |b: &[usize; 6]| vk::SubmitInfo2 {
+                wait_count: (b[1] - b[0]) as u32,
+                waits: self.waits.as_ptr().add(b[0]),
+                count: (b[3] - b[2]) as u32,
+                buffers: self.cbs.as_ptr().add(b[2]),
+                signal_count: (b[5] - b[4]) as u32,
+                signals: self.signals.as_ptr().add(b[4]),
+                ..Default::default()
+            };
+            let single;
+            let multiple;
+            let submissions = match self.batches.as_slice() {
+                [batch] => {
+                    single = submit_info(batch);
+                    std::slice::from_ref(&single)
+                }
+                batches => {
+                    multiple = batches.iter().map(submit_info).collect::<Vec<_>>();
+                    &multiple
+                }
+            };
             let error = if self.lost {
                 -4
             } else {
                 let _turn = vr::queue();
-                vk::QueueSubmit2(gpu().queue, i.len() as u32, i.as_ptr(), 0)
+                vk::QueueSubmit2(
+                    gpu().queue,
+                    submissions.len() as u32,
+                    submissions.as_ptr(),
+                    0,
+                )
             };
             vr::submitted();
             if error != 0 && !self.lost {
@@ -1206,21 +1221,22 @@ impl State {
             self.cbs.clear();
             self.signals.clear();
         }
-        let done = std::mem::take(&mut self.done);
-        for (_, d) in &done {
+        for (_, d) in &self.done {
             if let Done::Cmd(c) = d {
                 (*data_of::<Cmd>(*c)).scheduled(*c);
             }
         }
-        if !done.is_empty() {
-            finish(done);
+        if !self.done.is_empty() {
+            finish(&mut self.done);
+            self.done.shrink_to(KEPT_COMPLETIONS);
         }
-        for (object, at, after) in std::mem::take(&mut self.shown) {
+        for (object, at, after) in self.shown.drain(..) {
             if !self.lost {
                 layer::show(object, at, after);
             }
             objc_release(object);
         }
+        self.shown.shrink_to(KEPT_COMPLETIONS);
     }
 }
 
@@ -1351,35 +1367,80 @@ enum Done {
 
 unsafe impl Send for Done {}
 
-static DONE: (Mutex<(VecDeque<(u64, Done)>, bool)>, Condvar) =
-    (Mutex::new((VecDeque::new(), false)), Condvar::new());
+struct Completions {
+    queue: VecDeque<(u64, Done)>,
+    running: bool,
+    reclaim_at: Option<f64>,
+}
 
-fn finish(d: Vec<(u64, Done)>) {
-    let mut s = DONE.0.lock().unwrap();
-    s.0.extend(d);
-    if !s.1 {
-        s.1 = true;
-        thread("Metal done", || unsafe { done_loop() });
+impl Completions {
+    fn wake(&mut self) {
+        if !self.running {
+            self.running = true;
+            thread("Metal done", || unsafe { done_loop() });
+        }
+        DONE.1.notify_one();
     }
-    DONE.1.notify_one();
+}
+
+static DONE: (Mutex<Completions>, Condvar) = (
+    Mutex::new(Completions {
+        queue: VecDeque::new(),
+        running: false,
+        reclaim_at: None,
+    }),
+    Condvar::new(),
+);
+
+fn finish(done: &mut Vec<(u64, Done)>) {
+    let mut s = DONE.0.lock().unwrap();
+    s.queue.extend(done.drain(..));
+    s.wake();
+}
+
+pub(super) fn reclaim_after(at: f64) {
+    let mut state = DONE.0.lock().unwrap();
+    if state.reclaim_at.is_none_or(|old| at < old) {
+        state.reclaim_at = Some(at);
+        state.wake();
+    }
+}
+
+unsafe fn next_completion() -> (u64, Done) {
+    let mut state = DONE.0.lock().unwrap();
+    loop {
+        let reclaim = state
+            .reclaim_at
+            .map(|at| (at, crate::mac::appkit::ui::now()));
+        if let Some((_, now)) = reclaim.filter(|(at, now)| at <= now) {
+            state.reclaim_at = None;
+            drop(state);
+            memory::give_back_unused(now);
+            state = DONE.0.lock().unwrap();
+            continue;
+        }
+        if let Some(done) = state.queue.pop_front() {
+            return done;
+        }
+        state = match reclaim {
+            Some((at, now)) => {
+                DONE.1
+                    .wait_timeout(state, Duration::from_secs_f64(at - now))
+                    .unwrap()
+                    .0
+            }
+            None => DONE.1.wait(state).unwrap(),
+        };
+    }
 }
 
 unsafe fn done_loop() {
     let g = gpu();
-    let sem = TIMELINE.load(Acquire);
     let mut reached = 0;
-    let mut tidied = 0.0;
     loop {
-        let (value, done) = {
-            let mut s = DONE.0.lock().unwrap();
-            loop {
-                if let Some(x) = s.0.pop_front() {
-                    break x;
-                }
-                s = DONE.1.wait(s).unwrap();
-            }
-        };
+        let (value, done) = next_completion();
         if value > reached && !LOST.load(Acquire) {
+            let sem = TIMELINE.load(Acquire);
             let error = vk::WaitSemaphores(
                 g.dev,
                 &vk::SemaphoreWaitInfo {
@@ -1398,10 +1459,6 @@ unsafe fn done_loop() {
             }
         }
         let now = crate::mac::appkit::ui::now();
-        if now - tidied > 1.0 {
-            tidied = now;
-            memory::give_back_unused(now);
-        }
         match done {
             Done::Cmd(c) => {
                 let n = (*data_of::<Cmd>(c)).pace;

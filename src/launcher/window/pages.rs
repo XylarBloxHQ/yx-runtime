@@ -16,7 +16,6 @@ const ON_MACOS: bool = cfg!(target_os = "macos");
 pub struct Shown {
     pub view: View,
     pub note: String,
-    pub news: Option<String>,
     pub settings: Settings,
     pub past: Past,
     pub hardware: Option<Hardware>,
@@ -35,7 +34,6 @@ impl Shown {
         Shown {
             view,
             note,
-            news: board.news(),
             settings: board.settings(),
             past: board.past(),
             hardware: board.hardware().cloned(),
@@ -128,10 +126,7 @@ fn play(painter: &mut Painter, shown: &Shown) {
         View::Failed(reason) => (reason.as_str(), TEXT),
         _ => (shown.note.as_str(), SOFT),
     };
-    let mut lines = painter.pen.wrapped(13.0, text, TEXT_WIDTH);
-    if let Some(news) = &shown.news {
-        lines.extend(painter.pen.wrapped(13.0, news, TEXT_WIDTH));
-    }
+    let lines = painter.pen.wrapped(13.0, text, TEXT_WIDTH);
     y -= 6.0;
     for line in lines.iter().take(5) {
         painter.pen.text(x, y, 0.0, 13.0, false, line, color);
@@ -633,14 +628,6 @@ fn system_page(painter: &mut Painter, shown: &Shown) {
         &say!("Language"),
         &say!("The language of yx. Roblox itself follows your system and your account."),
         &languages,
-    );
-    painter.switch(
-        &say!("Keep yx up to date"),
-        &say!(
-            "yx looks for its own new versions and takes them over. Roblox is always kept fresh."
-        ),
-        Spot::Do(Act::OwnUpdates(!settings.own_updates)),
-        settings.own_updates,
     );
     painter.section(&say!("About"));
     painter.facts(&[

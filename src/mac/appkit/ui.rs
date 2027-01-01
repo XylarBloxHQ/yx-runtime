@@ -685,12 +685,19 @@ unsafe fn on_surface(key: usize, _: usize, op: u32, a: &[u64; 20]) {
 
 unsafe fn on_buffer(id: usize, p: usize, _: u32, _: &[u64; 20]) {
     with(|ui| {
-        if let Some(buffer) = ui.win(id).and_then(|w| {
-            w.buffers
-                .iter_mut()
-                .chain(w.parts.iter_mut().flat_map(|p| p.buffers.iter_mut()))
-                .find(|b| b.id == p)
-        }) {
+        let Some(w) = ui.win(id) else { return };
+        if let Some(i) = w.buffers.iter().position(|b| b.id == p) {
+            if w.taken() {
+                w.buffers.swap_remove(i);
+            } else {
+                w.buffers[i].busy = false;
+            }
+        } else if let Some(buffer) = w
+            .parts
+            .iter_mut()
+            .flat_map(|p| p.buffers.iter_mut())
+            .find(|b| b.id == p)
+        {
             buffer.busy = false;
         }
     })
@@ -879,6 +886,7 @@ impl Ui {
             if let Some(desk) = x11::on() {
                 desk.taken(area.surface);
             }
+            w.buffers.retain(|b| b.busy);
             w.content = wl::make(
                 content,
                 wp_content_type_manager_v1::Request::get_surface_content_type as u32,
@@ -1539,7 +1547,7 @@ unsafe fn on_pointer(_: usize, _: usize, op: u32, a: &[u64; 20]) {
     });
 }
 
-unsafe fn on_relative(_: usize, _: usize, _: u32, a: &[u64; 20]) {
+unsafe fn on_relative(_: usize, proxy: usize, _: u32, a: &[u64; 20]) {
     let us = a[0] << 32 | a[1] & 0xffff_ffff;
     let n = now();
     let time = us as f64 / 1e6;
@@ -1551,14 +1559,18 @@ unsafe fn on_relative(_: usize, _: usize, _: u32, a: &[u64; 20]) {
         time
     };
     with(|ui| {
-        if ui.mouse.locked {
+        if ui.mouse.locked && ui.mouse.rel == proxy {
             ui.relative(fixed(a[4]), fixed(a[5]), t);
         }
     })
 }
 
-unsafe fn on_lock(_: usize, _: usize, op: u32, _: &[u64; 20]) {
-    with(|u| u.mouse.locked = op == zwp_locked_pointer_v1::Event::locked as u32)
+unsafe fn on_lock(_: usize, proxy: usize, op: u32, _: &[u64; 20]) {
+    with(|ui| {
+        if ui.mouse.lock == proxy {
+            ui.mouse.locked = op == zwp_locked_pointer_v1::Event::locked as u32;
+        }
+    });
 }
 
 impl Ui {
@@ -1594,6 +1606,9 @@ impl Ui {
     }
 
     pub fn enter(&mut self, win: usize, x: f64, y: f64, time: f64) {
+        if self.mouse.rel != 0 && self.mouse.over != win {
+            self.unlock();
+        }
         let mouse = &mut self.mouse;
         mouse.over = win;
         mouse.real = (x, y);
@@ -1833,6 +1848,9 @@ impl Ui {
             on_relative,
             0,
         );
+        if mouse.rel == 0 {
+            return;
+        }
         mouse.lock = wl::listen(
             wl::make(
                 self.globals.constraints,
@@ -1849,6 +1867,10 @@ impl Ui {
             on_lock,
             0,
         );
+        if mouse.lock == 0 {
+            wl::destroy(mouse.rel, 0);
+            mouse.rel = 0;
+        }
     }
 
     fn unlock(&mut self) {
@@ -2072,6 +2094,9 @@ unsafe fn on_keyboard(_: usize, _: usize, op: u32, a: &[u64; 20]) {
 
 impl Ui {
     pub fn enter_keyboard(&mut self, k: usize, held: &[u32]) {
+        if self.mouse.rel != 0 && self.focus != k {
+            self.unlock();
+        }
         self.focus = k;
         self.keys.held(held);
         self.update_lock();

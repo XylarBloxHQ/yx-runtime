@@ -103,7 +103,7 @@ pub fn run(args: &[String]) -> ! {
             print_speed();
             exit(0)
         }
-        Some("update") if args.get(2).is_some_and(|arg| arg == "quietly") => renew::look_quietly(),
+        Some("update") if args.get(2).is_some_and(|arg| arg == "quietly") => exit(0),
         _ => {}
     }
     let link = args.iter().find(|arg| is_link(arg)).cloned();
@@ -120,7 +120,8 @@ pub fn run(args: &[String]) -> ! {
             exit(!yx_works as i32)
         }
         Some("report") => report::run(board),
-        Some(_) => play(board),
+        Some("play") => play(board, true),
+        Some(_) => play(board, false),
     }
 }
 
@@ -128,33 +129,21 @@ fn open(board: &'static Board) -> ! {
     match board.settings().start {
         Start::Launcher => open_launcher(board, false),
         Start::Both => open_launcher(board, board.installed()),
-        Start::Roblox => {
-            board.settle_in();
-            play(board)
-        }
+        Start::Roblox => play(board, false),
     }
 }
 
 fn open_launcher(board: &'static Board, with_roblox: bool) -> ! {
     board.may_stay();
     if with_roblox {
-        board.act(Act::Play);
+        board.play_installed();
     }
-    std::thread::spawn(move || {
-        board.settle_in();
-        if !with_roblox {
-            board.keep_up_to_date();
-        }
-    });
-    std::thread::spawn(|| {
-        board.look_back();
-        board.renew();
-    });
+    std::thread::spawn(|| board.look_back());
     show_window(board)
 }
 
 fn update_yx() -> bool {
-    match renew::look(true) {
+    match renew::update() {
         Ok(None) => println!("yx {} is up to date.", env!("CARGO_PKG_VERSION")),
         Ok(Some(News::Renewed(version))) => println!("yx {version} is installed."),
         Ok(Some(News::Elsewhere(version))) => {
@@ -168,8 +157,14 @@ fn update_yx() -> bool {
     true
 }
 
-fn play(board: &'static Board) -> ! {
-    board.act(Act::Play);
+fn play(board: &'static Board, install_if_needed: bool) -> ! {
+    if install_if_needed {
+        board.act(Act::Play);
+    } else if board.installed() {
+        board.play_installed();
+    } else {
+        open_launcher(board, false);
+    }
     let begun = Instant::now();
     loop {
         let patience = match board.look().0 {

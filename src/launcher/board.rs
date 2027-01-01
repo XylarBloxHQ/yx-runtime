@@ -5,14 +5,13 @@ use std::path::PathBuf;
 use std::process::exit;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::hardware::Hardware;
 use super::history::{self, Session};
 use super::last;
 use super::measure::{self, Speed};
 use super::picked::{Facts, Picked, Reason, Way};
-use super::renew::{self, News};
 use super::roblox::{latest, megabytes, Place, Server, Step};
 use super::settings::{roblox_files, Graphics, Microphone, Rate, Settings, Start};
 use super::system::{self, desk, player};
@@ -52,7 +51,6 @@ pub enum Act {
     Vr(bool),
     Start(Start),
     Language(Option<Language>),
-    OwnUpdates(bool),
     Links(bool),
 }
 
@@ -70,12 +68,9 @@ pub struct Board {
     measuring: Mutex<()>,
     changed: AtomicBool,
     stuck: AtomicBool,
-    pressed: AtomicBool,
     may_stay: AtomicBool,
     beside: AtomicBool,
-    checked: Mutex<Option<Instant>>,
     past: Mutex<Past>,
-    news: Mutex<Option<String>>,
     ring: PipeWriter,
     pub bell: PipeReader,
     link: Mutex<Option<String>>,
@@ -100,12 +95,9 @@ impl Board {
             measuring: Mutex::new(()),
             changed: AtomicBool::new(false),
             stuck: AtomicBool::new(false),
-            pressed: AtomicBool::new(false),
             may_stay: AtomicBool::new(false),
             beside: AtomicBool::new(false),
-            checked: Mutex::new(None),
             past: Mutex::new(Past::default()),
-            news: Mutex::new(None),
             ring,
             bell,
             link: Mutex::new(link),
@@ -123,10 +115,6 @@ impl Board {
 
     pub fn past(&self) -> Past {
         self.past.lock().unwrap().clone()
-    }
-
-    pub fn news(&self) -> Option<String> {
-        self.news.lock().unwrap().clone()
     }
 
     pub fn may_stay(&self) {
@@ -158,20 +146,6 @@ impl Board {
             settings: roblox_files().join("GlobalBasicSettings_13.xml"),
             app: self.place.app(),
             notes: data_dir().join("tuning"),
-        }
-    }
-
-    pub fn renew(&self) {
-        if !self.settings().own_updates {
-            return;
-        }
-        let news = renew::look_in_a_process_of_its_own().map(|news| match news {
-            News::Renewed(version) => say!("yx {} is here and starts next time.", version),
-            News::Elsewhere(version) => say!("yx {} is out.", version),
-        });
-        if news.is_some() {
-            *self.news.lock().unwrap() = news;
-            self.ring();
         }
     }
 
@@ -319,21 +293,20 @@ impl Board {
         self.ring();
     }
 
-    fn begin(&'static self) {
-        self.pressed.store(true, Release);
-        self.show_busy(LOOKING);
+    pub fn play_installed(&'static self) {
+        if self.installed() {
+            self.begin(false);
+        }
+    }
+
+    fn begin(&'static self, install_if_needed: bool) {
+        self.show_busy(if install_if_needed { LOOKING } else { STARTING });
         std::thread::spawn(|| self.measure(false));
-        std::thread::spawn(|| match self.play() {
+        std::thread::spawn(move || match self.play(install_if_needed) {
             Ok(()) if self.stays() => self.stay_beside(),
-            Ok(()) => {
-                if self.settings().own_updates {
-                    renew::leave_a_process_looking();
-                }
-                exit(0)
-            }
+            Ok(()) => exit(0),
             Err(reason) => {
                 eprintln!("yx: {reason}");
-                self.pressed.store(false, Release);
                 self.show(View::Failed(reason));
             }
         });
@@ -341,7 +314,6 @@ impl Board {
 
     fn stay_beside(&self) {
         *self.link.lock().unwrap() = None;
-        self.pressed.store(false, Release);
         self.show(View::Playing);
         if self.beside.swap(true, AcqRel) {
             return;
@@ -358,17 +330,17 @@ impl Board {
     pub fn follow(&'static self, link: String) {
         if !matches!(self.look().0, View::Busy(..)) {
             *self.link.lock().unwrap() = Some(link);
-            self.begin();
+            self.play_installed();
         }
     }
 
     pub fn act(&'static self, act: Act) {
         match act {
-            Act::Play => self.begin(),
+            Act::Play => self.begin(true),
             Act::LastGame => {
                 if let Some(game) = self.past().game {
                     *self.link.lock().unwrap() = Some(game.link());
-                    self.begin();
+                    self.begin(true);
                 }
             }
             Act::Mode(mode) => {
@@ -420,106 +392,40 @@ impl Board {
                 words::choose(language);
                 self.change(|settings| settings.language = language);
             }
-            Act::OwnUpdates(on) => self.change(|settings| settings.own_updates = on),
             Act::Links(on) => self.take_links(on),
-        }
-    }
-
-    pub fn settle_in(&self) {
-        let write_entry = |links| {
-            if let Err(error) = desk::menu(links) {
-                eprintln!("yx: the menu entry could not be written: {error}");
-            }
-        };
-        if Settings::file().exists() {
-            if desk::in_menu() {
-                write_entry(self.settings().links);
-            }
-        } else if desk::links_go_to().is_none() || desk::links_are_ours() {
-            self.take_links(true);
-        } else {
-            write_entry(false);
-            self.change(|_| {});
         }
     }
 
     pub fn setup(&self) -> Fallible<bool> {
         let settings = self.settings();
         let links = settings.links || desk::links_go_to().is_none();
-        desk::take_links(links, settings.links_before.as_deref())
-            .map_err(|error| error.to_string())?;
-        self.change(|settings| settings.links = links);
+        if links {
+            self.write_links(true)?;
+        } else {
+            desk::menu(false).map_err(|error| error.to_string())?;
+            self.change(|settings| settings.links = false);
+        }
         Ok(links)
     }
 
     fn take_links(&self, on: bool) {
+        if let Err(error) = self.write_links(on) {
+            self.note(say!("The desktop's settings cannot be changed: {}", error));
+        }
+    }
+
+    fn write_links(&self, on: bool) -> Fallible<()> {
         let now = desk::links_go_to();
         let mut before = self.settings().links_before;
         if on && !desk::links_are_ours() {
             before = now;
         }
-        match desk::take_links(on, before.as_deref()) {
-            Ok(()) => self.change(|settings| {
-                settings.links = on;
-                settings.links_before = before.filter(|_| on);
-            }),
-            Err(error) => {
-                self.note(say!("The desktop's settings cannot be changed: {}", error));
-            }
-        }
-    }
-
-    pub fn keep_up_to_date(&self) {
-        let Some(version) = self.version() else {
-            return;
-        };
-        let Ok(newest) = latest(&Server::official(), 15.0) else {
-            return;
-        };
-        if self.place.has(&newest) {
-            *self.checked.lock().unwrap() = Some(Instant::now());
-            return self.note(say!("Roblox {} is up to date.", version));
-        }
-        let _lock = player::start_lock();
-        if self.running() {
-            return self.note(say!("An update is ready. It comes with the next start."));
-        }
-        match self.place.install(&newest, &|step| self.step_behind(step)) {
-            Ok(()) => {
-                *self.checked.lock().unwrap() = Some(Instant::now());
-                self.note(say!("Updated to Roblox {}.", newest.version));
-            }
-            Err(error) => {
-                eprintln!("yx: the update did not work: {error}");
-                self.note(say!("The update did not work. Play tries it again."));
-            }
-        }
-    }
-
-    fn just_checked(&self) -> bool {
-        const FRESH: Duration = Duration::from_secs(600);
-        let checked = self.checked.lock().unwrap();
-        checked.is_some_and(|checked| checked.elapsed() < FRESH)
-    }
-
-    fn step_behind(&self, step: Step) {
-        if self.pressed.load(Acquire) {
-            return self.step(step);
-        }
-        self.note(match step {
-            Step::Loading(_, 0) => say!("Updating Roblox"),
-            Step::Loading(done, total) => say!(
-                "Updating Roblox: {} of {} MB",
-                megabytes(done),
-                megabytes(total)
-            ),
-            Step::Unpacking(done, total) => {
-                say!(
-                    "Updating Roblox: unpacking, {} %",
-                    done * 100 / total.max(1)
-                )
-            }
+        desk::take_links(on, before.as_deref()).map_err(|error| error.to_string())?;
+        self.change(|settings| {
+            settings.links = on;
+            settings.links_before = before.filter(|_| on);
         });
+        Ok(())
     }
 
     pub fn update(&self, tell: &(dyn Fn(Step) + Sync)) -> Fallible<()> {
@@ -544,7 +450,7 @@ impl Board {
         });
     }
 
-    fn play(&self) -> Fallible<()> {
+    fn play(&self, install_if_needed: bool) -> Fallible<()> {
         if self.stuck.swap(false, AcqRel) {
             self.end()?;
         }
@@ -552,11 +458,11 @@ impl Board {
             return Ok(());
         }
 
-        let installed = self.installed();
-        if installed && self.just_checked() {
+        if !install_if_needed {
             self.show_busy(STARTING);
             return self.start();
         }
+        let installed = self.installed();
         self.show_busy(LOOKING);
         match latest(&Server::official(), if installed { 4.0 } else { 15.0 }) {
             Ok(newest) => {

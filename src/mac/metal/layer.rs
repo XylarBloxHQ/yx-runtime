@@ -753,14 +753,22 @@ unsafe fn needs_a_last_step(picture: &Picture) -> bool {
 
 pub unsafe fn finish(command: Id) {
     let presents = &(*data_of::<encode::Cmd>(command)).presents;
-    let drawables: Vec<Id> = presents.iter().map(|present| present.0).collect();
-    for drawable in drawables {
-        let picture = &*pic(drawable);
-        if picture.before != 0 {
-            finish::enlarge(command, picture.before, picture.tex);
-        }
-        finish::write(command, picture.tex);
+    if !presents
+        .iter()
+        .any(|&(drawable, _, _)| needs_a_last_step(&*pic(drawable)))
+    {
+        return;
     }
+    let drawables: Vec<Id> = presents.iter().map(|present| present.0).collect();
+    pooled(|| {
+        for drawable in drawables {
+            let picture = &*pic(drawable);
+            if picture.before != 0 {
+                finish::enlarge(command, picture.before, picture.tex);
+            }
+            finish::write(command, picture.tex);
+        }
+    });
 }
 
 unsafe fn present(drawable: Id, at: f64, after: f64) {

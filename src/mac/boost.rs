@@ -90,7 +90,20 @@ fn says(name: &str, word: &str) -> bool {
 
 pub fn large_pages() -> bool {
     static WANTED: OnceLock<bool> = OnceLock::new();
-    *WANTED.get_or_init(|| says("YX_BOOST", "1") || says("YX_LARGE_PAGES", "on"))
+    *WANTED.get_or_init(|| {
+        wants_large_pages(
+            std::env::var("YX_LARGE_PAGES").ok().as_deref(),
+            says("YX_BOOST", "1"),
+        )
+    })
+}
+
+fn wants_large_pages(setting: Option<&str>, boost: bool) -> bool {
+    match setting {
+        Some("on") => true,
+        Some("off") => false,
+        _ => boost,
+    }
 }
 
 fn full_power_wanted() -> bool {
@@ -170,6 +183,17 @@ pub fn start() {
             heat.look();
         }
     });
+}
+
+#[cfg(test)]
+#[test]
+fn large_pages_can_be_switched_off_independently_of_full_power() {
+    for boost in [false, true] {
+        assert_eq!(wants_large_pages(None, boost), boost);
+        assert_eq!(wants_large_pages(Some(""), boost), boost);
+        assert!(wants_large_pages(Some("on"), boost));
+        assert!(!wants_large_pages(Some("off"), boost));
+    }
 }
 
 #[cfg(test)]

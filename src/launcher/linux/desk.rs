@@ -197,7 +197,9 @@ pub fn links_are_ours() -> bool {
 }
 
 pub fn take_links(on: bool, before: Option<&str>) -> std::io::Result<()> {
-    menu(on)?;
+    if on || in_menu() {
+        menu(on)?;
+    }
     let path = config_dir().join("mimeapps.list");
     let mut text = fs::read_to_string(&path).unwrap_or_default();
     for kind in KINDS {

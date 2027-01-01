@@ -1,14 +1,11 @@
 use std::fs;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
 
 use super::roblox::numbers;
 use super::sha256::sha256;
 use super::system::program;
 use super::Fallible;
-use crate::files::data_dir;
 use crate::graphics::codec::inflate;
 use crate::net::curl::{self, Response};
 
@@ -18,7 +15,6 @@ const READY_MADE: bool = option_env!("YX_READY_MADE").is_some();
 const PATIENCE: f64 = 60.0;
 const MOST_BYTES: usize = 64 << 20;
 const MOST_REDIRECTS: usize = 5;
-const BETWEEN_LOOKS: Duration = Duration::from_secs(4 * 3600);
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum News {
@@ -147,24 +143,8 @@ pub fn starts(file: &Path, version: &str) -> bool {
     output.is_ok_and(|output| output.stdout.starts_with(expected.as_bytes()))
 }
 
-fn note() -> PathBuf {
-    data_dir().join("newest-yx")
-}
-
-fn known_newest() -> Option<String> {
-    let age = fs::metadata(note()).ok()?.modified().ok()?.elapsed().ok()?;
-    let version = fs::read_to_string(note()).ok()?;
-    (age < BETWEEN_LOOKS).then(|| version.trim().to_string())
-}
-
-pub fn look(now: bool) -> Fallible<Option<News>> {
-    if let Some(version) = known_newest().filter(|_| !now) {
-        let elsewhere = is_newer(&version) && own_place().is_none();
-        return Ok(elsewhere.then_some(News::Elsewhere(version)));
-    }
+pub fn update() -> Fallible<Option<News>> {
     let version = newest()?;
-    fs::create_dir_all(data_dir()).ok();
-    fs::write(note(), &version).ok();
     if !is_wanted(&version) {
         return Ok(None);
     }
@@ -175,45 +155,6 @@ pub fn look(now: bool) -> Fallible<Option<News>> {
     let files = files_in(&tape).ok_or("The new yx cannot be unpacked.")?;
     program::replace(&place, &files, &version)?;
     Ok(Some(News::Renewed(version)))
-}
-
-const RENEWED: i32 = 10;
-const ELSEWHERE: i32 = 11;
-
-pub fn look_quietly() -> ! {
-    std::process::exit(match look(false) {
-        Ok(None) => 0,
-        Ok(Some(News::Renewed(_))) => RENEWED,
-        Ok(Some(News::Elsewhere(_))) => ELSEWHERE,
-        Err(_) => 1,
-    })
-}
-
-fn process() -> Option<Command> {
-    let mut command = Command::new(std::env::current_exe().ok()?);
-    command
-        .args(["update", "yx", "quietly"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0);
-    Some(command)
-}
-
-pub fn look_in_a_process_of_its_own() -> Option<News> {
-    let status = process()?.status().ok()?;
-    let version = fs::read_to_string(note()).ok()?.trim().to_string();
-    match status.code()? {
-        RENEWED => Some(News::Renewed(version)),
-        ELSEWHERE => Some(News::Elsewhere(version)),
-        _ => None,
-    }
-}
-
-pub fn leave_a_process_looking() {
-    if known_newest().is_none() {
-        process().and_then(|mut command| command.spawn().ok());
-    }
 }
 
 #[cfg(test)]

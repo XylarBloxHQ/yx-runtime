@@ -19,10 +19,6 @@ fn check(result: i32) -> Result<()> {
     Err(Error::other(format!("macOS answered with error {result}")))
 }
 
-pub fn in_menu() -> bool {
-    own_bundle().is_some()
-}
-
 pub fn menu(_links: bool) -> Result<()> {
     let Some(bundle) = own_bundle() else {
         return Ok(());
@@ -53,7 +49,9 @@ pub fn take_links(on: bool, before: Option<&str>) -> Result<()> {
     if own_bundle().is_none() {
         return Err(Error::other("yx has to be started as an app for that"));
     }
-    menu(on)?;
+    if on {
+        menu(true)?;
+    }
     let program = if on { Some(IDENTIFIER) } else { before };
     let Some(program) = program else {
         return Ok(());

@@ -193,6 +193,7 @@ static Reply fetch(NSURLSession *s, NSURLRequest *r) {
 @public
     NSMutableString *log;
     NSMutableData *body;
+    NSData *firstChunk;
     int hop, answer, chunks, closed, finished, file, main;
     long long sent;
     NSError *error;
@@ -230,6 +231,8 @@ static Reply fetch(NSURLSession *s, NSURLRequest *r) {
 }
 
 - (void)URLSession:(id)s dataTask:(id)t didReceiveData:(NSData *)d {
+    if (!chunks)
+        firstChunk = d;
     chunks++;
     [body appendData:d];
 }
@@ -433,6 +436,7 @@ int main(int n, char **v) {
         STR(w->log, @"302>/drip r200 done ");
         STR(str(w->body), @"0123");
         OK(w->chunks == 4 && w->main && !w->error);
+        STR(str(w->firstChunk), @"0");
         w->hop = 1;
         [w->log setString:@""];
         [[q dataTaskWithRequest:req("/to?/hello")] resume];

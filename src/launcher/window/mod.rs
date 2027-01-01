@@ -726,7 +726,6 @@ fn toggled(act: Act) -> Option<Act> {
     match act {
         Act::Counter(on) => Some(Act::Counter(!on)),
         Act::SavesBattery(on) => Some(Act::SavesBattery(!on)),
-        Act::OwnUpdates(on) => Some(Act::OwnUpdates(!on)),
         Act::Links(on) => Some(Act::Links(!on)),
         _ => None,
     }

@@ -84,7 +84,6 @@ pub struct Settings {
     pub vr: bool,
     pub start: Start,
     pub language: Option<Language>,
-    pub own_updates: bool,
     pub links: bool,
     pub links_before: Option<String>,
 }
@@ -138,7 +137,6 @@ impl Settings {
             vr: is("vr", "on"),
             start: Start::read(&word("start")),
             language: Language::with_code(&word("language")),
-            own_updates: !is("yx-updates", "off"),
             links: is("links", "on"),
             links_before: get("links-before").filter(|value| !value.is_empty()),
         }
@@ -152,7 +150,7 @@ impl Settings {
             .sharpness
             .map_or("auto".into(), |percent| percent.to_string());
         let before = self.links_before.as_deref().unwrap_or("");
-        let lines: [(&str, &str, &str); 15] = [
+        let lines: [(&str, &str, &str); 14] = [
             (
                 "auto, quality, balanced, fps, or own: what you set in Roblox's menu",
                 "mode",
@@ -212,11 +210,6 @@ impl Settings {
                 "auto: the language of your desktop; or a code such as de or pt-BR",
                 "language",
                 self.language.map_or("auto", |language| language.code()),
-            ),
-            (
-                "on: yx brings its own updates, too",
-                "yx-updates",
-                on(self.own_updates),
             ),
             (
                 "on: yx opens the Play links of Roblox's website",
@@ -287,7 +280,6 @@ mod tests {
             vr: true,
             start: Start::Both,
             language: Language::all().last(),
-            own_updates: false,
             links: true,
             links_before: Some("x.desktop".into()),
         };
@@ -329,7 +321,6 @@ mod tests {
     #[test]
     fn starts() {
         assert_eq!(Settings::default().start, Start::Launcher);
-        assert!(Settings::default().own_updates);
         for (text, start) in [
             ("Roblox", Start::Roblox),
             ("both", Start::Both),

@@ -281,9 +281,9 @@ The last one is not there on Macs, and Windows programs need a PC. On a Mac, the
 
 ## Update and remove
 
-**yx updates itself:** when it opens, it looks for a new version on GitHub, checks it and uses it from the next start on. Nix and locally built copies report when a new version is available. For Nix, that is `nix profile upgrade yx`.
+Use `yx update yx` to update a release build. For Nix, use `nix profile upgrade yx`. To add yx to your desktop menu after building it from source, run `yx setup`.
 
-**Roblox updates** are checked by `yx play`. If a new version does not start, yx goes back to the last one that did and waits for a newer yx.
+Use `yx update roblox`, `yx play`, or the launcher's Play button to check for and install Roblox updates. Opening yx or following a Roblox link uses the installed client if available. If a new version does not start, yx can fall back to the last working version.
 
 If you enabled "Open Play links from the website", turn it off in yx settings before uninstalling. To remove yx on Linux and FreeBSD:
 

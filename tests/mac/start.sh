@@ -142,6 +142,7 @@ only_the_launcher() {
     sleep 2
     picture launcher
     check app_says begun
+    check no_desktop_registration
     open_tab graphics 3
     click 777 480
     open_tab system 6
@@ -155,6 +156,23 @@ only_the_launcher() {
     click 710 180
     grep -E "^servers " "$HOME/.config/yx/settings"
     picture chosen
+    tell quit
+    check wait_until 100 launcher_ends
+}
+
+no_desktop_registration() {
+    [ ! -e "$HOME/.local/share/applications/yx.desktop" ] &&
+        [ ! -e "$HOME/.config/mimeapps.list" ]
+}
+
+without_roblox() {
+    export https_proxy=http://127.0.0.1:9 no_proxy=
+    open_yx
+    sleep 2
+    check launcher_runs
+    check no_desktop_registration
+    check app_says begun
+    check test ! -e "$HOME/.local/share/yx/roblox/official/Roblox.app"
     tell quit
     check wait_until 100 launcher_ends
 }
@@ -205,7 +223,7 @@ renew() {
     local program=$work/$1-yx
     cp "$yx" "$program"
     HOME="$work/$1" XDG_DATA_HOME= XDG_CONFIG_HOME= YX_FROM=$(cat "$work/$1-site") \
-        "$program" update yx > "$work/$1.txt" 2>&1 || echo "exit $?" >> "$work/$1.txt"
+        "$program" update yx "${@:2}" > "$work/$1.txt" 2>&1 || echo "exit $?" >> "$work/$1.txt"
     "$program" --version | cut -d ' ' -f 1-2 >> "$work/$1.txt"
     find "$work" -name ".yx-new*" >> "$work/$1.txt"
 }
@@ -222,6 +240,8 @@ prepare_home roblox roblox
 prepare_home launcher both
 prepare_home last launcher
 prepare_home slide launcher
+mkdir -p "$work/missing/.config/yx"
+echo "start = roblox" > "$work/missing/.config/yx/settings"
 in_own_home both both > "$work/both.errors" 2>&1 &
 first=$!
 in_own_home roblox only_roblox > "$work/roblox.errors" 2>&1 &
@@ -232,9 +252,13 @@ in_own_home last back_to_the_last_game > "$work/last.errors" 2>&1 &
 fourth=$!
 in_own_home slide pages_that_slide_in > "$work/slide.errors" 2>&1 &
 fifth=$!
+in_own_home missing without_roblox > "$work/missing.errors" 2>&1 &
+sixth=$!
+cp "$work/good-site" "$work/quiet-site"
+renew quiet quietly
 renew good
 renew damaged
-for job in $first $second $third $fourth $fifth; do
+for job in $first $second $third $fourth $fifth $sixth; do
     wait "$job" || true
 done
 
@@ -252,6 +276,7 @@ app_says link: no
 temporary files lie on the disk
 rbx-storage"
 expect launcher "app_says begun: no
+no_desktop_registration: yes
 graphics = opengl
 vr = off
 start = roblox
@@ -268,6 +293,12 @@ title_is_bright: yes
 title_is_bright: yes
 sleeps: yes
 wait_until 100 launcher_ends: yes"
+expect missing "launcher_runs: yes
+no_desktop_registration: yes
+app_says begun: no
+test ! -e $work/missing/.local/share/yx/roblox/official/Roblox.app: yes
+wait_until 100 launcher_ends: yes"
+expect quiet "$version"
 expect good "yx 99.0.0 is installed.
 yx 99.0.0"
 expect damaged "yx: The new yx was damaged on the way.
