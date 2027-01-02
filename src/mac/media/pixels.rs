@@ -1,7 +1,7 @@
 use crate::order::*;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicUsize;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use crate::mac::net::cookies::items;
 use crate::mac::objc::*;
@@ -45,7 +45,7 @@ pub struct Plane {
     pub h: usize,
 }
 
-struct Memory(usize, usize, Option<Spare>);
+struct Memory(usize, usize, Weak<Mutex<Free>>);
 
 #[derive(Default)]
 pub struct Free(Vec<(usize, usize)>);
@@ -54,7 +54,7 @@ pub type Spare = Arc<Mutex<Free>>;
 
 impl Drop for Memory {
     fn drop(&mut self) {
-        if let Some(h) = &self.2 {
+        if let Some(h) = self.2.upgrade() {
             let list = &mut h.lock().unwrap().0;
             if list.len() < 16 {
                 return list.push((self.0, self.1));
@@ -76,8 +76,8 @@ impl Drop for Free {
     }
 }
 
-fn memory(count: usize, home: Option<Spare>) -> Option<Arc<Memory>> {
-    let old = home.as_ref().and_then(|h| {
+fn memory(count: usize, home: Option<&Spare>) -> Option<Arc<Memory>> {
+    let old = home.and_then(|h| {
         let l = &mut h.lock().unwrap().0;
         l.iter()
             .position(|b| b.1 == count)
@@ -89,8 +89,29 @@ fn memory(count: usize, home: Option<Spare>) -> Option<Arc<Memory>> {
     if a == 0 {
         None
     } else {
-        Some(Arc::new(Memory(a, count, home)))
+        Some(Arc::new(Memory(
+            a,
+            count,
+            home.map(Arc::downgrade).unwrap_or_default(),
+        )))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn live_frame_does_not_keep_the_idle_pool_alive() {
+    let pool = Spare::default();
+    let size = sys::page_size();
+    let last = memory(size, Some(&pool)).unwrap();
+    let idle = memory(size, Some(&pool)).unwrap();
+    let address = idle.0;
+    drop(idle);
+    let reused = memory(size, Some(&pool)).unwrap();
+    assert_eq!(reused.0, address);
+    drop(reused);
+    assert_eq!(pool.lock().unwrap().0.len(), 1);
+    drop(pool);
+    assert!(last.2.upgrade().is_none());
 }
 
 #[derive(Default)]
@@ -140,7 +161,7 @@ pub fn new_pixels(
     h: usize,
     format: u32,
     shared: bool,
-    home: Option<Spare>,
+    home: Option<&Spare>,
 ) -> Result<Id, i32> {
     let p = planes(format);
     if w == 0 || h == 0 || w > 32768 || h > 32768 {
@@ -470,7 +491,7 @@ crate::apis_c! {
         let Some((w, h, f, s, home)) = ivars::<PoolVars>(p).0.get() else {
             return -6661;
         };
-        match new_pixels(*w, *h, *f, *s, Some(home.clone())) {
+        match new_pixels(*w, *h, *f, *s, Some(home)) {
             Ok(pixels) => {
                 *out = pixels;
                 0

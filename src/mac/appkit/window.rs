@@ -144,6 +144,17 @@ pub fn all() -> Vec<Id> {
     ALL.lock().unwrap().clone()
 }
 
+pub fn for_updates() -> Vec<Id> {
+    let windows = ALL.lock().unwrap();
+    if let &[object] = windows.as_slice() {
+        let w = window_of(object);
+        if !w.visible.get() || (!w.geo.get() && !w.dirty.get() && w.stale.borrow().is_empty()) {
+            return vec![];
+        }
+    }
+    windows.clone()
+}
+
 pub fn exists(o: Id) -> bool {
     ALL.lock().unwrap().contains(&o)
 }

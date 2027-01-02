@@ -861,14 +861,13 @@ crate::classes! {
 
         - "newBufferWithLength:options:" "@@:QQ"
         fn(me: Id, s: Sel, n: usize, o: usize) -> Id {
-            new_buffer(n, o)
+            new_buffer(n, o, std::ptr::null())
         }
 
         - "newBufferWithBytes:length:options:" "@@:^vQQ"
-        fn(me: Id, s: Sel, p: usize, n: usize, o: usize) -> Id {
-            let buffer = new_buffer(n, if o >> 4 & 15 == 2 { 0 } else { o });
+        fn(me: Id, s: Sel, p: *const u8, n: usize, o: usize) -> Id {
+            let buffer = new_buffer(n, if o >> 4 & 15 == 2 { 0 } else { o }, p);
             if buffer != 0 {
-                std::ptr::copy_nonoverlapping(p as *const u8, (*data_of::<Buf>(buffer)).map as *mut u8, n);
                 changed(buffer, 0, n);
             }
             buffer

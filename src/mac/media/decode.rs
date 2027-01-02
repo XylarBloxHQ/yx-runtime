@@ -70,6 +70,7 @@ struct Decoder {
     frame: Pointer,
     next: i64,
     asked: Vec<Asked>,
+    home: Spare,
 }
 
 unsafe impl Send for Decoder {}
@@ -93,7 +94,6 @@ struct Session {
     out: u32,
     shared: bool,
     format: Id,
-    home: Spare,
 }
 
 impl Drop for Session {
@@ -141,6 +141,7 @@ unsafe fn open(format: &Format) -> Option<Decoder> {
         frame: (av.av_frame_alloc)(),
         next: 0,
         asked: vec![],
+        home: Default::default(),
     };
     let mut p = (av.avcodec_parameters_alloc)();
     if decoder.context.is_null()
@@ -198,13 +199,7 @@ unsafe fn picture(session: &Session, decoder: &Decoder) -> Result<Id, i32> {
             n,
         )
     };
-    let pixels = new_pixels(
-        w,
-        h,
-        session.out,
-        session.shared,
-        Some(session.home.clone()),
-    )?;
+    let pixels = new_pixels(w, h, session.out, session.shared, Some(&decoder.home))?;
     let b = pixels_of(pixels);
     let to = |p: usize, y: usize, n: usize| {
         std::slice::from_raw_parts_mut((b.planes[p].at + b.planes[p].row * y) as *mut u8, n)
@@ -396,7 +391,6 @@ crate::apis_c! {
                 out: kind,
                 shared: want != 0 && wants_surface(want),
                 format: objc_retain(f),
-                home: Default::default(),
             })
             .ok();
         write_at(out, o);

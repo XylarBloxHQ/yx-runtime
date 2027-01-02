@@ -36,6 +36,45 @@ static int is(const char *want) {
     return r;
 }
 
+@interface NSApplication (Updates)
+- (void)updateWindows;
+- (void)postEvent:(NSEvent *)event atStart:(BOOL)first;
+- (void)discardEventsMatchingMask:(NSUInteger)mask beforeEvent:(NSEvent *)event;
+@end
+
+@interface NSEvent (Posting)
++ (NSEvent *)otherEventWithType:(NSUInteger)kind
+                       location:(NSPoint)point
+                  modifierFlags:(NSUInteger)flags
+                      timestamp:(double)time
+                   windowNumber:(NSInteger)number
+                        context:(id)context
+                        subtype:(short)subtype
+                          data1:(NSInteger)a
+                          data2:(NSInteger)b;
+@end
+
+static void checkPosting(void) {
+    NSUInteger mask = 1UL << 15;
+    NSEvent *event = [NSEvent otherEventWithType:15
+                                        location:(NSPoint){0, 0}
+                                   modifierFlags:0
+                                       timestamp:0
+                                    windowNumber:0
+                                         context:nil
+                                         subtype:0
+                                           data1:1
+                                           data2:2];
+    [NSApp postEvent:event atStart:YES];
+    OK([NSApp nextEventMatchingMask:mask untilDate:nil inMode:NSDefaultRunLoopMode
+                            dequeue:NO] == event);
+    OK([NSApp nextEventMatchingMask:mask untilDate:nil inMode:NSDefaultRunLoopMode
+                            dequeue:YES] == event);
+    [NSApp postEvent:event atStart:NO];
+    [NSApp discardEventsMatchingMask:mask beforeEvent:nil];
+    OK(![NSApp nextEventMatchingMask:mask untilDate:nil inMode:NSDefaultRunLoopMode dequeue:YES]);
+}
+
 @interface Box : NSView {
 @public
     NSTrackingArea *area;
@@ -305,6 +344,7 @@ static int sheet = -1;
         break;
     }
     case 1: {
+        checkPosting();
         printf("window %gx%g\n", [win frame].size.width, [win frame].size.height);
         log_[0] = 0;
         say("move 100 400");
@@ -521,8 +561,13 @@ static int sheet = -1;
             OK([NSCursor currentCursor] == hand);
             log_[0] = 0;
             int a = areas, r = rects;
+            [NSApp updateWindows];
+            [NSApp updateWindows];
+            OK(areas == a && rects == r);
             other = [NSCursor IBeamCursor];
             [win invalidateCursorRectsForView:box];
+            [NSApp updateWindows];
+            OK(areas == a && rects == r + 1);
             later(0.05, ^{
                 OK(rects == r + 1);
                 OK(areas == a);

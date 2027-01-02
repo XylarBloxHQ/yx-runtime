@@ -196,7 +196,7 @@ unsafe fn rep_picture(object: Id) -> Option<Arc<Pic>> {
     )))
 }
 
-unsafe fn rep(picture: Pic) -> Id {
+unsafe fn rep(picture: Arc<Pic>) -> Id {
     let object = create(class("NSBitmapImageRep"));
     let rep = ivars::<Rep>(object);
     rep.w.set(picture.w);
@@ -205,7 +205,7 @@ unsafe fn rep(picture: Pic) -> Id {
         w: picture.w as f64,
         h: picture.h as f64,
     });
-    *rep.pic.borrow_mut() = Some(Arc::new(picture));
+    *rep.pic.borrow_mut() = Some(picture);
     objc_autorelease(object)
 }
 
@@ -277,7 +277,7 @@ unsafe fn load(bytes: &[u8], scale: f64, object: Id) -> bool {
     if i.reps.borrow().is_empty() {
         i.size.set(size);
     }
-    let r = rep(picture);
+    let r = rep(Arc::new(picture));
     ivars::<Rep>(r).size.set(size);
     i.reps.borrow_mut().push(Own::new(r));
     true
@@ -1003,7 +1003,7 @@ classes! {
 
         - "CGImage" "^{CGImage=}@:"
         fn(me: Id, s: Sel) -> Id {
-            rep_picture(me).map_or(0, |p| objc_autorelease(cg::image((*p).clone())))
+            rep_picture(me).map_or(0, |p| objc_autorelease(cg::image(p)))
         }
 
         - "representationUsingType:properties:" "@@:Q@"
@@ -1169,7 +1169,7 @@ classes! {
 
         - "CGImageForProposedRect:context:hints:" "^{CGImage=}@:^{CGRect={CGPoint=dd}{CGSize=dd}}@@"
         fn(me: Id, s: Sel, r: usize, c: Id, h: Id) -> Id {
-            picture(me, 1.0).map_or(0, |p| objc_autorelease(cg::image((*p).clone())))
+            picture(me, 1.0).map_or(0, |p| objc_autorelease(cg::image(p)))
         }
 
         - "TIFFRepresentation" "@@:"
@@ -1220,10 +1220,7 @@ classes! {
                 let i = objc_autorelease(cg::CGBitmapContextCreateImage(object));
                 objc_release(object);
                 if let Some(picture) = cg::picture(i) {
-                    ivars::<Image>(me)
-                        .reps
-                        .borrow_mut()
-                        .push(Own::new(rep((*picture).clone())));
+                    ivars::<Image>(me).reps.borrow_mut().push(Own::new(rep(picture)));
                 }
             }
         }

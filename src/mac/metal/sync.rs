@@ -264,9 +264,10 @@ impl Rec {
     }
 
     pub unsafe fn give(mut self: Box<Self>) {
-        for r in std::mem::take(&mut self.joined) {
+        for r in self.joined.drain(..) {
             r.give();
         }
+        self.joined.shrink_to(KEPT_COMPLETIONS);
         (*self.real).reset();
         for tape in &self.tapes[..self.used_tapes] {
             (**tape).reset();
@@ -1257,16 +1258,17 @@ unsafe fn submit_loop() {
         &mut t,
     );
     TIMELINE.store(t, Release);
+    let mut jobs = VecDeque::new();
     loop {
-        let mut jobs = {
+        {
             let mut j = JOBS.0.lock().unwrap();
             j.busy = false;
             while j.queue.is_empty() {
                 j = JOBS.1.wait(j).unwrap();
             }
             j.busy = true;
-            std::mem::take(&mut j.queue)
-        };
+            std::mem::swap(&mut jobs, &mut j.queue);
+        }
         pooled(|| {
             while let Some(j) = jobs.pop_front() {
                 match j {
@@ -1342,6 +1344,7 @@ unsafe fn submit_loop() {
             }
             state.flush();
         });
+        jobs.shrink_to(KEPT_COMPLETIONS);
     }
 }
 

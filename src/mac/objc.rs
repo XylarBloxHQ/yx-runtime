@@ -451,20 +451,13 @@ unsafe fn set_custom(class: Class) {
     }
 }
 
+static FILLED: Mutex<Vec<Class>> = Mutex::new(Vec::new());
+
 fn forget_caches() {
-    let names: Vec<Class> = NAMES
-        .lock()
-        .unwrap()
-        .get_or_insert_default()
-        .values()
-        .copied()
-        .collect();
-    let _g = FILL.lock().unwrap();
-    for object in names {
+    let mut filled = FILLED.lock().unwrap();
+    for c in filled.drain(..) {
         unsafe {
-            for c in [object, isa(object)] {
-                cls(c).cache.store(new_cache(c, 4), Release);
-            }
+            cls(c).cache.store(new_cache(c, 4), Release);
         }
     }
 }
@@ -580,18 +573,22 @@ unsafe fn initialize(class: Class) -> bool {
     true
 }
 
-static FILL: Mutex<()> = Mutex::new(());
-
 unsafe fn remember(class: Class, selector: Sel, method: Imp) {
-    let _g = FILL.lock().unwrap();
+    let mut filled = FILLED.lock().unwrap();
     let mut cache = cls(class).cache.load(Relaxed);
     let count = read_at::<usize>(cache) + 1;
-    let used: Vec<(usize, usize)> = (0..count + count / 2)
+    let used = (0..count + count / 2)
         .map(|k| read_at::<(usize, usize)>(cache + 16 + k * 16))
-        .filter(|x| x.0 != 0)
-        .collect();
-    if used.iter().any(|x| x.0 == selector) {
-        return;
+        .filter(|x| x.0 != 0);
+    let mut occupied = 0;
+    for (s, _) in used.clone() {
+        if s == selector {
+            return;
+        }
+        occupied += 1;
+    }
+    if occupied == 0 {
+        filled.push(class);
     }
     let put = |t: usize, s: usize, f: usize| {
         let mut address = t + 16 + (s >> 4 & read_at::<usize>(t)) * 16;
@@ -602,7 +599,7 @@ unsafe fn remember(class: Class, selector: Sel, method: Imp) {
         (*(address as *const AtomicUsize)).store(s, Release);
     };
 
-    if (used.len() + 1) * 2 > count {
+    if (occupied + 1) * 2 > count {
         let b = new_cache(class, count * 2);
         for (s, f) in used {
             put(b, s, f);

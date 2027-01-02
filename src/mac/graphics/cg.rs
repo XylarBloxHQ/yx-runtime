@@ -110,9 +110,9 @@ pub unsafe fn value(object: Id) -> Option<Rgba> {
     None
 }
 
-pub unsafe fn image(picture: Pic) -> Id {
+pub unsafe fn image(picture: impl Into<Arc<Pic>>) -> Id {
     let o = create(class("__NSCFImage"));
-    *ivars::<Image>(o).pic.borrow_mut() = Arc::new(picture);
+    *ivars::<Image>(o).pic.borrow_mut() = picture.into();
     o
 }
 

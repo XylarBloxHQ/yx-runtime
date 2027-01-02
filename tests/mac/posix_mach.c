@@ -109,6 +109,7 @@ int pthread_cond_broadcast(void *);
 int pthread_cond_timedwait_relative_np(void *, Mutex *, const Time *);
 int pthread_rwlock_rdlock(void *);
 int pthread_rwlock_wrlock(void *);
+int pthread_rwlock_trywrlock(void *);
 int pthread_rwlock_unlock(void *);
 int pthread_once(void *, void (*)(void));
 int pthread_key_create(unsigned long *, void (*)(void *));
@@ -585,8 +586,10 @@ static void bye(void *p) {
 }
 
 static void *worker(void *p) {
-    pthread_once(once, first);
-    OK(runs == 1);
+    for (int i = 0; i < 64; i++) {
+        OK(pthread_once(once, first) == 0);
+        OK(runs == 1);
+    }
     pthread_setspecific(key, (void *)1);
     for (int i = 0; i < 30000; i++) {
         pthread_mutex_lock(&mu);
@@ -626,6 +629,13 @@ static void *empty(void *p) {
 
 static void locks(void) {
     Thread t[8];
+    OK(pthread_rwlock_rdlock(rw) == 0);
+    OK(pthread_rwlock_rdlock(rw) == 0);
+    OK(pthread_rwlock_unlock(rw) == 0);
+    OK(pthread_rwlock_trywrlock(rw) == 16);
+    OK(pthread_rwlock_unlock(rw) == 0);
+    OK(pthread_rwlock_trywrlock(rw) == 0);
+    OK(pthread_rwlock_unlock(rw) == 0);
     pthread_key_create(&key, bye);
     u64 t0 = mach_absolute_time();
     for (long i = 0; i < 8; i++)

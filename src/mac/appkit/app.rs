@@ -439,8 +439,8 @@ unsafe fn next(mask: usize, until: f64, mode: Id, remove: bool) -> Id {
     thread_local! {
         static LAST: Cell<f64> = const { Cell::new(0.0) };
     }
-    let look_around = || {
-        let due = ui::now() - LAST.get() > 0.002;
+    let look_around = |now: f64| {
+        let due = now - LAST.get() > 0.002;
         if due {
             run::wait(0.0, mode);
             LAST.set(ui::now());
@@ -449,7 +449,7 @@ unsafe fn next(mask: usize, until: f64, mode: Id, remove: bool) -> Id {
     };
 
     if event::waiting() {
-        look_around();
+        look_around(ui::now());
     }
     loop {
         event::pump();
@@ -457,10 +457,11 @@ unsafe fn next(mask: usize, until: f64, mode: Id, remove: bool) -> Id {
         if e != 0 {
             return e;
         }
-        if ui::now() < until {
+        let now = ui::now();
+        if now < until {
             run::wait(until, mode);
             LAST.set(ui::now());
-        } else if !look_around() {
+        } else if !look_around(now) {
             return 0;
         }
     }

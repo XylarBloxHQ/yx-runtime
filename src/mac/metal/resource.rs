@@ -47,7 +47,7 @@ fn kind(opts: usize) -> Kind {
     }
 }
 
-pub unsafe fn new_buffer(len: usize, opts: usize) -> Id {
+pub unsafe fn new_buffer(len: usize, opts: usize, initial: *const u8) -> Id {
     if len == 0 {
         return 0;
     }
@@ -67,7 +67,11 @@ pub unsafe fn new_buffer(len: usize, opts: usize) -> Id {
     };
     let map = if two { side.map() } else { mem.map() };
     if map != 0 && (two || k != Kind::Device) {
-        std::ptr::write_bytes(map as *mut u8, 0, len);
+        if initial.is_null() {
+            std::ptr::write_bytes(map as *mut u8, 0, len);
+        } else {
+            std::ptr::copy_nonoverlapping(initial, map as *mut u8, len);
+        }
     }
     if k == Kind::Device {
         sync::empty(mem);
@@ -240,19 +244,21 @@ impl Drop for Tex {
                 .into_iter()
                 .map(|v| v.1)
                 .collect::<Vec<_>>();
-            let own = self.parent.0 == 0 && self.swap == 0;
+            let root = self.parent.0 == 0;
+            let own = root && self.swap == 0;
+            let track = if root {
+                self.track
+            } else {
+                std::ptr::null_mut()
+            };
             let slots = self.slots | *self.general.lock().unwrap() << 32;
-            if slots != 0 || !views.is_empty() || own {
+            if slots != 0 || !views.is_empty() || own || !track.is_null() {
                 sync::trash(Trash::Tex {
                     image: if own { self.image } else { 0 },
                     views,
                     mem: if own { self.mem } else { Alloc::default() },
                     slots,
-                    track: if own {
-                        self.track
-                    } else {
-                        std::ptr::null_mut()
-                    },
+                    track,
                 });
             }
             if self.heap.0 != 0 {
@@ -1416,7 +1422,8 @@ crate::classes! {
             if !take(me, n.next_multiple_of(256)) {
                 return 0;
             }
-            let buffer = new_buffer(n, (*data_of::<Heap>(me)).desc.storage << 4 | o & 15);
+            let opts = (*data_of::<Heap>(me)).desc.storage << 4 | o & 15;
+            let buffer = new_buffer(n, opts, std::ptr::null());
             if buffer != 0 {
                 (*data_of::<Buf>(buffer)).heap = Obj::keep(me);
             }

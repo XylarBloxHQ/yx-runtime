@@ -80,7 +80,7 @@ pub fn picture(start: f64, time: f64, waited: bool) {
 impl Tally {
     fn picture(&mut self, start: f64, time: f64, waited: bool) {
         if self.last == 0.0 {
-            self.start(time);
+            self.start(time, sys::own_threads());
             return;
         }
         let step = time - self.last;
@@ -94,7 +94,7 @@ impl Tally {
             return;
         }
         if self.goes_on() && self.pictures == 0 {
-            self.start(time);
+            self.start(time, sys::own_threads());
             return;
         }
         self.pictures += 1;
@@ -103,13 +103,13 @@ impl Tally {
         let k = ((step / 0.00025).log2() * 8.0).clamp(0.0, 95.0);
         self.steps[k as usize] += 1;
         if self.watched() > every() {
-            self.say();
-            self.start(time);
+            let threads = self.say();
+            self.start(time, threads);
             WANTED.store(true, Release);
         }
     }
 
-    fn start(&mut self, time: f64) {
+    fn start(&mut self, time: f64, threads: Vec<Thread>) {
         *self = Tally {
             process: std::process::id(),
             from: time,
@@ -120,7 +120,7 @@ impl Tally {
             waited: 0,
             cpu: used(),
             cpu_before: None,
-            threads: sys::own_threads(),
+            threads,
             steps: [0; 96],
             without_card: self.without_card,
         };
@@ -147,7 +147,7 @@ impl Tally {
         0.0
     }
 
-    fn say(&self) {
+    fn say(&self) -> Vec<Thread> {
         let (time, n) = (self.watched(), self.pictures.max(1) as f64);
         let minutes = time / 60.0;
         let pictures = n / time;
@@ -186,14 +186,16 @@ impl Tally {
              processors={processors:.2} memory={megabytes:.0} size={wide}x{high} \
              sharpness={percent} hot={heat:.2}"
         );
-        self.say_where();
+        let threads = sys::own_threads();
+        self.say_where(&threads);
+        threads
     }
 
-    fn say_where(&self) {
+    fn say_where(&self, threads: &[Thread]) {
         let seconds = self.last - self.from;
         let (mut system, mut faults) = (0, 0);
-        let mut busy: Vec<_> = sys::own_threads()
-            .into_iter()
+        let mut busy: Vec<_> = threads
+            .iter()
             .map(|now| {
                 let before = self
                     .threads
@@ -204,7 +206,10 @@ impl Tally {
                 let in_system = since(now.system, |thread| thread.system);
                 system += in_system;
                 faults += since(now.faults, |thread| thread.faults);
-                (since(now.own, |thread| thread.own) + in_system, now.name)
+                (
+                    since(now.own, |thread| thread.own) + in_system,
+                    now.name.as_str(),
+                )
             })
             .collect();
         busy.sort_by(|a, b| b.cmp(a));

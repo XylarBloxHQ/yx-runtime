@@ -4,7 +4,7 @@ use std::ffi::c_int;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use super::appkit::{self, ui::x11};
+use super::appkit::{self, base::Own, ui::x11};
 use super::objc::{self, ivars, Id, Sel};
 use super::system::uptime;
 use super::{boost, metal};
@@ -686,11 +686,13 @@ pub struct Ctx {
 }
 
 thread_local! {
-    static CURRENT: RefCell<(Option<Arc<Ctx>>, Id)> = const { RefCell::new((None, 0)) };
+    static CURRENT: RefCell<(Option<Arc<Ctx>>, Own)> = RefCell::default();
 }
 
-fn current() -> Option<Arc<Ctx>> {
-    CURRENT.with(|c| c.borrow().0.clone())
+fn current() -> *const Ctx {
+    CURRENT
+        .try_with(|c| c.borrow().0.as_ref().map_or(std::ptr::null(), Arc::as_ptr))
+        .unwrap_or(std::ptr::null())
 }
 
 impl Ctx {
@@ -742,13 +744,7 @@ impl Ctx {
     }
 
     fn is_current(&self) -> bool {
-        CURRENT.with(|current| {
-            current
-                .borrow()
-                .0
-                .as_deref()
-                .is_some_and(|ctx| std::ptr::eq(ctx, self))
-        })
+        std::ptr::eq(current(), self)
     }
 
     unsafe fn set_view(&self, view: Id) {
@@ -764,7 +760,13 @@ impl Ctx {
     unsafe fn bind(&self) -> bool {
         let Some(s) = screen() else { return false };
         let target = self.target.lock().unwrap().clone();
-        let view = self.view();
+        let held = Own::default();
+        if target.is_some() {
+            held.adopt(objc::objc_loadWeakRetained(
+                &*self.view as *const _ as usize,
+            ));
+        }
+        let view = held.get();
         self.moved.store(false, Relaxed);
         let (n, w, h, window) = match &target {
             Some(drawable) if view != 0 => {
@@ -816,7 +818,7 @@ impl Ctx {
             }
         }
 
-        if on && self.bare.swap(false, Relaxed) {
+        if on && self.bare.load(Relaxed) && self.bare.swap(false, Relaxed) {
             let f = |n: &str| symbol(n).unwrap_or(0);
             let mut list = [0i32; 4];
             c!(
@@ -961,7 +963,10 @@ impl Drop for Ctx {
 }
 
 unsafe fn make_current(x: Option<Arc<Ctx>>, object: Id) -> bool {
-    if x.is_none() && current().is_none() {
+    let Ok(empty) = CURRENT.try_with(|c| c.borrow().0.is_none()) else {
+        return x.is_none();
+    };
+    if x.is_none() && empty {
         return true;
     }
     let ok = match &x {
@@ -980,9 +985,16 @@ unsafe fn make_current(x: Option<Arc<Ctx>>, object: Id) -> bool {
     if !ok {
         return false;
     }
-    objc::objc_retain(object);
-    let old = CURRENT.with(|c| c.replace((x, object)));
-    objc::objc_release(old.1);
+    if let Some(ctx) = &x {
+        let unchanged = CURRENT.with_borrow(|current| {
+            current.1.get() == object && current.0.as_ref().is_some_and(|c| Arc::ptr_eq(c, ctx))
+        });
+        if unchanged {
+            return true;
+        }
+    }
+    let next = (x, Own::new(object));
+    drop(CURRENT.replace(next));
     true
 }
 
@@ -999,7 +1011,7 @@ const BAD_CONTEXT: c_int = 10004;
 
 crate::apis_c! {
     fn CGLGetCurrentContext() -> *const Ctx {
-        current().map_or(std::ptr::null(), |c| Arc::as_ptr(&c))
+        current()
     }
 
     fn CGLSetCurrentContext(x: *const Ctx) -> c_int {
@@ -1105,7 +1117,7 @@ crate::apis_c! {
     }
 
     fn CGLGetParameter(x: *const Ctx, k: i32, v: *mut i32) -> c_int {
-        match arc(x) {
+        match x.as_ref() {
             Some(x) => {
                 *v = x.get(k);
                 0
@@ -1221,7 +1233,7 @@ crate::classes! {
     class NSOpenGLContext: NSObject [ContextObject] {
         + "currentContext" "@@:"
         fn(me: Id, s: Sel) -> Id {
-            let o = CURRENT.with(|c| c.borrow().1);
+            let o = CURRENT.try_with(|c| c.borrow().1.get()).unwrap_or(0);
             objc::objc_autorelease(objc::objc_retain(o))
         }
 

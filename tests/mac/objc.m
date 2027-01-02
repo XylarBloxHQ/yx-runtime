@@ -190,19 +190,26 @@ static int nine(id me, SEL s) {
 
 static void make_a_class(void) {
     Class made = objc_allocateClassPair([Dog class], "MadeDog", 0);
-    OK(class_addMethod(made, @selector(legs), (void *)nine, "i@:"));
-    OK(!class_addMethod(made, @selector(legs), (void *)nine, "i@:"));
     objc_registerClassPair(made);
     OK(!objc_allocateClassPair([Dog class], "MadeDog", 0));
+    Class child = objc_allocateClassPair(made, "MadePuppy", 0);
+    OK(class_addMethod(child, @selector(tricks), (void *)nine, "i@:"));
+    OK(!class_addMethod(child, @selector(tricks), (void *)nine, "i@:"));
+    objc_registerClassPair(child);
 
     int was = freed;
     @autoreleasepool {
         Dog *dog = [made new];
+        Dog *puppy = [child new];
+        OK([dog legs] == 4 && [puppy legs] == 4);
+        OK(class_addMethod(made, @selector(legs), (void *)nine, "i@:"));
+        OK(!class_addMethod(made, @selector(legs), (void *)nine, "i@:"));
+        OK([puppy legs] == 9 && [puppy tricks] == 9);
         dog.friend = [Animal new];
         OK([dog legs] == 9 && [dog tricks] == 7 && [dog isKindOfClass:[Dog class]]);
         OK([[Dog new] legs] == 4);
     }
-    OK(freed == was + 3);
+    OK(freed == was + 4);
 }
 
 int main(void) {

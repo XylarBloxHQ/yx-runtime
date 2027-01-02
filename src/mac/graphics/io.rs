@@ -169,7 +169,7 @@ mod f {
                 return 0;
             }
             match picture(o, options) {
-                Some(p) => cg::image((*p).clone()),
+                Some(p) => cg::image(p),
                 None => 0,
             }
         }
@@ -200,17 +200,17 @@ mod f {
                 ((p.h as f64 * k).round() as i32).max(1),
             );
             let picture = if (w, h) == (p.w, p.h) {
-                (*p).clone()
+                p
             } else {
-                p.resized(w, h)
+                Arc::new(p.resized(w, h))
             };
-            cg::image(
-                if yes(options, "kCGImageSourceCreateThumbnailWithTransform") {
-                    picture.turned(codec::orientation(&src(o).unwrap().bytes.borrow()))
-                } else {
-                    picture
-                },
-            )
+            if yes(options, "kCGImageSourceCreateThumbnailWithTransform") {
+                let turn = codec::orientation(&src(o).unwrap().bytes.borrow());
+                if (2..=8).contains(&turn) {
+                    return cg::image(picture.turned(turn));
+                }
+            }
+            cg::image(picture)
         }
 
         fn CGImageDestinationCreateWithURL(u: Id, kind: Id, n: usize, options: Id) -> Id {

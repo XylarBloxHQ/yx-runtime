@@ -1393,6 +1393,9 @@ unsafe fn in_group(object: Id, i: Item) -> Item {
 
 unsafe fn once(pointer: usize, f: usize, ctx: usize) {
     let w = &*(pointer as *const AtomicU32);
+    if w.load(Acquire) == u32::MAX {
+        return;
+    }
     let high = &*((pointer + 4) as *const AtomicU32);
     loop {
         match w.compare_exchange(0, 1, Acquire, Acquire) {

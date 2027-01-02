@@ -878,7 +878,7 @@ crate::classes! {
             let command = &mut *command;
             let queue = &*data_of::<Queue>(command.queue.0);
             command.status.store(2, Release);
-            if (*command.rec).window() || !command.presents.is_empty() {
+            if !command.presents.is_empty() || (*command.rec).window() {
                 command.pace = pace::commit();
             }
             let mut o = queue.order.lock().unwrap();

@@ -139,6 +139,7 @@ extern CF const kCGImageDestinationLossyCompressionQuality;
 CF CGImageSourceCreateWithURL(CF, CF);
 unsigned long CGImageSourceGetCount(CF);
 CF CGImageSourceCopyPropertiesAtIndex(CF, unsigned long, CF);
+CF CGImageSourceCreateImageAtIndex(CF, unsigned long, CF);
 CF CGImageSourceCreateThumbnailAtIndex(CF, unsigned long, CF);
 CF CGImageDestinationCreateWithURL(CF, CF, unsigned long, CF);
 void CGImageDestinationAddImage(CF, CF, CF);
@@ -317,6 +318,11 @@ static void click(NSView *v) {
 
 @interface NSButton (Tint)
 - (void)setContentTintColor:(NSColor *)c;
+@end
+
+@interface NSBitmapImageRep (Snapshot)
+- (instancetype)initWithCGImage:(CF)i;
+- (CF)CGImage;
 @end
 
 @interface NSImage (Template)
@@ -644,10 +650,24 @@ static Boss *boss;
         NSDictionary *od = [NSDictionary dictionaryWithObjects:o forKeys:ok_ count:2];
         CF t = CGImageSourceCreateThumbnailAtIndex(s, 0, (__bridge CF)od);
         OK(t && CGImageGetWidth(t) == 50 && CGImageGetHeight(t) == 25);
+        CF full = CGImageSourceCreateImageAtIndex(s, 0, 0);
+        CFRelease(s);
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:full];
+        CFRelease(full);
+        CF snapshot = [rep CGImage];
+        OK(CGImageGetWidth(snapshot) == 200);
+        unsigned char *pixels = [rep bitmapData];
+        for (int j = 0; j < 200 * 100; j++)
+            pixels[4 * j] = 0;
+        rep = nil;
         CF c2 = CGBitmapContextCreate(0, 50, 25, 8, 200, rgb, 1);
+        CGContextDrawImage(c2, R(0, 0, 50, 25), snapshot);
+        OK(CGBitmapContextGetData(c2)[12 * 200 + 10 * 4] > 245);
         CGContextDrawImage(c2, R(0, 0, 50, 25), t);
         unsigned char *b = CGBitmapContextGetData(c2) + 12 * 200;
         OK(b[10 * 4] > 245 && b[10 * 4 + 2] < 10 && b[40 * 4] < 10 && b[40 * 4 + 2] > 245);
+        CFRelease(t);
+        CFRelease(c2);
     }
 
     OK(!CGImageSourceCreateWithURL((__bridge CF)[NSURL fileURLWithPath:@"/nonexistent"], 0));

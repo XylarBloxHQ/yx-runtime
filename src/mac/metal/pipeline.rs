@@ -65,12 +65,12 @@ unsafe impl Send for State {}
 
 unsafe impl Sync for State {}
 
-const DYNAMIC: [u32; 19] = [
+const DYNAMIC: [u32; 20] = [
     1000267003, 1000267004, 1000267000, 1000267001, 1000267002, 1000377004, 1000267006, 1000267007,
     1000267008, 1000267010, 1000267011, 6, 7, 8, 1000377002, 3, 4, 1000455004, 1000455003,
+    1000455016,
 ];
 
-const CLIP: u32 = 1000455016;
 const HEAP: u64 = 0x10_0000_0000;
 const CAPTURE: u64 = 0x8000_0000;
 
@@ -296,11 +296,9 @@ impl State {
                 attachments: self.blends.as_ptr(),
                 ..Default::default()
             };
-            let mut states = DYNAMIC.to_vec();
-            states.push(CLIP);
             let dynamic = vk::PipelineDynamicStateCreateInfo {
-                count: n(states.len()),
-                states: states.as_ptr(),
+                count: n(DYNAMIC.len()),
+                states: DYNAMIC.as_ptr(),
                 ..Default::default()
             };
             let rendering = vk::PipelineRenderingCreateInfo {
@@ -628,14 +626,10 @@ fn driver_key() -> [u8; 32] {
 }
 
 pub struct Work {
-    state: State,
+    state: Mutex<Option<State>>,
     vk: AtomicU64,
     taken: AtomicBool,
 }
-
-unsafe impl Send for Work {}
-
-unsafe impl Sync for Work {}
 
 static WORK: (
     Mutex<(std::collections::VecDeque<Arc<Work>>, usize, usize)>,
@@ -680,15 +674,17 @@ impl Work {
         if self.taken.swap(true, AcqRel) {
             return;
         }
+        let state = self.state.lock().unwrap().take().unwrap();
         let p = cached(
-            self.state.key,
-            || self.state.content(),
-            |b, keep| self.state.build(b, keep),
+            state.key,
+            || state.content(),
+            |b, keep| state.build(b, keep),
         )
         .unwrap_or_else(|e| {
-            eprintln!("yx: Vulkan: {}: {e}", self.state.vertex.name);
+            eprintln!("yx: Vulkan: {}: {e}", state.vertex.name);
             NEVER
         });
+        drop(state);
         let _l = WORK.0.lock().unwrap();
         self.vk.store(p, Release);
         WORK.2.notify_all();
@@ -797,7 +793,7 @@ pub unsafe fn pipeline(pipe_desc: &PipeDesc, err: *mut Id) -> Id {
             .map_or(Layout::default(), |f| f.lay.clone()),
     ];
     let w = Arc::new(Work {
-        state: state,
+        state: Mutex::new(Some(state)),
         vk: AtomicU64::new(0),
         taken: AtomicBool::new(false),
     });

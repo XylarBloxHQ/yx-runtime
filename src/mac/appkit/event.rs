@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use super::base::*;
@@ -38,6 +39,7 @@ enum Item {
 }
 
 static QUEUE: Mutex<VecDeque<Item>> = Mutex::new(VecDeque::new());
+static PENDING: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 struct Clicks {
@@ -98,6 +100,7 @@ fn push(event_data: EventData) {
         }
     }
     queue.push_back(Item::New(event_data));
+    PENDING.store(true, Ordering::Release);
 }
 
 pub unsafe fn post_object(object: Id, first: bool) {
@@ -112,6 +115,7 @@ pub unsafe fn post_object(object: Id, first: bool) {
         } else {
             queue.push_back(Item::Object(object))
         }
+        PENDING.store(true, Ordering::Release);
     }
     run::wake();
 }
@@ -124,6 +128,9 @@ unsafe fn kind_of_item(i: &Item) -> usize {
 }
 
 pub unsafe fn take(mask: usize, remove: bool) -> Id {
+    if !waiting() {
+        return 0;
+    }
     let mut queue = QUEUE.lock().unwrap();
     let Some(i) = queue
         .iter()
@@ -131,16 +138,18 @@ pub unsafe fn take(mask: usize, remove: bool) -> Id {
     else {
         return 0;
     };
-    if let Item::New(event_data) = &queue[i] {
-        let e = event_data.clone();
+    if let Item::New(event_data) = &mut queue[i] {
         let o = create(class("NSEvent"));
-        *ivars::<Event>(o).0.borrow_mut() = e;
+        *ivars::<Event>(o).0.borrow_mut() = std::mem::take(event_data);
         queue[i] = Item::Object(o);
     }
     if remove {
         let Some(Item::Object(object)) = queue.remove(i) else {
             unreachable!()
         };
+        if queue.is_empty() {
+            PENDING.store(false, Ordering::Release);
+        }
         objc_autorelease(object)
     } else {
         let Item::Object(object) = queue[i] else {
@@ -151,17 +160,27 @@ pub unsafe fn take(mask: usize, remove: bool) -> Id {
 }
 
 pub unsafe fn drop_waiting(mask: usize) {
-    QUEUE.lock().unwrap().retain(|x| {
+    let mut queue = QUEUE.lock().unwrap();
+    queue.retain(|x| {
         let gone = mask >> (kind_of_item(x) & 63) & 1 != 0;
         if let (true, Item::Object(o)) = (gone, x) {
             objc_release(*o);
         }
         !gone
     });
+    PENDING.store(!queue.is_empty(), Ordering::Release);
 }
 
 pub fn waiting() -> bool {
-    !QUEUE.lock().unwrap().is_empty()
+    PENDING.load(Ordering::Acquire)
+}
+
+const KEPT_EVENTS: usize = 64;
+
+fn next_batch(pending: &mut Vec<Raw>, batch: &mut Vec<Raw>) {
+    if !pending.is_empty() || pending.capacity() < batch.capacity() {
+        std::mem::swap(pending, batch);
+    }
 }
 
 pub unsafe fn pump() {
@@ -169,13 +188,17 @@ pub unsafe fn pump() {
         return;
     }
     let mut away = 0;
+    let mut raws = Vec::new();
     loop {
-        let raws = ui::with(|u| std::mem::take(&mut u.out));
+        ui::with(|u| next_batch(&mut u.out, &mut raws));
         if raws.is_empty() {
             break;
         }
-        for r in raws {
+        for r in raws.drain(..) {
             pooled(|| handle(r, &mut away));
+        }
+        if raws.capacity() > KEPT_EVENTS {
+            raws = Vec::new();
         }
     }
 
@@ -185,8 +208,25 @@ pub unsafe fn pump() {
     INSIDE.set(false);
 }
 
+#[cfg(test)]
+#[test]
+fn event_storage_is_reused_without_losing_new_input() {
+    let mut pending = Vec::with_capacity(8);
+    pending.push(Raw::Screens);
+    let storage = pending.as_ptr();
+    let mut batch = Vec::new();
+    next_batch(&mut pending, &mut batch);
+    pending.push(Raw::Clipboard);
+    assert!(matches!(batch.pop(), Some(Raw::Screens)));
+    next_batch(&mut pending, &mut batch);
+    assert!(matches!(batch.pop(), Some(Raw::Clipboard)));
+    next_batch(&mut pending, &mut batch);
+    assert!(batch.is_empty());
+    assert_eq!(pending.as_ptr(), storage);
+}
+
 pub unsafe fn settle() {
-    for object in window::all() {
+    for object in window::for_updates() {
         if window::window_of(object).visible.get() {
             objc_retain(object);
             pooled(|| window::settle(object));

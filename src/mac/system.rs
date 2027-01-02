@@ -1145,10 +1145,11 @@ apis_c! {
     }
 
     fn pthread_rwlock_unlock(l: usize) -> c_int {
-        if atomic_at(l + 8).load(SeqCst) >> 31 != 0 {
-            atomic_at(l + 8).store(0, SeqCst);
-        } else {
-            atomic_at(l + 8).fetch_sub(1, SeqCst);
+        let state = atomic_at(l + 8);
+        if state.load(SeqCst) >> 31 != 0 {
+            state.store(0, SeqCst);
+        } else if state.fetch_sub(1, SeqCst) != 1 {
+            return 0;
         }
         if atomic_at(l + 12).load(SeqCst) > 0 {
             futex_wake(l + 8, i32::MAX);
@@ -1157,6 +1158,9 @@ apis_c! {
     }
 
     fn pthread_once(o: usize, f: extern "C" fn()) -> c_int {
+        if atomic_at(o + 8).load(Acquire) == 2 {
+            return 0;
+        }
         loop {
             match atomic_at(o + 8).compare_exchange(0, 1, SeqCst, SeqCst) {
                 Ok(_) => {

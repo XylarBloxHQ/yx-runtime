@@ -306,7 +306,7 @@ impl PipeWire {
                 c!(self.functions.stream_destroy, (usize) -> (), st);
             }
             self.unlock();
-            (result >= 0).then_some(Out(data))
+            (result >= 0).then(|| Out(data))
         }
     }
 }

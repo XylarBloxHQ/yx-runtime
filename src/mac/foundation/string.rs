@@ -2319,7 +2319,7 @@ crate::classes! {
         }
 
         - "boolValue" "c@:"
-        fn(me: Id, s: Sel) -> bool {
+        fn(me: Id, s: Sel) -> i8 {
             let c = chars(me);
             let mut rest = c.units().skip_while(|c| space(*c)).peekable();
             if matches!(rest.peek(), Some(43 | 45)) {
@@ -2327,7 +2327,7 @@ crate::classes! {
             }
             rest.find(|c| *c != 48).is_some_and(|c| {
                 c < 128 && matches!(c as u8, b'1'..=b'9' | b'Y' | b'y' | b'T' | b't')
-            })
+            }) as i8
         }
 
         - "lastPathComponent" "@@:"

@@ -2,6 +2,15 @@
 
 static int bad;
 static NSOpenGLPixelFormat *fmt;
+static __weak NSOpenGLContext *leftCurrent;
+
+int CGLSetCurrentContext(void *);
+void *CGLGetCurrentContext(void);
+int CGLGetParameter(void *, int, int *);
+
+@interface NSOpenGLContext (Wrapping)
+- (instancetype)initWithCGLContextObj:(void *)context;
+@end
 
 #define OK(c)                                           \
     do {                                                \
@@ -79,10 +88,22 @@ struct Job {
     int n;
 };
 
+@interface WorkerContext : NSOpenGLContext
+@end
+
+@implementation WorkerContext
+
+- (void)dealloc {
+    OK([NSOpenGLContext currentContext] == 0);
+    [NSOpenGLContext clearCurrentContext];
+}
+
+@end
+
 static void *work(void *p) {
     @autoreleasepool {
         int n = *(int *)p;
-        NSOpenGLContext *c = [[NSOpenGLContext alloc] initWithFormat:fmt shareContext:0];
+        NSOpenGLContext *c = [[WorkerContext alloc] initWithFormat:fmt shareContext:0];
         [c makeCurrentContext];
         if ([NSOpenGLContext currentContext] != c)
             return p;
@@ -100,7 +121,10 @@ static void *work(void *p) {
                 return p;
         }
 
-        [NSOpenGLContext clearCurrentContext];
+        if (n == 1)
+            leftCurrent = c;
+        else
+            [NSOpenGLContext clearCurrentContext];
         return 0;
     }
 }
@@ -125,6 +149,20 @@ int main(void) {
         view->w = 320;
         view->h = 200;
         [c setView:view];
+        [c makeCurrentContext];
+        void *raw = [c CGLContextObj];
+        for (int i = 0; i < 8; i++)
+            [c makeCurrentContext];
+        OK(CGLGetCurrentContext() == raw && [NSOpenGLContext currentContext] == c);
+        OK(CGLGetParameter(raw, 314, &v) == 0 && v == 1);
+        OK(CGLGetParameter(0, 314, &v) == 10004);
+        @autoreleasepool {
+            NSOpenGLContext *other = [[NSOpenGLContext alloc] initWithCGLContextObj:raw];
+            [other makeCurrentContext];
+            OK([NSOpenGLContext currentContext] == other);
+            OK(CGLSetCurrentContext(raw) == 0);
+            OK(CGLGetCurrentContext() == raw && ![NSOpenGLContext currentContext]);
+        }
         [c makeCurrentContext];
         OK([NSOpenGLContext currentContext] == c);
         OK([c view] == view);
@@ -208,7 +246,12 @@ int main(void) {
         glClearColor(0, 1, 0, 1);
         glClear(0x4000);
         OK(pixel(63, 63) == 0xff00ff00);
+        __weak View *detached = late;
+        for (int i = 0; i < 16; i++)
+            [d update];
         [d clearDrawable];
+        late = 0;
+        OK(detached == 0);
         OK([d view] == 0);
         [NSOpenGLContext clearCurrentContext];
         OK([NSOpenGLContext currentContext] == 0);
@@ -233,6 +276,7 @@ int main(void) {
             OK(r == 0);
         }
 
+        OK(leftCurrent == 0);
         __weak NSOpenGLContext *w = c;
         [NSOpenGLContext clearCurrentContext];
         c = 0;

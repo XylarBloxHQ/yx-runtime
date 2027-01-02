@@ -746,6 +746,9 @@ static void managed(void) {
             z = [dev newBufferWithLength:4096 options:0x10];
     OK([b storageMode] == 1);
     unsigned *v = [b contents], *w = [z contents];
+    static const unsigned empty[1024];
+    OK(!memcmp(v, first, sizeof first));
+    OK(!memcmp(w, empty, sizeof empty));
     id fill = [dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"cfill"] error:0];
     unsigned add = 5, wrong = 0;
     for (int round = 0; round < 3; round++) {
