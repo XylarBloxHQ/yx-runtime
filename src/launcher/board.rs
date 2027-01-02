@@ -667,6 +667,7 @@ impl Board {
             self.note(reason);
         }
         let link = self.link.lock().unwrap().clone();
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let link = if settings.near_servers {
             near_server_link(link.as_deref()).or(link)
         } else {
@@ -694,6 +695,7 @@ impl Board {
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn near_server_link(link: Option<&str>) -> Option<String> {
     let link = link?;
     if ["gameInstanceId=", "accessCode=", "privateServerLinkCode=", "linkCode="]
