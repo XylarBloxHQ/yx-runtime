@@ -1,5 +1,11 @@
 # Changes
 
+## 0.1.8 (1 January 2027)
+
+- Friends presence lookup continues with later batches when one request fails.
+- Synchronized upstream commit history through `819c7e2` while retaining the XylarBlox runtime tree. Launcher changes are excluded.
+- Installer checks for openSUSE and Mint 22 are allowed to fail in the release workflow, matching upstream.
+
 ## 0.1.7 (31 December 2026)
 
 - Synchronized the 0.1.7 upstream runtime. `YX_LARGE_PAGES=off` can override the large-page setting bundled with `YX_BOOST`.

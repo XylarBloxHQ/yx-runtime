@@ -1,7 +1,7 @@
 # XylarBlox runtime integration
 
 Runtime changes are synchronized through yx v0.1.8, upstream revision
-`c7d9ee5863c349686f1cbc4bdc2cfea128fbd82e`. The original developer is
+`819c7e211da3c8d363bb6676189c17a149c67a13`. The original developer is
 [yx (usbstarzz-ux)](https://github.com/usbstarzz-ux/yx), a member of the
 XylarBlox team. Preserve the upstream copyright and MIT license.
 
