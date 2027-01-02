@@ -1,7 +1,7 @@
 # XylarBlox runtime integration
 
-This distribution is based on yx v0.1.7, upstream revision
-`f1e531a727ce003dab1b884e9bd64312348d8307`. The original developer is
+Runtime changes are synchronized through yx v0.1.8, upstream revision
+`c7d9ee5863c349686f1cbc4bdc2cfea128fbd82e`. The original developer is
 [yx (usbstarzz-ux)](https://github.com/usbstarzz-ux/yx), a member of the
 XylarBlox team. Preserve the upstream copyright and MIT license.
 

@@ -52,7 +52,11 @@ fetch -qo - https://raw.githubusercontent.com/XylarBloxHQ/yx-runtime/main/instal
 
 yx is not made or endorsed by Roblox.
 
-[What's new](#whats-new-in-017) · [Install](#install) · [Modes](#quality-balanced-or-max-fps) · [VR](#vr) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [Remove](#update-and-remove)
+[What's new](#whats-new-in-018) · [Install](#install) · [Modes](#quality-balanced-or-max-fps) · [VR](#vr) · [Speed](#speed) · [Servers and ping](#servers-and-ping) · [Graphics cards](#graphics-cards) · [Fair play](#fair-play) · [Remove](#update-and-remove)
+
+## What's new in 0.1.8
+
+- Friends presence lookup continues with later batches when one request fails.
 
 ## What's new in 0.1.7
 
